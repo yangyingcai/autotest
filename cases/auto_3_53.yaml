@@ -1,0 +1,88 @@
+cases:
+- case_id: IC报警弹窗-171
+  name: EPB故障码
+  type: N
+  level: P0
+  strategy: 触发条件：DM1解析 = DM1非零
+  steps:
+  - op: wait
+    action: 1.DM1解析 = DM1非零
+    duration_ms: 10
+  - op: wait
+    action: 2.DM1解析 = DM1=0
+    duration_ms: 10
+  - op: wait
+    action: 3.按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+  - op: wait
+    action: 4.进入故障列表界面 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-172
+  name: EPB故障码--信号丢失
+  type: A
+  level: P0
+  strategy: CAN超时策略测试（故障码弹窗）
+  steps:
+  - op: wait
+    action: 1.DM1解析 = DM1非零
+    duration_ms: 10
+  - op: stop_tx
+    action: 2.报文0x18FECA50超时 ＜ 1000ms
+    msg: MSG_18FECA50
+    duration_ms: 600
+  - op: verify_disappear
+    action: 2.报文0x18FECA50超时 ＜ 1000ms
+    event_ref: last
+    timeout_ms: 500
+    expect_still: true
+  - op: stop_tx
+    action: 3.报文0x18FECA50超时 ≥ 1000ms
+    msg: MSG_18FECA50
+    duration_ms: 1200
+  - op: verify_no_popup
+    action: 3.报文0x18FECA50超时 ≥ 1000ms
+    observe_ms: 1200
+  - op: resume_tx
+    action: 3.报文0x18FECA50超时 ≥ 1000ms
+    msg: MSG_18FECA50
+  - op: wait
+    action: 4.DM1解析 = DM1非零（恢复）
+    duration_ms: 10
+- case_id: IC报警弹窗-173
+  name: EPB故障码--IGN
+  type: P
+  level: P0
+  strategy: IGN电源状态切换测试
+  steps:
+  - op: wait
+    action: 1.DM1解析 = DM1非零
+    duration_ms: 10
+  - op: wait
+    action: 2.IG OFF && (DrvrDoorSt == closed || DrvrDoorSt信号丢失 || VehLockSt == 1)
+    duration_ms: 10
+  - op: wait
+    action: 3.IG OFF && (DrvrDoorSt == open)
+    duration_ms: 10
+  - op: ign_on
+    action: 4.IGN ON
+- case_id: IC报警弹窗-174
+  name: EPB故障码--配置字异常
+  type: C
+  level: P1
+  strategy: 配置字匹配/不匹配切换测试
+  steps:
+  - op: wait
+    action: '配置字：PrkgBrkCfg==01:科密
+
+      1.DM1解析 = DM1非零'
+    duration_ms: 10
+  - op: wait
+    action: '配置字：不匹配/未烧录ALL_FF
+
+      2.DM1解析 = DM1非零'
+    duration_ms: 10
+  - op: wait
+    action: '配置字：频繁切换
+
+      3.DM1解析 = DM1非零（持续施加）'
+    duration_ms: 10

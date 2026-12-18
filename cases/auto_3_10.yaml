@@ -1,0 +1,86 @@
+cases:
+- case_id: IC报警弹窗-029
+  name: 跛行报警提示
+  type: N
+  level: P0
+  strategy: 触发条件：CCU_LimpSts = 0x1
+  steps:
+  - op: tx
+    action: 1.CCU_LimpSts = 0x1
+    msg: MSG_18F348D0
+    signal: CCU_LimpSts
+    value: 1
+  - op: tx
+    action: 2.CCU_LimpSts = ≠0x1
+    msg: MSG_18F348D0
+    signal: CCU_LimpSts
+    value: 0
+  - op: verify_disappear
+    action: 2.CCU_LimpSts = ≠0x1
+    event_ref: last
+    timeout_ms: 1500
+  - op: wait
+    action: 3.按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+  - op: wait
+    action: 4.进入故障列表界面 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-030
+  name: 跛行报警提示--信号丢失
+  type: A
+  level: P0
+  strategy: CAN超时策略测试（跛行特殊：一直显示）
+  steps:
+  - op: tx
+    action: 1.CCU_LimpSts = 0x1
+    msg: MSG_18F348D0
+    signal: CCU_LimpSts
+    value: 1
+  - op: stop_tx
+    action: 2.报文0x18F345D0超时 ＜ 1000ms
+    msg: MSG_18F345D0
+    duration_ms: 600
+  - op: verify_disappear
+    action: 2.报文0x18F345D0超时 ＜ 1000ms
+    event_ref: last
+    timeout_ms: 500
+    expect_still: true
+  - op: stop_tx
+    action: 3.报文0x18F345D0超时 ≥ 1000ms
+    msg: MSG_18F345D0
+    duration_ms: 1200
+  - op: verify_disappear
+    action: 3.报文0x18F345D0超时 ≥ 1000ms
+    event_ref: last
+    timeout_ms: 2500
+  - op: resume_tx
+    action: 3.报文0x18F345D0超时 ≥ 1000ms
+    msg: MSG_18F345D0
+  - op: tx
+    action: 4.CCU_LimpSts = ≠0x1（恢复后消除）
+    msg: MSG_18F348D0
+    signal: CCU_LimpSts
+    value: 0
+  - op: verify_disappear
+    action: 4.CCU_LimpSts = ≠0x1（恢复后消除）
+    event_ref: last
+    timeout_ms: 1500
+- case_id: IC报警弹窗-031
+  name: 跛行报警提示--IGN
+  type: P
+  level: P0
+  strategy: IGN电源状态切换测试
+  steps:
+  - op: tx
+    action: 1.CCU_LimpSts = 0x1
+    msg: MSG_18F348D0
+    signal: CCU_LimpSts
+    value: 1
+  - op: wait
+    action: 2.IG OFF && (DrvrDoorSt == closed || DrvrDoorSt信号丢失 || VehLockSt == 1)
+    duration_ms: 10
+  - op: wait
+    action: 3.IG OFF && (DrvrDoorSt == open)
+    duration_ms: 10
+  - op: ign_on
+    action: 4.IGN ON

@@ -1,0 +1,147 @@
+# ============================================================
+# 徐工座舱IC报警弹窗自动化测试 - CAN总线配置
+# 文档编号: AI-AUTO-IC-ALARM-CFG
+# 适用: 座舱域（徐工新能源2.0）项目 / CAN波特率 500kbps
+# ============================================================
+
+can:
+  # 硬件模式: virtual | zlg | pcan | kvaser | vector | socketcan
+  #   virtual   - 无硬件闭环仿真（本机自测，配合 simulator 模式）
+  #   zlg       - 周立功USBCANFD-200U（本项目真机卡, ctypes直调zlgcan.dll）
+  #   pcan      - PEAK PCAN-USB（Windows, 500k）  channel=PCAN_USBBUS1
+  #   kvaser    - Kvaser Leaf Light v2            channel=0
+  #   vector    - Vector VN1630/VN1640 (XL驱动)   channel=0
+  #   socketcan - Linux SocketCAN                 channel=can0
+  interface: virtual
+  channel: PCAN_USBBUS1
+  bitrate: 500000            # CAN 波特率 500k（用户要求）
+  fd: false                  # 经典CAN
+  # 扩展帧标志: 报文ID ≥ 0x80000000 视为29位扩展帧（0x18F345D0为29位扩展帧）
+  extended_default: true
+  dlc: 8
+  padding: true              # 未定义字节自动补0x00
+
+  # zlg模式专配（interface=zlg时生效; channel填通道号0/1）
+  #   channel: 0                  # USBCANFD-200U 通道0
+  #   zlg:
+  #     dll_path: ""              # 留空自动找 E:\ZXDoc\zlgcan.dll → E:\ZCANPRO\zlgcan.dll
+  zlg:
+    dll_path: ""
+
+  # TX报文周期发送引擎
+  tx:
+    task_period_ms: 10       # 发送任务节拍
+    retry_send: 3            # 单帧发送重试次数
+
+# ---------------- UI检测模式 ----------------
+ui_check:
+  # mode: simulator | ocr | template
+  #   simulator - 配合 virtual CAN，脚本内置IC仪表模拟器弹窗自检（无硬件闭环）
+  #   ocr       - 采集层抓帧 + OCR 中文识别（需: pip install mss opencv-python pytesseract + Tesseract中文包）
+  #   template  - 采集层抓帧 + OpenCV模板匹配（需 prepare_templates.py 先截取弹窗模板图）
+  mode: simulator
+  capture:
+    # source: screen | camera | cluster | image —— 真机画面来源（详见 src/ui_capture.py）
+    #   screen  - mss抓本机屏幕区域: 仪表画面经采集卡扩展屏输出 / 远程桌面
+    #   camera  - HDMI采集卡(UVC枚举为摄像头) / USB相机直拍仪表屏
+    #   cluster - 仪表Linux实例内部抓屏(telnet+fb0+NFS回传, 见src/cluster_capture.py)
+    #             ⚠️ 当前X9HP仪表HMI=Kanzi引擎走GPU scanout, fb0读出为黑;
+    #             链路已通, BSP开放fbdev镜像后即生效。正式测试用camera。
+    #   image   - 静态图片回放(离线调试真机检测代码路径, 不接硬件)
+    source: screen
+    # screen源: 抓取区域与显示器编号(monitor: 1=主屏 2=副屏/采集卡扩展屏)
+    left: 0
+    top: 0
+    width: 1920
+    height: 1080
+    monitor: 1
+    # camera源: 采集卡枚举的摄像头索引(0=笔记本内置摄像头, 采集卡常为1)
+    camera_index: 0
+    # image源: 回放图片路径（离线调试）
+    # image_path: reports/calibrate_preview.png
+    # cluster源: 仪表Linux实例内部抓屏（前置: adb连域控/cluster可达）
+    cluster:
+      ip: 172.20.2.36         # cluster实例地址(Android侧eth1网段)
+      fb: /dev/fb0
+      width: 1920
+      height: 720
+      user: root
+      password: ""
+  ocr:
+    lang: chi_sim
+    psm: 7
+    match_threshold: 0.75   # 文字相似度阈值（画面文字 vs popup_db弹窗文字池）
+    # roi_hint: [0.2, 0.35, 0.6, 0.3]   # 可选: 弹窗预期区域(画面比例坐标x,y,w,h)
+    #                                     命中时只识别该区域(提速+抗噪), 未命中回落整屏
+  template:
+    dir: templates/
+    threshold: 0.80          # 模板匹配置信度
+    # scales: [0.9, 1.0, 1.1]  # 可选: 多尺度匹配（采集分辨率与截模板不一致时启用）
+
+# ---------------- IGN电源控制（P类用例真机执行）----------------
+ign:
+  # enabled: true后P类用例的 ign_off/ign_on 真实切换电源; false=退化等待提示
+  enabled: false
+  # type: manual | relay | psu | can
+  #   manual - 控制台人工确认(零硬件, P0样机阶段够用)
+  #   relay  - USB串口继电器串接IGN回路 (pip install pyserial)
+  #   psu    - 程控电源SCPI串口输出ON/OFF (pip install pyserial)
+  #   can    - 台架电源柜由CAN报文控制(复用本框架CANSender)
+  type: manual
+  manual:
+    confirm_timeout_s: 120   # 人工确认超时: 按当前状态继续(不阻塞自动化)
+  relay:
+    port: COM3               # Windows串口; Linux: /dev/ttyUSB0
+    baudrate: 9600
+    protocol: ab             # ab(单字节A/B) | modbus(01 05指令)
+    on_is_closed: true       # 吸合=IGN上电(反逻辑改false)
+  psu:
+    port: COM4
+    baudrate: 115200
+    on_cmd: "OUTP ON\n"      # 标准SCPI; 非SCPI电源按手册改
+    off_cmd: "OUTP OFF\n"
+    settle_s: 2.0
+  can:
+    msg: ""                  # 报文名(需在popup_db/用例YAML注册)
+    signal: ""
+    on_value: 1
+    off_value: 0
+
+# ---------------- 弹窗判定窗口 ----------------
+timing:
+  popup_settle_ms: 300       # 发送触发值后等待弹窗出现的窗口（真机OCR模式自动放大到800）
+  popup_max_latency_ms: 200  # 弹窗显示延迟上限（规范: ≤200ms）
+  popup_duration_ms: 3000    # 标准弹窗显示时长 3s（规范值）
+  duration_tolerance_ms: 400 # 时长判定容差（含UI渲染+检测开销; 真机OCR自动放大到800）
+  cancel_propagate_ms: 300   # 取消值发送后弹窗应消失的窗口
+  # 注: OK键消除逻辑已按需求移除(2026-09-07), 弹窗消除仅由信号/时长驱动
+  recover_window_ms: 500     # 信号恢复后弹窗重现窗口
+  bus_off_recover_ms: 150    # 总线off后恢复发送的等待
+
+# ---------------- CAN超时阈值（模板A/B: CAN超时策略） ----------------
+timeout_policy:
+  # 规则: <50ms→500ms | 50~499ms→cycle×10 | 500~1999ms→5000ms | ≥2000ms→cycle×5
+  fast_threshold_ms: 500      # cycle < 50ms
+  fast_range: 450             # 容差下限 450~550
+  fast_range_max: 550
+  mid_multiplier: 10          # 50~499ms → cycle×10 (±10%)
+  mid_tolerance: 0.10
+  slow_threshold_ms: 5000     # 500~1999ms
+  slow_range: 4500            # 4500~5500
+  slow_range_max: 5500
+  very_slow_multiplier: 5     # ≥2000ms → cycle×5 (±10%)
+
+# ---------------- 报警音(蜂鸣)联动信号 ----------------
+sound_signals:
+  # 仪表→MCU 蜂鸣请求信号（声音联动用例使用）
+  buzzer_id: 0x18FFB1D7
+  buzzer_signal: BuzzerReq
+  freq_hz: 2500
+  duty: 0.5
+
+# ---------------- 报告输出 ----------------
+report:
+  dir: reports/
+  screenshots: true          # 检测到弹窗时截图存档
+  log_can: true              # 记录CAN报文日志(trc格式)
+  video: false

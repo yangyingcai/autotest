@@ -1,0 +1,62 @@
+# ============================================================
+# 真机冒烟用例（上真机第一步跑这个, 通过后再跑全量）
+# 选择依据: 车辆即将断电(CC0101)是popup_db首条规则、3s标准时长、
+# P0级别 —— 一条用例同时打通 CAN发送→弹窗显示→文字识别→时长判定 四环。
+# 若本用例失败: 按步骤号定位 —— 步骤2失败=CAN触发问题(查接线/报文定义),
+# 步骤2检出但文字不符=识别问题(查ROI/模板/OCR语言包)。
+# ============================================================
+cases:
+- case_id: REAL-SMOKE-001
+  name: 真机冒烟-断电提示全链路
+  type: N
+  level: P0
+  strategy: "真机最小闭环: CAN触发→弹窗出现→文字匹配→3s时长→信号取消消失"
+  steps:
+  - op: tx
+    action: 1.CCU_VehFltLvl = 0x4 (触发)
+    msg: MSG_18F345D0
+    signal: CCU_VehFltLvl
+    value: 4
+  - op: verify_popup
+    action: 2.验证弹窗出现+文字+3s时长
+    text: 车辆即将断电，请立即停车
+    duration_ms: 3000
+    save_as: ev1
+  - op: clear
+    action: 3.信号恢复初值(取消)
+    msg: MSG_18F345D0
+  - op: verify_disappear
+    action: 4.验证弹窗消失
+    event_ref: ev1
+    timeout_ms: 1500
+  - op: tx
+    action: 5.再次触发(重显验证)
+    msg: MSG_18F345D0
+    signal: CCU_VehFltLvl
+    value: 4
+  - op: verify_popup
+    action: 6.验证弹窗重新出现
+    text: 车辆即将断电，请立即停车
+    save_as: ev2
+  - op: clear
+    action: 7.清理触发
+    msg: MSG_18F345D0
+- case_id: REAL-SMOKE-002
+  name: 真机冒烟-阴性对照(识别有效性)
+  type: SELFTEST_NEG
+  level: P0
+  strategy: 真机上证明检测断言不是"永远通过"——发送触发但断言错误文字, 必须判FAIL
+  steps:
+  - op: tx
+    action: 1.触发车辆即将断电
+    msg: MSG_18F345D0
+    signal: CCU_VehFltLvl
+    value: 4
+  - op: verify_popup
+    action: 2.断言不存在的弹窗文字(应检测失败)
+    text: 这条弹窗文字根本不存在于任何弹窗规则
+    settle_ms: 800
+    negative: true
+  - op: clear
+    action: 3.取消触发
+    msg: MSG_18F345D0

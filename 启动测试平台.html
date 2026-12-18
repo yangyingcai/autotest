@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>IC_AUTOTEST 自动化测试平台</title>
+<style>
+ body{font-family:"Microsoft YaHei",sans-serif;margin:0;background:#14161c;color:#e6e8ee;
+      display:flex;align-items:center;justify-content:center;min-height:100vh}
+ .box{background:#1b1f2a;border-radius:12px;padding:28px 36px;max-width:520px;width:90%;
+      text-align:center;border-top:3px solid #f5a623}
+ h1{font-size:20px;margin:0 0 10px}
+ p{font-size:13px;color:#8a8fa3;line-height:1.8}
+ a.btn{display:inline-block;margin-top:14px;padding:10px 26px;border-radius:8px;background:#2ecc71;
+       color:#fff;text-decoration:none;font-weight:bold;font-size:14px}
+ a.btn:hover{background:#27ae60}
+ button{padding:8px 18px;border:0;border-radius:7px;background:#2b3245;color:#e6e8ee;
+        cursor:pointer;font-size:13px;margin:6px}
+ #status{margin:14px 0;font-size:13px}
+ .ok{color:#2ecc71}.bad{color:#e74c3c}
+ code{background:#0f1117;padding:2px 6px;border-radius:4px;color:#f5a623}
+</style>
+</head>
+<body>
+<div class="box">
+ <h1>IC_AUTOTEST 自动化测试平台</h1>
+ <div id="status">正在连接测试平台服务...</div>
+ <a class="btn" id="enter" href="http://localhost:8600">进入测试平台</a>
+ <div id="tip" style="display:none">
+  <p>测试平台服务未启动。请先在项目目录 <code>IC_AUTOTEST</code> 下运行：<br>
+     <code>python src/gui_server.py</code><br>
+     服务启动后点击下方"重新检测"。</p>
+  <button onclick="check()">重新检测</button>
+ </div>
+</div>
+<script>
+const URL = 'http://localhost:8600';
+async function check(){
+ const st = document.getElementById('status');
+ st.textContent = '正在连接测试平台服务...';
+ st.className = '';
+ try{
+  const r = await fetch(URL + '/api/state?off=0', {cache:'no-store'});
+  if(r.ok){
+   st.textContent = '✅ 服务已连接，正在进入测试平台...';
+   st.className = 'ok';
+   document.getElementById('tip').style.display = 'none';
+   setTimeout(()=>{location.href = URL;}, 400);
+   return;
+  }
+  throw new Error('HTTP ' + r.status);
+ }catch(e){
+  st.textContent = '❌ 未检测到测试平台服务 (' + URL + ')';
+  st.className = 'bad';
+  document.getElementById('tip').style.display = 'block';
+ }
+}
+check();
+</script>
+</body>
+</html>

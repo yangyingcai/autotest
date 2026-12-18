@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 运行产物 / 报告 / 上传文件 (体积大且每次运行都会生成)
+reports/
+
+# 每次运行/导入生成的临时用例集
+cases/selected_*.yaml
+
+# xlsx 导入生成的用例快照: 只跟踪最新一份, 历史快照不入库
+cases/imported_*.yaml
+!cases/imported_20260910_092749.yaml
+
+# 编辑器/系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

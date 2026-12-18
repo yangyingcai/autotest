@@ -1,0 +1,136 @@
+cases:
+- case_id: IC报警弹窗-198
+  name: 高打断低优先级
+  type: N
+  level: P0
+  strategy: 弹窗策略：高优先级可打断低优先级
+  steps: []
+- case_id: IC报警弹窗-199
+  name: 低不打断高优先级
+  type: N
+  level: P0
+  strategy: 弹窗策略：低优先级不可打断高优先级
+  steps: []
+- case_id: IC报警弹窗-200
+  name: 同时发送高和低优先级
+  type: N
+  level: P0
+  strategy: 弹窗策略：同时发送时高优先级优先显示
+  steps: []
+- case_id: IC报警弹窗-201
+  name: 同优先级排队
+  type: N
+  level: P0
+  strategy: 弹窗策略：同优先级先来先弹
+  steps:
+  - op: wait
+    action: 3.按下OK键消除两条弹窗 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-202
+  name: 全链路打断验证
+  type: N
+  level: P0
+  strategy: 弹窗策略：从P3到P211逐级触发打断链完整性
+  steps:
+  - op: wait
+    action: 1.依次触发P3→P4→P5→P7→P13→P14→P15→P19→P51→P55→P65→P66→P88→P89→P90→P98→P99→P101→P155→P174→P177→P178→P211优先级弹窗
+    duration_ms: 10
+- case_id: IC报警弹窗-203
+  name: 弹窗OK键消除测试
+  type: N
+  level: P0
+  strategy: OK键消除并验证重触发
+  steps:
+  - op: wait
+    action: 1.弹窗显示中按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+  - op: wait
+    action: 2.再次发送弹窗触发信号
+    duration_ms: 10
+- case_id: IC报警弹窗-204
+  name: 无弹窗时OK键测试
+  type: N
+  level: P1
+  strategy: 无弹窗时OK键不应有异常行为
+  steps:
+  - op: wait
+    action: 1.无弹窗显示时按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-205
+  name: 车辆即将断电提示--3s显示时长
+  type: N
+  level: P1
+  strategy: 3s标准时长验证
+  steps:
+  - op: tx
+    action: 1.CCU_VehFltLvl = 0x4
+    msg: MSG_18F345D0
+    signal: CCU_VehFltLvl
+    value: 4
+  - op: verify_popup
+    action: 1.CCU_VehFltLvl = 0x4
+    text: 车辆即将断电，请立即停车
+    duration_ms: 3000
+    save_as: ev1
+- case_id: IC报警弹窗-206
+  name: 电池热失控报警--持续显示
+  type: N
+  level: P1
+  strategy: 持续显示不退出验证
+  steps:
+  - op: tx
+    action: 1.BMS_ThermRunawaySt = 0x1
+    msg: MSG_18FF06F3
+    signal: BMS_ThermRunawaySt
+    value: 1
+- case_id: IC报警弹窗-207
+  name: 地理围栏提示--15s长显示
+  type: N
+  level: P1
+  strategy: 15s长显示验证
+  steps:
+  - op: tx
+    action: 1.GeoFenceWarn = 0x1
+    msg: MSG_18F481FB
+    signal: TBOX_GeographicfenceNoti
+    value: 1
+- case_id: IC报警弹窗-208
+  name: 灯光故障状态--一直提示
+  type: N
+  level: P1
+  strategy: 一直提示验证
+  steps:
+  - op: tx
+    action: 1.LampFltSt = 0x1
+    msg: MSG_18FF00E0
+    signal: LampFltSt
+    value: 1
+- case_id: IC报警弹窗-209
+  name: 保养提醒--手动关闭
+  type: N
+  level: P1
+  strategy: 手动关闭验证
+  steps:
+  - op: tx
+    action: 1.MntRemind = 0x1
+    msg: MSG_18FF0000
+    signal: MntRemind
+    value: 1
+- case_id: IC报警弹窗-210
+  name: 弹窗文字内容验证
+  type: N
+  level: P1
+  strategy: 弹窗文字内容校验
+  steps:
+  - op: wait
+    action: 1.选择代表性弹窗逐条触发
+    duration_ms: 10
+- case_id: IC报警弹窗-211
+  name: 弹窗UI布局验证
+  type: N
+  level: P1
+  strategy: 弹窗UI布局/层级校验
+  steps:
+  - op: wait
+    action: 1.弹窗显示时检查仪表屏
+    duration_ms: 10

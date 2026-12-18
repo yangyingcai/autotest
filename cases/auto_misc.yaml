@@ -1,0 +1,64 @@
+cases:
+- case_id: IC报警弹窗-215
+  name: 弹窗高频触发压力测试
+  type: N
+  level: P2
+  strategy: 高频循环触发/消除验证
+  steps:
+  - op: wait
+    action: 1.每秒触发/消除弹窗循环1000次
+    duration_ms: 10
+- case_id: IC报警弹窗-216
+  name: 多弹窗并发压力测试
+  type: N
+  level: P2
+  strategy: 多路CAN同时触发验证
+  steps:
+  - op: wait
+    action: 1.多路CAN信号同时触发多个不同优先级弹窗
+    duration_ms: 10
+- case_id: IC报警弹窗-217
+  name: 连续全遍历压力测试
+  type: N
+  level: P2
+  strategy: 56个弹窗全遍历验证
+  steps:
+  - op: wait
+    action: 1.56个弹窗依次触发一遍，每个弹窗显示3s
+    duration_ms: 10
+- case_id: IC报警弹窗-218
+  name: 24h稳定性测试
+  type: N
+  level: P2
+  strategy: 长时间随机触发验证
+  steps:
+  - op: wait
+    action: 1.24小时随机触发弹窗
+    duration_ms: 10
+- case_id: IC报警弹窗-219
+  name: 弹窗触发延迟性能测试
+  type: N
+  level: P2
+  strategy: 测量CAN→弹窗显示延迟
+  steps:
+  - op: wait
+    action: 1.发送CAN信号，测量到弹窗显示的时间
+    duration_ms: 10
+- case_id: IC报警弹窗-220
+  name: 弹窗消除响应性能测试
+  type: N
+  level: P2
+  strategy: 测量OK键→弹窗消失延迟
+  steps:
+  - op: wait
+    action: 1.弹窗显示中按下OK键，测量到弹窗消失时间 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-221
+  name: 优先级打断响应测试
+  type: N
+  level: P2
+  strategy: 测量打断响应延迟
+  steps:
+  - op: wait
+    action: 1.低优先级弹窗显示中→发送高优先级信号→测量打断时间
+    duration_ms: 10

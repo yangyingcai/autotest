@@ -1,0 +1,382 @@
+# -*- coding: utf-8 -*-
+"""
+徐工座舱IC报警弹窗自动化测试 - 周立功USBCANFD ZLG后端
+=====================================================
+真机设备: USBCANFD-200U (ZLG, 双通道) —— 已在本机真机验证收发。
+
+python-can 无ZLG官方后端, 本模块用 ctypes 直接加载 zlgcan.dll。
+调用序列为真机实测可用序列（E:\\ZXDoc\\zlgcan.dll x64 + 驱动2.3.0.6）:
+
+    Open(41,0,0)
+    → SetValue('0/canfd_standard', '0')        # ISO模式（必须, 否则StartCAN=0）
+    → SetValue('0/canfd_abit_baud_rate', '500000')
+    → InitCAN(dev, 0, CfgFD{can_type=1(TYPE_CANFD)})   # CANFD系列设备用FD结构
+    → StartCAN(chn) → 1
+    → Transmit(ZCAN_Transmit_Data) / GetReceiveNum+Receive(ZCAN_Receive_Data)
+
+用法:
+    from zlg_interface import ZlgCanBus
+    bus = ZlgCanBus(channel=0, bitrate=500000)
+    bus.open()
+    bus.send(0x18F345D0, b'\\x00'*8, extended=True)
+    frames = bus.receive(timeout_ms=100)   # [(arb_id, data, hw_ts_us), ...]
+    bus.close()
+
+自检:  python zlg_interface.py [--channel 0] [--dll 路径]
+
+经验教训（排障记录）:
+  · InitCAN第三参必须传完整结构体指针, 传NULL会access violation;
+  · USBCANFD系列 can_type 用 TYPE_CANFD=1（TYPE_CAN=0是老USBCAN-2E的）;
+  · 波特率走 SetValue 属性而非时序寄存器, 且需先设 canfd_standard='0';
+  · 若 ZCAN_OpenDevice 返回0且无进程占用: 启动一次ZCANPRO上位机再关闭,
+    可复位被异常退出锁死的固件状态。
+
+dll查找顺序: cfg指定 → E:\\ZXDoc\\zlgcan.dll(x64) → E:\\ZCANPRO\\zlgcan.dll
+→ PATH/工作目录 zlgcan.dll。64位Python必须配64位dll。
+"""
+from __future__ import annotations
+
+import ctypes as C
+import logging
+import os
+import time
+from typing import List, Optional, Tuple
+
+log = logging.getLogger("ic_popup.zlg")
+
+# ---- 常量 ----
+VCI_USBCANFD_200U = 41          # 设备类型: USBCANFD-200U
+STATUS_OK = 1
+TYPE_CAN = 0                    # 老USBCAN系列通道类型
+TYPE_CANFD = 1                  # USBCANFD系列通道类型（本设备用这个）
+
+DEVICE_TYPES = {
+    "USBCANFD-200U": 41, "USBCANFD-100U": 40, "USBCANFD-MINI": 42,
+    "USBCAN-2E(U)": 4,
+}
+
+_DLL_CANDIDATES = [
+    r"E:\ZXDoc\zlgcan.dll",       # x64（本机实测）
+    r"E:\ZCANPRO\zlgcan.dll",     # 32位兜底
+    "zlgcan.dll",                 # PATH / 工作目录
+]
+
+
+# ---------------------------------------------------------------- 官方结构体
+
+class _CanInitCfg(C.Structure):
+    _fields_ = [("acc_code", C.c_uint), ("acc_mask", C.c_uint),
+                ("reserved", C.c_uint), ("filter", C.c_ubyte),
+                ("timing0", C.c_ubyte), ("timing1", C.c_ubyte),
+                ("mode", C.c_ubyte)]
+
+
+class _CanfdInitCfg(C.Structure):
+    _fields_ = [("acc_code", C.c_uint), ("acc_mask", C.c_uint),
+                ("abit_timing", C.c_uint), ("dbit_timing", C.c_uint),
+                ("brp", C.c_uint), ("filter", C.c_ubyte),
+                ("mode", C.c_ubyte), ("pad", C.c_ushort),
+                ("reserved", C.c_uint)]
+
+
+class _CfgUnion(C.Union):
+    _fields_ = [("can", _CanInitCfg), ("canfd", _CanfdInitCfg)]
+
+
+class ChannelInitConfig(C.Structure):
+    """ZCAN_CHANNEL_INIT_CONFIG（对照官方例程）"""
+    _fields_ = [("can_type", C.c_uint), ("config", _CfgUnion)]
+
+
+class ZCAN_CAN_FRAME(C.Structure):
+    """经典CAN帧（位域布局, 对照官方例程）"""
+    _fields_ = [("can_id", C.c_uint, 29), ("err", C.c_uint, 1),
+                ("rtr", C.c_uint, 1), ("eff", C.c_uint, 1),
+                ("can_dlc", C.c_ubyte), ("__pad", C.c_ubyte),
+                ("__res0", C.c_ubyte), ("__res1", C.c_ubyte),
+                ("data", C.c_ubyte * 8)]
+
+
+class TransmitData(C.Structure):
+    _fields_ = [("frame", ZCAN_CAN_FRAME), ("transmit_type", C.c_uint)]
+
+
+class ReceiveData(C.Structure):
+    _fields_ = [("frame", ZCAN_CAN_FRAME), ("timestamp", C.c_ulonglong)]
+
+
+# ---------------------------------------------------------------- bus
+
+class ZlgCanBus:
+    """周立功USBCANFD单通道经典CAN收发（默认500k, 真机已验证）"""
+
+    MAX_RECV = 200
+
+    def __init__(self, dll_path: str = "", device_type: int = VCI_USBCANFD_200U,
+                 device_index: int = 0, channel: int = 0,
+                 bitrate: int = 500000, data_bitrate: int = 2000000):
+        self.device_type = int(device_type)
+        self.device_index = int(device_index)
+        self.channel = int(channel)
+        self.bitrate = int(bitrate)
+        self.data_bitrate = int(data_bitrate)     # CANFD数据段(经典CAN不用, 初始化需要)
+        self._dll_path = dll_path
+        self._dev = None
+        self._chn = None
+        self._dll = None
+
+    # ------------------------------------------------------------ dll
+
+    def _load_dll(self):
+        candidates = ([self._dll_path] if self._dll_path else []) + _DLL_CANDIDATES
+        tried = []
+        for path in candidates:
+            if path != "zlgcan.dll" and not os.path.isfile(path):
+                continue
+            try:
+                dll = C.WinDLL(path)
+                self._dll_path = path
+                log.info("zlgcan.dll 已加载: %s", path)
+                return dll
+            except OSError as e:
+                tried.append(f"{path}: {e}")
+        raise RuntimeError(
+            "zlgcan.dll 加载失败(尝试: " + "; ".join(tried or candidates) +
+            ")。请确认dll位数与Python一致(64位Python→64位dll), "
+            "或 can_config.yaml → can.zlg.dll_path 指定路径")
+
+    def _bind_api(self):
+        d = self._dll
+        V, U, P = C.c_void_p, C.c_ulong, C.c_void_p
+        d.ZCAN_OpenDevice.argtypes = [U, U, U]
+        d.ZCAN_OpenDevice.restype = V
+        d.ZCAN_CloseDevice.argtypes = [V]
+        d.ZCAN_CloseDevice.restype = U
+        d.ZCAN_SetValue.argtypes = [V, C.c_char_p, C.c_char_p]
+        d.ZCAN_SetValue.restype = U
+        d.ZCAN_InitCAN.argtypes = [V, U, P]
+        d.ZCAN_InitCAN.restype = V
+        d.ZCAN_StartCAN.argtypes = [V]
+        d.ZCAN_StartCAN.restype = U
+        d.ZCAN_ResetCAN.argtypes = [V]
+        d.ZCAN_ResetCAN.restype = U
+        d.ZCAN_CloseDevice.argtypes = [V]
+        d.ZCAN_Transmit.argtypes = [V, P, U]
+        d.ZCAN_Transmit.restype = U
+        d.ZCAN_GetReceiveNum.argtypes = [V, U]
+        d.ZCAN_GetReceiveNum.restype = U
+        d.ZCAN_Receive.argtypes = [V, P, U, C.c_long]
+        d.ZCAN_Receive.restype = U
+        d.ZCAN_GetValue.argtypes = [V, C.c_char_p, C.c_char_p, U]
+        d.ZCAN_GetValue.restype = U
+
+    # ------------------------------------------------------------ lifecycle
+
+    def open(self, retries: int = 6) -> None:
+        """打开设备→ISO模式→波特率→InitCAN(TYPE_CANFD)→StartCAN（实测序列）
+
+        真机实测: 设备固件存在间歇性坏状态(约1~2分钟自愈), 表现为
+        StartCAN=0 —— 内置指数退避重试(2/4/8/16/32/60s, 总窗口~2分钟)
+        覆盖自愈周期。坏状态期间勿反复高频重试(可能延长恢复)。
+        """
+        if self._chn is not None:
+            return
+        delays = [2.0, 4.0, 8.0, 16.0, 32.0, 60.0][:max(1, retries)]
+        last_err: Optional[Exception] = None
+        for attempt, delay in enumerate(delays, 1):
+            try:
+                self._open_once()
+                return
+            except RuntimeError as e:
+                last_err = e
+                self.close()
+                if attempt < len(delays):
+                    log.warning("通道打开失败(第%d次): %s — %.0fs后重试",
+                                attempt, e, delay)
+                    time.sleep(delay)
+        raise last_err if last_err else RuntimeError("open失败")
+
+    def _open_once(self) -> None:
+        self._dll = self._load_dll()
+        self._bind_api()
+        d = self._dll
+        dev = d.ZCAN_OpenDevice(self.device_type, self.device_index, 0)
+        if not dev:
+            holders = _device_holders()
+            hint = ("；".join(holders) if holders
+                    else "无可见占用进程(固件坏状态: 重插USB或开一次ZCANPRO再关闭)")
+            raise RuntimeError(
+                f"ZCAN_OpenDevice失败 type={self.device_type} "
+                f"index={self.device_index} | 当前占用: {hint}")
+        self._dev = dev
+        ch = str(self.channel).encode()
+        # ① ISO模式（必须最先设, 否则StartCAN=0）
+        r = d.ZCAN_SetValue(dev, ch + b"/canfd_standard", b"0")
+        if r != STATUS_OK:
+            self.close()
+            raise RuntimeError("SetValue canfd_standard=0 失败")
+        # ② 仲裁段波特率 = 经典CAN波特率
+        #    注意: 不设置数据段波特率——真机实测设置dbit(无论key名)后
+        #    StartCAN会失败, 不设则成功(经典CAN收发不需要dbit)。
+        r = d.ZCAN_SetValue(dev, ch + b"/canfd_abit_baud_rate",
+                            str(self.bitrate).encode())
+        if r != STATUS_OK:
+            self.close()
+            raise RuntimeError(f"设置仲裁段波特率({self.bitrate})失败: {r}")
+        # ③ InitCAN: USBCANFD系列用TYPE_CANFD结构
+        cfg = ChannelInitConfig()
+        cfg.can_type = TYPE_CANFD
+        cfg.config.canfd.acc_code = 0
+        cfg.config.canfd.acc_mask = 0xFFFFFFFF     # 接收所有ID
+        cfg.config.canfd.filter = 0
+        cfg.config.canfd.mode = 0                  # 正常模式
+        chn = d.ZCAN_InitCAN(dev, self.channel, C.byref(cfg))
+        if not chn:
+            self.close()
+            raise RuntimeError(f"ZCAN_InitCAN失败 channel={self.channel}")
+        self._chn = chn
+        # ④ 启动
+        if d.ZCAN_StartCAN(chn) != STATUS_OK:
+            self.close()
+            raise RuntimeError(
+                f"ZCAN_StartCAN失败 channel={self.channel}"
+                "（检查: canfd_standard是否已设0 / 波特率值是否合法）")
+        log.info("ZLG通道已启动: USBCANFD-200U dev=0x%X chn=0x%X channel=%d "
+                 "abit=%d (经典CAN收发)",
+                 self._dev or 0, self._chn or 0, self.channel, self.bitrate)
+
+    def close(self) -> None:
+        d = self._dll
+        if d is not None:
+            if self._chn:
+                d.ZCAN_ResetCAN(self._chn)
+                self._chn = None
+            if self._dev:
+                d.ZCAN_CloseDevice(self._dev)
+                self._dev = None
+        log.info("ZLG设备已关闭")
+
+    # ------------------------------------------------------------ 收发
+
+    def send(self, arb_id: int, data: bytes, extended: bool = True) -> bool:
+        """发送一帧经典CAN（通道为CANFD类型, 帧本体为经典8字节）"""
+        if not self._chn:
+            raise RuntimeError("ZLG通道未打开")
+        tx = TransmitData()
+        tx.transmit_type = 0                    # 正常发送
+        tx.frame.eff = 1 if extended else 0
+        tx.frame.rtr = 0
+        tx.frame.can_id = arb_id & 0x1FFFFFFF
+        n = min(len(data), 8)
+        tx.frame.can_dlc = n
+        for i in range(n):
+            tx.frame.data[i] = data[i] & 0xFF
+        return self._dll.ZCAN_Transmit(self._chn, C.byref(tx), 1) == 1
+
+    def receive(self, timeout_ms: int = 100) -> List[Tuple[int, bytes, int]]:
+        """收帧 → [(arb_id, data, hw_ts_us), ...]（硬件us时间戳）"""
+        if not self._chn:
+            raise RuntimeError("ZLG通道未打开")
+        d = self._dll
+        frames: List[Tuple[int, bytes, int]] = []
+        deadline = time.perf_counter() + timeout_ms / 1000.0
+        while time.perf_counter() < deadline:
+            n = d.ZCAN_GetReceiveNum(self._chn, TYPE_CAN)
+            if n > 0:
+                n = min(n, self.MAX_RECV)
+                arr = (ReceiveData * n)()
+                got = d.ZCAN_Receive(self._chn, C.byref(arr), n, 0)
+                for i in range(got):
+                    f = arr[i].frame
+                    frames.append((f.can_id,
+                                   bytes(f.data[:f.can_dlc]),
+                                   arr[i].timestamp))
+                return frames
+            time.sleep(0.005)
+        return frames
+
+    # ------------------------------------------------------------ 信息
+
+    def read_device_info(self) -> dict:
+        if not self._dev:
+            return {}
+        info = {}
+        for key, maxlen in (("device_serial_number", 32),
+                            ("hardware_version", 32),
+                            ("firmware_version", 32)):
+            buf = C.create_string_buffer(maxlen)
+            if self._dll.ZCAN_GetValue(self._dev, key.encode(), buf, maxlen) == 1:
+                info[key] = buf.value.decode(errors="replace")
+        return info
+
+    def __enter__(self):
+        self.open()
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+# ---------------------------------------------------------------- CLI自检
+
+def _selfcheck(dll_path: str = "", channel: int = 0) -> int:
+    print(f"== ZLG USBCANFD-200U 通道自检 (channel={channel}) ==")
+    try:
+        bus = ZlgCanBus(dll_path=dll_path, channel=channel)
+        bus.open()
+    except Exception as e:                       # noqa: BLE001
+        print(f"❌ 打开失败: {e}")
+        return 3
+    print(f"✅ 通道启动成功 (dll={bus._dll_path})")
+    info = bus.read_device_info()
+    if info:
+        print(f"设备信息: {info}")
+    ok = bus.send(0x7E0, b"\x00" * 8, extended=False)
+    print(f"标准帧发送(0x7E0): {'✅ 成功' if ok else '❌ 失败'}")
+    ok2 = bus.send(0x18F345D0, b"\x01\x02\x03\x04\x05\x06\x07\x08", extended=True)
+    print(f"扩展帧发送(0x18F345D0): {'✅ 成功' if ok2 else '❌ 失败'}")
+    frames = bus.receive(timeout_ms=2000)
+    ids = sorted({hex(a) for a, _d, _t in frames})
+    print(f"监听2s: 收到{len(frames)}帧, ID: {ids[:12]}")
+    bus.close()
+    if frames:
+        print("✅ 通道连通, 总线有流量 —— 可执行真机测试")
+        return 0
+    print("⚠️ 发送成功但未收到帧——被测件未上电/总线静默时属正常;\n"
+          "   若总线上应有节点: 查CAN_H/L接线、120Ω×2终端电阻、波特率500k")
+    return 1
+
+
+if __name__ == "__main__":
+    import sys
+    dll, ch = "", 0
+    args = sys.argv[1:]
+    if "--dll" in args:
+        dll = args[args.index("--dll") + 1]
+    if "--channel" in args:
+        ch = int(args[args.index("--channel") + 1])
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s",
+                        datefmt="%H:%M:%S")
+    sys.exit(_selfcheck(dll, ch))
+
+
+def _device_holders() -> list:
+    """检测可能持有CAN设备的进程(辅助定位'通道被占用')"""
+    import subprocess
+    suspects = ("zcanpro", "zxc", "ZXDoc", "CANFDCOM", "CANScope",
+                "CANdb", "candump", "CANet")
+    try:
+        r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"],
+                           capture_output=True, timeout=10)
+        names = set()
+        for line in r.stdout.decode("gbk", errors="replace").splitlines():
+            parts = [p.strip('"') for p in line.split('","')]
+            if parts and parts[0]:
+                base = parts[0].replace(".exe", "")
+                for s in suspects:
+                    if s.lower() in base.lower():
+                        names.add(base)
+        return sorted(names)
+    except Exception:                               # noqa: BLE001
+        return []

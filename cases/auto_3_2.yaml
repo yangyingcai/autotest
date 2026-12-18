@@ -1,0 +1,160 @@
+cases:
+- case_id: IC报警弹窗-004
+  name: 换挡失败信息提醒
+  type: N
+  level: P0
+  strategy: 多值枚举触发
+  steps:
+  - op: tx
+    action: 1.CCU_ShiftFailrMsg = 0x1
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 1
+  - op: verify_popup
+    action: 1.CCU_ShiftFailrMsg = 0x1
+    text: 请移除充电枪
+    duration_ms: 3000
+    save_as: ev1
+  - op: tx
+    action: 2.CCU_ShiftFailrMsg = 0x2
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 2
+  - op: verify_popup
+    action: 2.CCU_ShiftFailrMsg = 0x2
+    text: 请移除放电枪
+    duration_ms: 3000
+    save_as: ev2
+  - op: tx
+    action: 3.CCU_ShiftFailrMsg = 0x3
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 3
+  - op: verify_popup
+    action: 3.CCU_ShiftFailrMsg = 0x3
+    text: 请启动车辆
+    duration_ms: 3000
+    save_as: ev3
+  - op: tx
+    action: 4.CCU_ShiftFailrMsg = 0x4
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 4
+  - op: verify_popup
+    action: 4.CCU_ShiftFailrMsg = 0x4
+    text: 请检查车门与安全带状态
+    duration_ms: 3000
+    save_as: ev4
+  - op: tx
+    action: 5.CCU_ShiftFailrMsg = 0x5
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 5
+  - op: verify_popup
+    action: 5.CCU_ShiftFailrMsg = 0x5
+    text: 请踩制动
+    duration_ms: 3000
+    save_as: ev5
+  - op: tx
+    action: 6.CCU_ShiftFailrMsg = 0x6
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 6
+  - op: verify_popup
+    action: 6.CCU_ShiftFailrMsg = 0x6
+    text: 车速与请求挡位方向不一致
+    duration_ms: 3000
+    save_as: ev6
+  - op: tx
+    action: 7.CCU_ShiftFailrMsg = 0x7
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 7
+  - op: verify_popup
+    action: 7.CCU_ShiftFailrMsg = 0x7
+    text: 车辆未静止
+    duration_ms: 3000
+    save_as: ev7
+  - op: tx
+    action: 8.CCU_ShiftFailrMsg = =0/8~FF
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 0
+  - op: verify_disappear
+    action: 8.CCU_ShiftFailrMsg = =0/8~FF
+    event_ref: last
+    timeout_ms: 1500
+  - op: wait
+    action: 9.按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+  - op: wait
+    action: 10.进入故障列表界面 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-005
+  name: 换挡失败信息提醒--信号丢失
+  type: A
+  level: P0
+  strategy: CAN超时策略测试
+  steps:
+  - op: tx
+    action: 1.CCU_ShiftFailrMsg = 0x1~0x7
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 1
+  - op: verify_popup
+    action: 1.CCU_ShiftFailrMsg = 0x1~0x7
+    text: 换挡失败信息提醒（多值）
+    save_as: ev1
+  - op: stop_tx
+    action: 2.报文0x18F34ED0超时 ＜ 1000ms
+    msg: MSG_18F34ED0
+    duration_ms: 600
+  - op: verify_disappear
+    action: 2.报文0x18F34ED0超时 ＜ 1000ms
+    event_ref: ev1
+    timeout_ms: 500
+    expect_still: true
+  - op: stop_tx
+    action: 3.报文0x18F34ED0超时 ≥ 1000ms
+    msg: MSG_18F34ED0
+    duration_ms: 1200
+  - op: verify_disappear
+    action: 3.报文0x18F34ED0超时 ≥ 1000ms
+    event_ref: ev1
+    timeout_ms: 2500
+  - op: resume_tx
+    action: 3.报文0x18F34ED0超时 ≥ 1000ms
+    msg: MSG_18F34ED0
+  - op: tx
+    action: 4.CCU_ShiftFailrMsg = 0x1~0x7（恢复）
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 1
+  - op: verify_popup
+    action: 4.CCU_ShiftFailrMsg = 0x1~0x7（恢复）
+    text: 换挡失败信息提醒（多值）
+    save_as: ev2
+- case_id: IC报警弹窗-006
+  name: 换挡失败信息提醒--IGN
+  type: P
+  level: P0
+  strategy: IGN电源状态切换测试
+  steps:
+  - op: tx
+    action: 1.CCU_ShiftFailrMsg = 0x1~0x7
+    msg: MSG_18F34ED0
+    signal: CCU_ShiftFailrMsg
+    value: 1
+  - op: verify_popup
+    action: 1.CCU_ShiftFailrMsg = 0x1~0x7
+    text: 换挡失败信息提醒（多值）
+    duration_ms: 3000
+    save_as: ev1
+  - op: wait
+    action: 2.IG OFF && (DrvrDoorSt == closed || DrvrDoorSt信号丢失 || VehLockSt == 1)
+    duration_ms: 10
+  - op: wait
+    action: 3.IG OFF && (DrvrDoorSt == open)
+    duration_ms: 10
+  - op: ign_on
+    action: 4.IGN ON

@@ -1,0 +1,6129 @@
+{
+ "messages": {
+  "IDCU_AEBSwt": {
+   "msg_id": "0xC0BFF17",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_AEBSwtSoft": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Swt_RC": {
+     "start_bit": 56,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Swt_CRC": {
+     "start_bit": 60,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_TCO1": {
+   "msg_id": "0xCFE6CEE",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "IDCU_Speed": {
+     "start_bit": 48,
+     "length": 16,
+     "scale": 0.00390625,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "DiagResp_IDCU": {
+   "msg_id": "0x18DAFA17",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "DiagResp_IDCU": {
+     "start_bit": 0,
+     "length": 64,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_LiCtrl": {
+   "msg_id": "0x18F47317",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_DrvrWinPosnReq": {
+     "start_bit": 0,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_PassWinPosnReq": {
+     "start_bit": 4,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ReMirrHeatgReq": {
+     "start_bit": 16,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_FloodLiAutCtrlSwt": {
+     "start_bit": 18,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_FloodLiCtrl": {
+     "start_bit": 20,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SleepLiCtrl": {
+     "start_bit": 22,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SftyLiSet": {
+     "start_bit": 24,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_WelcomeLiSet": {
+     "start_bit": 27,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RoofCtrlReq_RoofCtrlReq": {
+     "start_bit": 29,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_FrntMarkLiSet": {
+     "start_bit": 40,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SwtBackLiLvl": {
+     "start_bit": 42,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AmbLicolorLo": {
+     "start_bit": 46,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AmbLibreathModSwt": {
+     "start_bit": 48,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AmbLiEnaSwt": {
+     "start_bit": 50,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_AmbLi": {
+   "msg_id": "0x18F47417",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_AmbLicolorAmbLicolorB": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 12,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AmbLicolorAmbLicolorG": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 11,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AmbLicolorAmbLicolorR": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 10,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AmbLiBri": {
+     "start_bit": 24,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 20,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_SoftSwt": {
+   "msg_id": "0x18F47617",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_AcAutoDrySoftSwt": {
+     "start_bit": 0,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AirCdnCmprSoftSwt": {
+     "start_bit": 2,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AirCdnSoftSwt": {
+     "start_bit": 4,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AutSoftSwt": {
+     "start_bit": 6,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AirVolSoftSwt": {
+     "start_bit": 8,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BlowFaceSoftSwt": {
+     "start_bit": 13,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BlowFootSoftSwt": {
+     "start_bit": 14,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BlowWinSoftSwt": {
+     "start_bit": 15,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_DefrstModSoftSwt": {
+     "start_bit": 16,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BlowFaceFootSoftSwt": {
+     "start_bit": 17,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CycModSoftSwt": {
+     "start_bit": 18,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BlowFootWinSoftSwt": {
+     "start_bit": 19,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_MaxACSoftSwt": {
+     "start_bit": 20,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftTSwt": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 255,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_LDPSwtSoft": {
+     "start_bit": 32,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_DOWSwtSoft": {
+     "start_bit": 34,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_RmngMntnDst": {
+   "msg_id": "0x18F47717",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_RmngMntnDst1": {
+     "start_bit": 0,
+     "length": 18,
+     "scale": 1,
+     "offset": -99999,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RmngMntnDst2": {
+     "start_bit": 18,
+     "length": 18,
+     "scale": 1,
+     "offset": -99999,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RmngMntnDst3": {
+     "start_bit": 36,
+     "length": 18,
+     "scale": 1,
+     "offset": -99999,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_RmngMntnTi": {
+   "msg_id": "0x18F47817",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_RmngMntnTi1": {
+     "start_bit": 0,
+     "length": 15,
+     "scale": 1,
+     "offset": -9999,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RmngMntnTi2": {
+     "start_bit": 16,
+     "length": 15,
+     "scale": 1,
+     "offset": -9999,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RmngMntnTi3": {
+     "start_bit": 32,
+     "length": 15,
+     "scale": 1,
+     "offset": -9999,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_MMIGSR": {
+   "msg_id": "0x18F5C817",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_TSRSwtGSR": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_LDWSwtSoftGSR": {
+     "start_bit": 8,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_MOISFctSwtSGSR": {
+     "start_bit": 12,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BSISFctSwtSGSR": {
+     "start_bit": 16,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ISLIFctSwtGSR": {
+     "start_bit": 24,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ISLIWarnSwtGSR": {
+     "start_bit": 26,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ADDWSwt": {
+     "start_bit": 30,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_GSRFactryDft": {
+     "start_bit": 32,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_SN": {
+   "msg_id": "0x18FE1517",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "IDCU_Serial_number": {
+     "start_bit": 0,
+     "length": 64,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_TPMSLearn": {
+   "msg_id": "0x18FE3317",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_ICLrnTireLocnSet": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ICTireLrnReq": {
+     "start_bit": 8,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_AIR1": {
+   "msg_id": "0x18FEAE17",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "IDCU_Brake_Circuit_1_Air_Pressure": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 8,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Brake_Circuit_2_Air_Pressure": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 8,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_FrntBrkAirPAlrm": {
+     "start_bit": 46,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ReBrkAirPAlrm": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_OTA": {
+   "msg_id": "0x18FEDA17",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "IDCU_OTA_event1": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event2": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event3": {
+     "start_bit": 4,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event4": {
+     "start_bit": 5,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event5": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event6": {
+     "start_bit": 10,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event7": {
+     "start_bit": 12,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event8": {
+     "start_bit": 14,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event9": {
+     "start_bit": 16,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_event10": {
+     "start_bit": 18,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_TimeConfig1": {
+     "start_bit": 48,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_TimeConfig2": {
+     "start_bit": 56,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_VDHR": {
+   "msg_id": "0x18FEE017",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "IDCU_IC_Vehicle_Distance": {
+     "start_bit": 32,
+     "length": 32,
+     "scale": 0.125,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_LearnReplaceAlarm": {
+   "msg_id": "0x18FEF217",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_CCU_LearnReplaceAlarm": {
+     "start_bit": 0,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_CMX_Version": {
+   "msg_id": "0x18FEFC17",
+   "cycle_ms": 5000,
+   "dlc": 8,
+   "signals": {
+    "IDCU_CMX_Version_ID": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Main": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Sub": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Sec": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Year1L": {
+     "start_bit": 32,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Year2L": {
+     "start_bit": 36,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Year3L": {
+     "start_bit": 40,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Year4L": {
+     "start_bit": 44,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Month1L": {
+     "start_bit": 48,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Month2L": {
+     "start_bit": 52,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Date1L": {
+     "start_bit": 56,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CMX_Version_Date2L": {
+     "start_bit": 60,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_Diagnostic_Version": {
+   "msg_id": "0x18FEFD17",
+   "cycle_ms": 5000,
+   "dlc": 8,
+   "signals": {
+    "IDCU_Diagnostic_Version_ID": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Main": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Sub": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Sec": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Year1L": {
+     "start_bit": 32,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Year2L": {
+     "start_bit": 36,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Year3L": {
+     "start_bit": 40,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Year4L": {
+     "start_bit": 44,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Month1L": {
+     "start_bit": 48,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Month2L": {
+     "start_bit": 52,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Date1L": {
+     "start_bit": 56,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Diagnostic_Version_Date2L": {
+     "start_bit": 60,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_SwVer": {
+   "msg_id": "0x18FEFE17",
+   "cycle_ms": 5000,
+   "dlc": 8,
+   "signals": {
+    "IDCU_SoftV_ID": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Main": {
+     "start_bit": 8,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Core": {
+     "start_bit": 12,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Sub": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Sec": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Year1L": {
+     "start_bit": 32,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Year2L": {
+     "start_bit": 36,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Year3L": {
+     "start_bit": 40,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Year4L": {
+     "start_bit": 44,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Month1L": {
+     "start_bit": 48,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Month2L": {
+     "start_bit": 52,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Date1L": {
+     "start_bit": 56,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftV_Date2L": {
+     "start_bit": 60,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_HwVer": {
+   "msg_id": "0x18FEFF17",
+   "cycle_ms": 5000,
+   "dlc": 8,
+   "signals": {
+    "IDCU_HardV_ID": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Main": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Sub": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Sec": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Year1L": {
+     "start_bit": 32,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Year2L": {
+     "start_bit": 36,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Year3L": {
+     "start_bit": 40,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Year4L": {
+     "start_bit": 44,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Month1L": {
+     "start_bit": 48,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Month2L": {
+     "start_bit": 52,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Date1L": {
+     "start_bit": 56,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HardV_Date2L": {
+     "start_bit": 60,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_AVM_FUSE": {
+   "msg_id": "0x18FF0717",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_BSDAlrmLvlLeAlrmLvl": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BSDAlrmLvlRiAlrmLvl": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_DMSAlrmLvl": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 3,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_DMSDistractionWarn": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 3,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_TPMSCalibration": {
+   "msg_id": "0x18FF3317",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_ICCalTireLocnSet": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ICTirePCalSet": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 10,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_MSF": {
+   "msg_id": "0x18FF6017",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_EbcAsrEscOffRequest": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_EbcHsaOnRequest": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_MsfEBIOffRequest": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_LDWSwtSoft": {
+     "start_bit": 14,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ReqdACCDstMod": {
+     "start_bit": 16,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 5,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BSDSwtSoft": {
+     "start_bit": 24,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_IHCFctSoftSwt": {
+     "start_bit": 48,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RSFFctSoftSwt": {
+     "start_bit": 50,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 3,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_FCWSnvtySwt": {
+     "start_bit": 58,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 3,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_LDWSnvtySwt": {
+     "start_bit": 60,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 3,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_Swt": {
+   "msg_id": "0x18FF6117",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_AutModSwt": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SportModSwt": {
+     "start_bit": 10,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_SoftModSwt": {
+     "start_bit": 12,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OffModSwt": {
+     "start_bit": 14,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HDASet": {
+     "start_bit": 18,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_WirelsChrgrCtrl": {
+     "start_bit": 20,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_PwrModReq": {
+   "msg_id": "0x18FF6D17",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "IDCU_SysLanguage": {
+     "start_bit": 4,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AppchUnlckAwayLockSet": {
+     "start_bit": 24,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_PwrModSwtReq": {
+     "start_bit": 26,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_WiprSpdCtrlSet": {
+     "start_bit": 30,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_PwrOffClsRoofSet": {
+     "start_bit": 34,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_Ckey": {
+     "start_bit": 36,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_HMIDisChrgAllwd": {
+     "start_bit": 38,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_BCallCtrlReq": {
+     "start_bit": 48,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ECallCtrlReq": {
+     "start_bit": 50,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AllwSwapBattSt": {
+     "start_bit": 52,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_AutWiprSnvtySwt": {
+     "start_bit": 56,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_IDD": {
+   "msg_id": "0x18FF7517",
+   "cycle_ms": 20,
+   "dlc": 8,
+   "signals": {
+    "IDCU_ErrorSt": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDCU_NM": {
+   "msg_id": "0x18FFA017",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "IDCU_SourceNID": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RepMsgReq": {
+     "start_bit": 8,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_ActvWakeup": {
+     "start_bit": 12,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_WUS": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_RepeatSts": {
+     "start_bit": 24,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_EEC2": {
+   "msg_id": "0xCF00300",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "CCU_AccPedPerct": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 0.4,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_RCDMCtrl": {
+   "msg_id": "0x18F344D0",
+   "cycle_ms": 10,
+   "dlc": 8,
+   "signals": {
+    "CCU_CKeyEnaSt": {
+     "start_bit": 2,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_PwrtakeOffSts": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_HDAEnaSt": {
+     "start_bit": 61,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_CruiseSts": {
+   "msg_id": "0x18F345D0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_CruiseErr": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CrsSpdTarValDisp": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SpdLimTarValDisp": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CruiseRunSts": {
+     "start_bit": 24,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_VehFltLvl": {
+     "start_bit": 59,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_LiSt": {
+   "msg_id": "0x18F348D0",
+   "cycle_ms": 20,
+   "dlc": 8,
+   "signals": {
+    "CCU_WiprSpdCtrlSt": {
+     "start_bit": 0,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_FloodLiAutCtrlSt": {
+     "start_bit": 1,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AmbLibreathModSt": {
+     "start_bit": 3,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AmbLiEnaSt": {
+     "start_bit": 5,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AutWiprSnvtySet": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SftyLiSetSt": {
+     "start_bit": 10,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_WelcomeLiSetSt": {
+     "start_bit": 13,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SpdLimFailSts": {
+     "start_bit": 14,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_PwrOffClsRoofSt": {
+     "start_bit": 15,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LeTurnLampFlash": {
+     "start_bit": 17,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RiTurnLampFlash": {
+     "start_bit": 18,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_FLTurnSigFltSt": {
+     "start_bit": 19,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_FRTurnSigFltSt": {
+     "start_bit": 20,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RLTurnSigFltSt": {
+     "start_bit": 21,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RRTurnSigFltSt": {
+     "start_bit": 22,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SwtBackLiLvlSt": {
+     "start_bit": 24,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_FrntMarkLiSetSt": {
+     "start_bit": 35,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LimpSts": {
+     "start_bit": 42,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LoLiBattFltLvl": {
+     "start_bit": 44,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LoUBattEgyLoRmnLoLiBattSOCLoRmn": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LoUBattEgyLoRmnLoLeadAcidBattULoRmn": {
+     "start_bit": 48,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_WiprWipgSt": {
+     "start_bit": 49,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LoUBattU": {
+     "start_bit": 56,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_LampLiSt": {
+   "msg_id": "0x18F349D0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_PosnLiSt": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_FrntFogLampSt": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_ReFogLampSt": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LoBeamSt": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_HiBeamSt": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_DailyRunngLiSt": {
+     "start_bit": 10,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_BrkLiSt": {
+     "start_bit": 12,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_BackingLampSt": {
+     "start_bit": 14,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_ReMirrHeatgSt": {
+     "start_bit": 16,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SleepLiSt": {
+     "start_bit": 17,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_FloodLiSt": {
+     "start_bit": 18,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_TurnLampFastFlsgSt": {
+     "start_bit": 20,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_DftlLockAdEgy": {
+   "msg_id": "0x18F34ED0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_RemainAvlDrvPwr": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 2,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RemMil": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 2,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_ShiftFailrMsg": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_WhlDftlLockErrorSts": {
+     "start_bit": 33,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_WhlDftlLockShiftInhbnWarn": {
+     "start_bit": 34,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_WhlDftlLockShiftWarn": {
+     "start_bit": 35,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_WhlDftlLockSts": {
+     "start_bit": 38,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SldgEgyRecoverySts": {
+     "start_bit": 39,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_EgyrecoveryLvl2": {
+     "start_bit": 40,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_EgyFlow": {
+     "start_bit": 44,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_HDASt": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AutWiprOffRmn": {
+     "start_bit": 48,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_PosnLiRmn": {
+     "start_bit": 49,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_DrvrSeatBltRmn": {
+     "start_bit": 50,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_PassSeatBltRmn": {
+     "start_bit": 52,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_DrvgModAlarm": {
+     "start_bit": 54,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CabLiftUnlckRmnSt": {
+     "start_bit": 56,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_DrvgModSts": {
+     "start_bit": 58,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_WSM_1": {
+   "msg_id": "0x18F355D0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "WSM_SteerWhlUpKeyReq": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "WSM_SteerWhlDownKeyReq": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "WSM_EntrtnmtLeftSwt": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "WSM_EntrtnmtRightSwt": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "WSM_EntrtnmtOkSwt": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "WSM_EntrtnmtModSwt": {
+     "start_bit": 10,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "WSM_TelphnSwt": {
+     "start_bit": 12,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "WSM_TelphncloseSwt": {
+     "start_bit": 14,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_RmtCtrlFb": {
+   "msg_id": "0x18F356D0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_TelmHVDisableSts": {
+     "start_bit": 8,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_PwrCns": {
+   "msg_id": "0x18F489D0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_AvrgPweCns": {
+     "start_bit": 0,
+     "length": 16,
+     "scale": 0.1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_InstantPwrCns": {
+     "start_bit": 16,
+     "length": 16,
+     "scale": 0.1,
+     "offset": -2000,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_CO2Info": {
+   "msg_id": "0x18F48AD0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_CO2Snsr_BatVolError": {
+     "start_bit": 0,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CO2Snsr_LinError": {
+     "start_bit": 1,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CO2Snsr_LiSrcError": {
+     "start_bit": 2,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CO2Snsr_SigError": {
+     "start_bit": 3,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CO2Snsr_TError": {
+     "start_bit": 4,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CO2WarnSig": {
+     "start_bit": 5,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_DM1": {
+   "msg_id": "0x18FECAD0",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "CCU_ProtectLamp": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AmberWarningLamp": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RedStopLamp": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_MalfunctionIndicatorLamp": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SuspectParameterNumber1": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SuspectParameterNumber2": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_FMI": {
+     "start_bit": 32,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SuspectParameterNumber3": {
+     "start_bit": 37,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_OccurrenceCount": {
+     "start_bit": 40,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_SPNConversionMethod": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_CCVS": {
+   "msg_id": "0x18FEF100",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_PrkgBrkSwt": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_VehSpd": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 0.00390625,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_VehSpdVld": {
+     "start_bit": 60,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_ReplaceAlarm": {
+   "msg_id": "0x18FF08D0",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "CCU_AlarmReplace_TBOX": {
+     "start_bit": 0,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AlarmReplace_IDCU": {
+     "start_bit": 1,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AlarmReplace_TCO": {
+     "start_bit": 2,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_LearnReplace_Feed": {
+     "start_bit": 62,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_VehSts": {
+   "msg_id": "0x18FF09D0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_RdySt": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_CruGear": {
+     "start_bit": 8,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_TrlrCnctnSt": {
+     "start_bit": 58,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_AC1": {
+   "msg_id": "0x18FF0F19",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_AC_SetTemperatureSt": {
+     "start_bit": 0,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AC_AirInletSt": {
+     "start_bit": 7,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AC_AirDistributionMode": {
+     "start_bit": 9,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AC_BlowerLevelSt": {
+     "start_bit": 12,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_MaxACSts": {
+     "start_bit": 16,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AirCdnSts": {
+     "start_bit": 18,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AC_AutoSt": {
+     "start_bit": 20,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AC_A_CSt": {
+     "start_bit": 21,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_DefrstSts": {
+     "start_bit": 22,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_ExtAmbT": {
+     "start_bit": 24,
+     "length": 12,
+     "scale": 0.1,
+     "offset": -40,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AC_InsideTemperature": {
+     "start_bit": 36,
+     "length": 12,
+     "scale": 0.1,
+     "offset": -40,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AcAutoDryEnaSts": {
+     "start_bit": 60,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_HighVoltCmd": {
+   "msg_id": "0x18FF11D0",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "CCU_DisChrgAllwdCmd": {
+     "start_bit": 56,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_NM": {
+   "msg_id": "0x18FFA0D0",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "CCU_SourceNID": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RepMsgReq": {
+     "start_bit": 8,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_ActvWakeup": {
+     "start_bit": 12,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_WUS": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RepeatSts": {
+     "start_bit": 24,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_TP_DT": {
+   "msg_id": "0x1CEBFFD0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_SequenceNumber": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_PacketisedData": {
+     "start_bit": 8,
+     "length": 56,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CCU_TP_CM_BAM": {
+   "msg_id": "0x1CECFFD0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CCU_ControlByte": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_TotalNumberOfBbytes": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_TotalNumberOfPackets": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_ParameterGroupNumber": {
+     "start_bit": 40,
+     "length": 24,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_AEBS1": {
+   "msg_id": "0xCF02FA0",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "FCS_AEBSt": {
+     "start_bit": 0,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_CllsnWarnLvl": {
+     "start_bit": 4,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ECAS_ASC1": {
+   "msg_id": "0xCFE5A2F",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ECAS_NominalLevelRearAxle": {
+     "start_bit": 4,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_LoweringCtrlModeRearAxle": {
+     "start_bit": 18,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_LiftingCtrlModeRearAxle": {
+     "start_bit": 22,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_LevelCtrlMode": {
+     "start_bit": 28,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_LiftAxle1Pos": {
+     "start_bit": 38,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_FLI1_LDWS": {
+   "msg_id": "0x10F0072A",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "FCS_LaneDepartureImminentRiSide": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_LaneDepartureImminentLeSide": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_LDPEnaSts": {
+     "start_bit": 16,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_DOWEnaSts": {
+     "start_bit": 18,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_ACC1": {
+   "msg_id": "0x10FE6F2A",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "FCS_SpdOfFwdVeh": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_DstOfFwdVeh": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_AdpvCrsCtrlSetSpd": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_AdpvCrsCtrlMod": {
+     "start_bit": 24,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_AdpvCrsSetDstMod": {
+     "start_bit": 27,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_ACCTarDetd": {
+     "start_bit": 48,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_ACCSysShtDwnWarn": {
+     "start_bit": 50,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_AccDstAlertSig": {
+     "start_bit": 52,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BDM_KeySt": {
+   "msg_id": "0x18A12721",
+   "cycle_ms": 20,
+   "dlc": 8,
+   "signals": {
+    "BDM_DrvrSeatOccupiedSt": {
+     "start_bit": 6,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_PassWinPosn": {
+     "start_bit": 16,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 127,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_KeyBattLoWarn": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_KeyNotInCarWarn": {
+     "start_bit": 48,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_AppchUnlckAwayLockSt": {
+     "start_bit": 49,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_BrkShoesAlrm": {
+     "start_bit": 54,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CDC_ModSt": {
+   "msg_id": "0x18B24040",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CDC_AutModSt": {
+     "start_bit": 0,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_SportModSt": {
+     "start_bit": 1,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_SoftModSt": {
+     "start_bit": 2,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_OffModSt": {
+     "start_bit": 3,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "DiagPhyReq_IDCU": {
+   "msg_id": "0x18DA17FA",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "DiagPhyReq_IDCU": {
+     "start_bit": 0,
+     "length": 64,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "DiagFunReq_Tester": {
+   "msg_id": "0x18DBFFFA",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "DiagFunReq_Tester": {
+     "start_bit": 0,
+     "length": 64,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_TP_DT": {
+   "msg_id": "0x18EBFF2A",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "FCS_SeqNrAEB": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_PacketizedData": {
+     "start_bit": 8,
+     "length": 56,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_TP_CM_BAM": {
+   "msg_id": "0x18ECFF2A",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "FCS_CtrlByteAEB": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_TotMsgSizeAEB": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_ToNrofPacketsAEB": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_MaximumNrOfPacketsAEB": {
+     "start_bit": 32,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_PrmGroupNrofthepacketedmsgAEB": {
+     "start_bit": 40,
+     "length": 24,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ABS_EBC1": {
+   "msg_id": "0x18F0010B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ABS_AsrEngCtrlActv": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_AsrBrkCtrlActv": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_AsrOffRoadSwt": {
+     "start_bit": 18,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_AsrHillHoldSwt": {
+     "start_bit": 20,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_AbsFullyOperat": {
+     "start_bit": 40,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_EBSRedWarnSig": {
+     "start_bit": 42,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_AbsEBSAmberWarnSig": {
+     "start_bit": 44,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ATCAsrInfoSig": {
+     "start_bit": 46,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BSD_BlindWarning": {
+   "msg_id": "0x18F001E9",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "BSD_FwdBliWarnSwtGSR": {
+     "start_bit": 0,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_RiBliWarnSwtGSR": {
+     "start_bit": 16,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_LeBliWarnSwtGSR": {
+     "start_bit": 19,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_FwdBliWarnGSR": {
+     "start_bit": 22,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_RiBliWarnGSR": {
+     "start_bit": 24,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_LeBliWarnGSR": {
+     "start_bit": 26,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_MOISSwtStGSR": {
+     "start_bit": 28,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_LBSISSwtStGSR": {
+     "start_bit": 30,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BSD_RBSISSwtStGSR": {
+     "start_bit": 32,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ADU_SystmSts": {
+   "msg_id": "0x18F117E8",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ADU_RiLaneDepartureWarn": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_LeLaneDepartureWarn": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_OverSpdCdn": {
+     "start_bit": 26,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ISASts": {
+     "start_bit": 28,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_LDWSts": {
+     "start_bit": 32,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ISLISpdChgSwtSt": {
+     "start_bit": 36,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_LDWSwtSt": {
+     "start_bit": 38,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ISASwtSt": {
+     "start_bit": 40,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ISLIWarnSwtSt": {
+     "start_bit": 42,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ISLISpdChg": {
+     "start_bit": 44,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EBC_SwapBattCnctrT1": {
+   "msg_id": "0x18F363A7",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "EBC_LockPinFbSt": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "TBOX_RmtCtrl": {
+   "msg_id": "0x18F481FB",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "TBOX_GeographicfenceNoti": {
+     "start_bit": 40,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BDM_DoorSt": {
+   "msg_id": "0x18F66321",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "BDM_LVPwrSt": {
+     "start_bit": 42,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_IMMOWarn": {
+     "start_bit": 43,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_VehLockSt": {
+     "start_bit": 46,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_PassDoorSt": {
+     "start_bit": 48,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BDM_Temp": {
+   "msg_id": "0x18F66421",
+   "cycle_ms": 10,
+   "dlc": 8,
+   "signals": {
+    "BDM_EvapT": {
+     "start_bit": 0,
+     "length": 12,
+     "scale": 0.1,
+     "offset": -40,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_EvapSnsrFlt": {
+     "start_bit": 56,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_InCarTSnsrFlt": {
+     "start_bit": 57,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_OutdTSnsrFlt": {
+     "start_bit": 58,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_FaceMotFlt": {
+     "start_bit": 59,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BDM_CrclMotFlt": {
+     "start_bit": 61,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "DDCM_DrvrSt": {
+   "msg_id": "0x18F668EC",
+   "cycle_ms": 10,
+   "dlc": 8,
+   "signals": {
+    "DDCM_DrvrWinPosn": {
+     "start_bit": 24,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "DDCM_DrvrDoorSt": {
+     "start_bit": 34,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CPWC_St": {
+   "msg_id": "0x18F696C3",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CPWC_WirelsChrgrUsgSts": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CPWC_ForeignObjAlrmSts": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CPWC_WirelsChrgnOnSts": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "SW4_SwSt": {
+   "msg_id": "0x18F6A6B7",
+   "cycle_ms": 20,
+   "dlc": 8,
+   "signals": {
+    "SW4_HomeSwt": {
+     "start_bit": 5,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "SW4_InfoJmpSwt": {
+     "start_bit": 6,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "SW4_MapSwt": {
+     "start_bit": 7,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "SW4_MusicSwt": {
+     "start_bit": 8,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "SW4_ShortCutSwt": {
+     "start_bit": 9,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ADU_Speedlimit": {
+   "msg_id": "0x18F6B1E8",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ADU_ISASpdLimSrvInfoA": {
+     "start_bit": 16,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ISASpdLimSrvInfoB": {
+     "start_bit": 24,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_SpdLimSign": {
+     "start_bit": 42,
+     "length": 6,
+     "scale": 5,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_SpdLimSignSts": {
+     "start_bit": 58,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ADU_MapVerNum": {
+   "msg_id": "0x18F6C2E8",
+   "cycle_ms": 2000,
+   "dlc": 8,
+   "signals": {
+    "ADU_MajorVersISA": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_MinorVersISA": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_YrISA": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_MthISA": {
+     "start_bit": 32,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_DayISA": {
+     "start_bit": 40,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_MapFb": {
+     "start_bit": 48,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ADU_ADDWStsAndAlert": {
+   "msg_id": "0x18F9A5E8",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ADU_DDAWSt": {
+     "start_bit": 0,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_AlrmLvl": {
+     "start_bit": 3,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ADDWSt": {
+     "start_bit": 8,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ADDWAlrm": {
+     "start_bit": 11,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ADU_ADDWSwtSt": {
+     "start_bit": 13,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ABS_ESC_EBC5": {
+   "msg_id": "0x18FDC40B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ABS_ESC_HillHoldMod": {
+     "start_bit": 5,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EPB_EPBS1": {
+   "msg_id": "0x18FE1250",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "EPB_AH_BraStatus": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_AH_ParkActive": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_ErrCode": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_ChildLockActive": {
+     "start_bit": 16,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_LowPreRelParkLimit": {
+     "start_bit": 18,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_IdepedtBraOly": {
+     "start_bit": 24,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_PrakBraForcTest": {
+     "start_bit": 26,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_WarmingStatus": {
+     "start_bit": 44,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_RollrTestBenchMod": {
+     "start_bit": 46,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "TPMS_LearnFB": {
+   "msg_id": "0x18FE1733",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "TPMS_TPMSLrnTireLocnFB": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSTireLrnStsFB": {
+     "start_bit": 8,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ABS_ESC_VDC1": {
+   "msg_id": "0x18FE4F0B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ABS_ESC_VDCInfoSig": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_VDCFullyOper": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ECAS_ASC3": {
+   "msg_id": "0x18FE592F",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ECAS_RelativeLevelRearAxleLeft": {
+     "start_bit": 32,
+     "length": 16,
+     "scale": 0.1,
+     "offset": -3200,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_RelativeLevelRearAxleRight": {
+     "start_bit": 48,
+     "length": 16,
+     "scale": 0.1,
+     "offset": -3200,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_FLI2_LDWS": {
+   "msg_id": "0x18FE5B2A",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "FCS_LaneDepartureWarnSysSt": {
+     "start_bit": 4,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_LaneTrackStsLe": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_LaneTrackStsRi": {
+     "start_bit": 10,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_LaneDepartureIndcnEnaSts": {
+     "start_bit": 12,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ABS_ESC_DM1": {
+   "msg_id": "0x18FECA0B",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "ABS_ESC_ProtLamp": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_AmberWarnLamp": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_RedStopLamp": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_MalfunctionIndcrLamp": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_SuspectPrmNumber1": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_SuspectPrmNumber2": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_FMI": {
+     "start_bit": 32,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_SuspectPrmNumber3": {
+     "start_bit": 37,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_OccurrenceCnt": {
+     "start_bit": 40,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ESC_SPNCnvnMethod": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_DM1": {
+   "msg_id": "0x18FECA2A",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "FCS_ProtLampAEB": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_AmberWarnLampStsAEB": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_RedStopLampAEB": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_FltIndcrLampAEB": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_SuspectPrmNumber1AEB": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_SuspectPrmNumber2AEB": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_FMIAEB": {
+     "start_bit": 32,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_SuspectPrmNumber3AEB": {
+     "start_bit": 37,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_OccurrenceCntAEB": {
+     "start_bit": 40,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_SPNCnvnMethodAEB": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ECAS_DM1": {
+   "msg_id": "0x18FECA2F",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "ECAS_SVS_Lamp_Status": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Amber_Warning_Lamp_Status": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Red_Stop_Lamp_Status": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Malfunction_Indicator_Lamp": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Reserved1": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_SPN_1": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_SPN_2": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_FMI_ECAS": {
+     "start_bit": 32,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_SPN_MSB": {
+     "start_bit": 37,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Occurrence_count_for_faults": {
+     "start_bit": 40,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_SPN_Conversion_Method": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_reserved2": {
+     "start_bit": 48,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CDC_DM1": {
+   "msg_id": "0x18FECA40",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "CDC_ProtLamp_CDC": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_AmberWarnLamp_CDC": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_RedStopLamp_CDC": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_MalfunctionIndcrLamp_CDC": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_SuspectPrmNumber12_CDC": {
+     "start_bit": 16,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_FMI_CDC": {
+     "start_bit": 32,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_SuspectPrmNumber3_CDC": {
+     "start_bit": 37,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_OccurrenceCnt_CDC": {
+     "start_bit": 40,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_SPNCnvnMethod_CDC": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EPB_DM1": {
+   "msg_id": "0x18FECA50",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "EPB_MalfunctionIndcrLampSts": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_RedStopLmapSts": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_AmberWarnLampSts": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_ProtLampSts": {
+     "start_bit": 6,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_SPNleastsignBitsOfSPN": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_SPNSecbyteOfSPN": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_FMI": {
+     "start_bit": 32,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_SPN3mostsignbitsOfSPN": {
+     "start_bit": 37,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_OccurrenceCnt": {
+     "start_bit": 40,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_SPNCnvnMethod": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "I_EHPS_DM1": {
+   "msg_id": "0x18FECA9B",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "I_EHPS_AmberWarnLamp_EHPS1": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_RedStopLamp_EHPS1": {
+     "start_bit": 4,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_SuspectPrmNumber1_EHPS1": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_SuspectPrmNumber2_EHPS1": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_FMI_EHPS1": {
+     "start_bit": 32,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_SuspectPrmNumber3_EHPS1": {
+     "start_bit": 37,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_OccurrenceCnt_EHPS1": {
+     "start_bit": 40,
+     "length": 7,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_SPNCnvnMethod_EHPS1": {
+     "start_bit": 47,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EBS_AUXIO_T": {
+   "msg_id": "0x18FED90B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "EPB_EBIShutdownSwt": {
+     "start_bit": 30,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "OTA_IDCU_action1": {
+   "msg_id": "0x18FEDAFB",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "TBOX_OTA_IC_ECUnumber": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Time": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_ECUname": {
+     "start_bit": 16,
+     "length": 40,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Task_Description": {
+     "start_bit": 56,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "OTA_IDCU_action2": {
+   "msg_id": "0x18FEDBFB",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "TBOX_OTA_IC_action2_pop": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Result_pop": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_Reserve_Time1": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_OTA_Reserve_Time2": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions1": {
+     "start_bit": 32,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions2": {
+     "start_bit": 33,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions3": {
+     "start_bit": 34,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions4": {
+     "start_bit": 35,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions5": {
+     "start_bit": 36,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions6": {
+     "start_bit": 37,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions7": {
+     "start_bit": 38,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions8": {
+     "start_bit": 39,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions9": {
+     "start_bit": 40,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_OTA_IC_Preconditions10": {
+     "start_bit": 41,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "TBOX_TD": {
+   "msg_id": "0x18FEE6FB",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "TBOX_Seconds": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 0.25,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_Minutes": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_Hours": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_Month": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_Day": {
+     "start_bit": 32,
+     "length": 8,
+     "scale": 0.25,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TBOX_Year": {
+     "start_bit": 40,
+     "length": 8,
+     "scale": 1,
+     "offset": 1985,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ECAS_VW": {
+   "msg_id": "0x18FEEA2F",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ECAS_AxleWeight": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 0.5,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "TPMS_TireSt": {
+   "msg_id": "0x18FEF433",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "TPMS_TPMSTireLocn": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSTireP": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 5.5,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSTireT": {
+     "start_bit": 16,
+     "length": 16,
+     "scale": 0.03125,
+     "offset": -273,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSTireLostSts": {
+     "start_bit": 32,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSTireSnsrLoBatt": {
+     "start_bit": 36,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSRapidLeakWarn": {
+     "start_bit": 38,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSHiTempWarn": {
+     "start_bit": 40,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSHiPpWarn": {
+     "start_bit": 43,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EPB_B1": {
+   "msg_id": "0x18FEFA50",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "EPB_PrkgBrkActr": {
+     "start_bit": 24,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_SrcOfPrkg": {
+     "start_bit": 36,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BMS_StsMsg": {
+   "msg_id": "0x18FF06F3",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "BMS_BMSSts": {
+     "start_bit": 0,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_BMSFltLvl": {
+     "start_bit": 4,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_ChgCnntSts": {
+     "start_bit": 8,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_ChgSts": {
+     "start_bit": 12,
+     "length": 4,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_BMSFltCode": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_BMSLife": {
+     "start_bit": 56,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BMS_Batt_HVSt_FA": {
+   "msg_id": "0x18FF09F3",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "BMS_PackFireAlarm": {
+     "start_bit": 16,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "RCDM_StsMsgM": {
+   "msg_id": "0x18FF0A03",
+   "cycle_ms": 10,
+   "dlc": 8,
+   "signals": {
+    "RCDM_GearMFltLvl": {
+     "start_bit": 61,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "RCDM_StsMsgR": {
+   "msg_id": "0x18FF0B03",
+   "cycle_ms": 10,
+   "dlc": 8,
+   "signals": {
+    "RCDM_GearRFltLvl": {
+     "start_bit": 61,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "TMS_Sts1": {
+   "msg_id": "0x18FF0D3A",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "TMS_LowLiquidLevelWarn": {
+     "start_bit": 55,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "TMS_Fault": {
+   "msg_id": "0x18FF0E3A",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "TMS_FaultCode": {
+     "start_bit": 8,
+     "length": 12,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUM_CtrlSts": {
+   "msg_id": "0x18FF11F0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "MCUM_Fault_LevMCUM": {
+     "start_bit": 8,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUM_DrvMotSts": {
+   "msg_id": "0x18FF12F0",
+   "cycle_ms": 10,
+   "dlc": 8,
+   "signals": {
+    "MCUM_Mot_HiTemp_FlgMCUM": {
+     "start_bit": 11,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "MCUM_HiTemp_FlgMCUM": {
+     "start_bit": 13,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "MCUM_Mot_TempMCUM": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": -40,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "MCUM_MotorSpeedMCUM": {
+     "start_bit": 48,
+     "length": 16,
+     "scale": 1,
+     "offset": -30000,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BMS_Pack_Data1": {
+   "msg_id": "0x18FF12F3",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "BMS_DCChgRemainTi": {
+     "start_bit": 32,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUM_DCSts": {
+   "msg_id": "0x18FF13F0",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "MCUM_DTCMCUM": {
+     "start_bit": 40,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUM_JunctionT": {
+   "msg_id": "0x18FF14F0",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "MCUM_Mot_Pow_ValMCUM": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 2,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "DEPS_Contllsts": {
+   "msg_id": "0x18FF16A9",
+   "cycle_ms": 200,
+   "dlc": 8,
+   "signals": {
+    "DEPS_DEPSSts": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "DEPS_DEPSFltCod": {
+     "start_bit": 56,
+     "length": 6,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "TPMS_CalibrationFB": {
+   "msg_id": "0x18FF1733",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "TPMS_TPMSCalTireLocnFB": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TPMS_TPMSTirePCalFB": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 10,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "DCDC_State3": {
+   "msg_id": "0x18FF21A0",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "DCDC_DCDCSts": {
+     "start_bit": 43,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "DCDC_DCDCFltCod": {
+     "start_bit": 48,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUR_CtrlSts": {
+   "msg_id": "0x18FF21F1",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "MCUR_Fault_LevMCUR": {
+     "start_bit": 8,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EPS_ControllerState3": {
+   "msg_id": "0x18FF22A1",
+   "cycle_ms": 20,
+   "dlc": 8,
+   "signals": {
+    "EPS_EPSSts": {
+     "start_bit": 43,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPS_EPSFltCod": {
+     "start_bit": 48,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUR_DrvMotSts": {
+   "msg_id": "0x18FF22F1",
+   "cycle_ms": 10,
+   "dlc": 8,
+   "signals": {
+    "MCUR_Mot_HiTemp_FlgMCUR": {
+     "start_bit": 11,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "MCUR_HiTemp_FlgMCUR": {
+     "start_bit": 13,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "MCUR_Mot_TempMCUR": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 1,
+     "offset": -40,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "MCUR_MotorSpeedMCUR": {
+     "start_bit": 48,
+     "length": 16,
+     "scale": 1,
+     "offset": -30000,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EAC_ControllerState3": {
+   "msg_id": "0x18FF23A2",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "EAC_EACSts": {
+     "start_bit": 43,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EAC_EACFltCod": {
+     "start_bit": 48,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUR_DCSts": {
+   "msg_id": "0x18FF23F1",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "MCUR_DTCMCUR": {
+     "start_bit": 40,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MCUR_JunctionT": {
+   "msg_id": "0x18FF24F1",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "MCUR_Mot_Pow_ValMCUR": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 2,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BMS_V_A_SOC": {
+   "msg_id": "0x18FF30F3",
+   "cycle_ms": 500,
+   "dlc": 8,
+   "signals": {
+    "BMS_BatSOC": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 0.4,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_SumVolt": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 0.1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_SumCurr": {
+     "start_bit": 24,
+     "length": 16,
+     "scale": 0.1,
+     "offset": -2500,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "IDD_NOASts": {
+   "msg_id": "0x18FF742A",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "IDD_NoaSts": {
+     "start_bit": 0,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDD_NoaNoticeInfo": {
+     "start_bit": 3,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "FCS_FAS1": {
+   "msg_id": "0x18FFD02A",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "FCS_FCWSnvtyFb": {
+     "start_bit": 0,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_LDWSnvtyFb": {
+     "start_bit": 2,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_IHCSt": {
+     "start_bit": 18,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_IHCHiBeamReq": {
+     "start_bit": 21,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_TSRErrorSts": {
+     "start_bit": 32,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_TSRSt": {
+     "start_bit": 34,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_TSRTarSpdReq": {
+     "start_bit": 40,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 255,
+     "byte_order": "Intel Standard"
+    },
+    "IDD_LDPSts": {
+     "start_bit": 48,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDD_LCCSts": {
+     "start_bit": 51,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDD_ADASLDSHandsOffWarn": {
+     "start_bit": 54,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "FCS_TSRWarnReq": {
+     "start_bit": 56,
+     "length": 3,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDD_LccNoticeInfo": {
+     "start_bit": 59,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ABS_TP_DT": {
+   "msg_id": "0x1CEBFF0B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ABS_SeqNr": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_PacketizedData": {
+     "start_bit": 8,
+     "length": 56,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ECAS_TP_DT": {
+   "msg_id": "0x1CEBFF2F",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ECAS_Sequence_Number": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Packetized_Data": {
+     "start_bit": 8,
+     "length": 56,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CDC_TP_DT": {
+   "msg_id": "0x1CEBFF40",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CDC_SeqNr_CDC": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_PacketizedData_CDC": {
+     "start_bit": 8,
+     "length": 56,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EPB_TP_DT": {
+   "msg_id": "0x1CEBFF50",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "EPB_SeqNr_EPB": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_PacketizedData_EPB": {
+     "start_bit": 8,
+     "length": 56,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "I_EHPS_TP_DT": {
+   "msg_id": "0x1CEBFF9B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "I_EHPS_SeqNr_EHPS1": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_PacketizedData_EHPS1": {
+     "start_bit": 8,
+     "length": 56,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ABS_TP_CM_BAM": {
+   "msg_id": "0x1CECFF0B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ABS_CtrlByte": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_TotMsgSize": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_ToNrofPackets": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ABS_PrmGroupNrofthepacketedmsg": {
+     "start_bit": 40,
+     "length": 24,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "ECAS_TP_CM_BAM": {
+   "msg_id": "0x1CECFF2F",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "ECAS_ControlByte": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Total_Message_Size_in_Bytes": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_Total_Number_of_ackets": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "ECAS_PGN_of_packeted_message": {
+     "start_bit": 40,
+     "length": 24,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "CDC_TP_CM_BAM": {
+   "msg_id": "0x1CECFF40",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "CDC_CtrlByte_CDC": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_TotMsgSize_CDC": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_ToNrofPackets_CDC": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_ResdForAssignmentBySAE_CDC": {
+     "start_bit": 32,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CDC_PrmGroupNrofthepacketedmsg_CDC": {
+     "start_bit": 40,
+     "length": 24,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "EPB_TP_CM_BAM": {
+   "msg_id": "0x1CECFF50",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "EPB_Ctrlbyte32": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_TotMsgSizeNrOfbytes": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_TotNrOfpackets": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_Resd_EPB": {
+     "start_bit": 32,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EPB_PrmGroupNrOfthepacketedMsg": {
+     "start_bit": 40,
+     "length": 24,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "I_EHPS_TP_CM_BAM": {
+   "msg_id": "0x1CECFF9B",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "I_EHPS_CtrlByte_EHPS1": {
+     "start_bit": 0,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_TotMsgSize_EHPS1": {
+     "start_bit": 8,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_ToNrofPackets_EHPS1": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "I_EHPS_PrmGroupNrofthepacketedmsg_E": {
+     "start_bit": 40,
+     "length": 24,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  }
+ },
+ "signal_index": {
+  "IDCU_AEBSwtSoft": "IDCU_AEBSwt",
+  "IDCU_Swt_RC": "IDCU_AEBSwt",
+  "IDCU_Swt_CRC": "IDCU_AEBSwt",
+  "IDCU_Speed": "IDCU_TCO1",
+  "DiagResp_IDCU": "DiagResp_IDCU",
+  "IDCU_DrvrWinPosnReq": "IDCU_LiCtrl",
+  "IDCU_PassWinPosnReq": "IDCU_LiCtrl",
+  "IDCU_ReMirrHeatgReq": "IDCU_LiCtrl",
+  "IDCU_FloodLiAutCtrlSwt": "IDCU_LiCtrl",
+  "IDCU_FloodLiCtrl": "IDCU_LiCtrl",
+  "IDCU_SleepLiCtrl": "IDCU_LiCtrl",
+  "IDCU_SftyLiSet": "IDCU_LiCtrl",
+  "IDCU_WelcomeLiSet": "IDCU_LiCtrl",
+  "IDCU_RoofCtrlReq_RoofCtrlReq": "IDCU_LiCtrl",
+  "IDCU_FrntMarkLiSet": "IDCU_LiCtrl",
+  "IDCU_SwtBackLiLvl": "IDCU_LiCtrl",
+  "IDCU_AmbLicolorLo": "IDCU_LiCtrl",
+  "IDCU_AmbLibreathModSwt": "IDCU_LiCtrl",
+  "IDCU_AmbLiEnaSwt": "IDCU_LiCtrl",
+  "IDCU_AmbLicolorAmbLicolorB": "IDCU_AmbLi",
+  "IDCU_AmbLicolorAmbLicolorG": "IDCU_AmbLi",
+  "IDCU_AmbLicolorAmbLicolorR": "IDCU_AmbLi",
+  "IDCU_AmbLiBri": "IDCU_AmbLi",
+  "IDCU_AcAutoDrySoftSwt": "IDCU_SoftSwt",
+  "IDCU_AirCdnCmprSoftSwt": "IDCU_SoftSwt",
+  "IDCU_AirCdnSoftSwt": "IDCU_SoftSwt",
+  "IDCU_AutSoftSwt": "IDCU_SoftSwt",
+  "IDCU_AirVolSoftSwt": "IDCU_SoftSwt",
+  "IDCU_BlowFaceSoftSwt": "IDCU_SoftSwt",
+  "IDCU_BlowFootSoftSwt": "IDCU_SoftSwt",
+  "IDCU_BlowWinSoftSwt": "IDCU_SoftSwt",
+  "IDCU_DefrstModSoftSwt": "IDCU_SoftSwt",
+  "IDCU_BlowFaceFootSoftSwt": "IDCU_SoftSwt",
+  "IDCU_CycModSoftSwt": "IDCU_SoftSwt",
+  "IDCU_BlowFootWinSoftSwt": "IDCU_SoftSwt",
+  "IDCU_MaxACSoftSwt": "IDCU_SoftSwt",
+  "IDCU_SoftTSwt": "IDCU_SoftSwt",
+  "IDCU_LDPSwtSoft": "IDCU_SoftSwt",
+  "IDCU_DOWSwtSoft": "IDCU_SoftSwt",
+  "IDCU_RmngMntnDst1": "IDCU_RmngMntnDst",
+  "IDCU_RmngMntnDst2": "IDCU_RmngMntnDst",
+  "IDCU_RmngMntnDst3": "IDCU_RmngMntnDst",
+  "IDCU_RmngMntnTi1": "IDCU_RmngMntnTi",
+  "IDCU_RmngMntnTi2": "IDCU_RmngMntnTi",
+  "IDCU_RmngMntnTi3": "IDCU_RmngMntnTi",
+  "IDCU_TSRSwtGSR": "IDCU_MMIGSR",
+  "IDCU_LDWSwtSoftGSR": "IDCU_MMIGSR",
+  "IDCU_MOISFctSwtSGSR": "IDCU_MMIGSR",
+  "IDCU_BSISFctSwtSGSR": "IDCU_MMIGSR",
+  "IDCU_ISLIFctSwtGSR": "IDCU_MMIGSR",
+  "IDCU_ISLIWarnSwtGSR": "IDCU_MMIGSR",
+  "IDCU_ADDWSwt": "IDCU_MMIGSR",
+  "IDCU_GSRFactryDft": "IDCU_MMIGSR",
+  "IDCU_Serial_number": "IDCU_SN",
+  "IDCU_ICLrnTireLocnSet": "IDCU_TPMSLearn",
+  "IDCU_ICTireLrnReq": "IDCU_TPMSLearn",
+  "IDCU_Brake_Circuit_1_Air_Pressure": "IDCU_AIR1",
+  "IDCU_Brake_Circuit_2_Air_Pressure": "IDCU_AIR1",
+  "IDCU_FrntBrkAirPAlrm": "IDCU_AIR1",
+  "IDCU_ReBrkAirPAlrm": "IDCU_AIR1",
+  "IDCU_OTA_event1": "IDCU_OTA",
+  "IDCU_OTA_event2": "IDCU_OTA",
+  "IDCU_OTA_event3": "IDCU_OTA",
+  "IDCU_OTA_event4": "IDCU_OTA",
+  "IDCU_OTA_event5": "IDCU_OTA",
+  "IDCU_OTA_event6": "IDCU_OTA",
+  "IDCU_OTA_event7": "IDCU_OTA",
+  "IDCU_OTA_event8": "IDCU_OTA",
+  "IDCU_OTA_event9": "IDCU_OTA",
+  "IDCU_OTA_event10": "IDCU_OTA",
+  "IDCU_OTA_TimeConfig1": "IDCU_OTA",
+  "IDCU_OTA_TimeConfig2": "IDCU_OTA",
+  "IDCU_IC_Vehicle_Distance": "IDCU_VDHR",
+  "IDCU_CCU_LearnReplaceAlarm": "IDCU_LearnReplaceAlarm",
+  "IDCU_CMX_Version_ID": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Main": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Sub": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Sec": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Year1L": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Year2L": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Year3L": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Year4L": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Month1L": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Month2L": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Date1L": "IDCU_CMX_Version",
+  "IDCU_CMX_Version_Date2L": "IDCU_CMX_Version",
+  "IDCU_Diagnostic_Version_ID": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Main": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Sub": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Sec": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Year1L": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Year2L": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Year3L": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Year4L": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Month1L": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Month2L": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Date1L": "IDCU_Diagnostic_Version",
+  "IDCU_Diagnostic_Version_Date2L": "IDCU_Diagnostic_Version",
+  "IDCU_SoftV_ID": "IDCU_SwVer",
+  "IDCU_SoftV_Main": "IDCU_SwVer",
+  "IDCU_SoftV_Core": "IDCU_SwVer",
+  "IDCU_SoftV_Sub": "IDCU_SwVer",
+  "IDCU_SoftV_Sec": "IDCU_SwVer",
+  "IDCU_SoftV_Year1L": "IDCU_SwVer",
+  "IDCU_SoftV_Year2L": "IDCU_SwVer",
+  "IDCU_SoftV_Year3L": "IDCU_SwVer",
+  "IDCU_SoftV_Year4L": "IDCU_SwVer",
+  "IDCU_SoftV_Month1L": "IDCU_SwVer",
+  "IDCU_SoftV_Month2L": "IDCU_SwVer",
+  "IDCU_SoftV_Date1L": "IDCU_SwVer",
+  "IDCU_SoftV_Date2L": "IDCU_SwVer",
+  "IDCU_HardV_ID": "IDCU_HwVer",
+  "IDCU_HardV_Main": "IDCU_HwVer",
+  "IDCU_HardV_Sub": "IDCU_HwVer",
+  "IDCU_HardV_Sec": "IDCU_HwVer",
+  "IDCU_HardV_Year1L": "IDCU_HwVer",
+  "IDCU_HardV_Year2L": "IDCU_HwVer",
+  "IDCU_HardV_Year3L": "IDCU_HwVer",
+  "IDCU_HardV_Year4L": "IDCU_HwVer",
+  "IDCU_HardV_Month1L": "IDCU_HwVer",
+  "IDCU_HardV_Month2L": "IDCU_HwVer",
+  "IDCU_HardV_Date1L": "IDCU_HwVer",
+  "IDCU_HardV_Date2L": "IDCU_HwVer",
+  "IDCU_BSDAlrmLvlLeAlrmLvl": "IDCU_AVM_FUSE",
+  "IDCU_BSDAlrmLvlRiAlrmLvl": "IDCU_AVM_FUSE",
+  "IDCU_DMSAlrmLvl": "IDCU_AVM_FUSE",
+  "IDCU_DMSDistractionWarn": "IDCU_AVM_FUSE",
+  "IDCU_ICCalTireLocnSet": "IDCU_TPMSCalibration",
+  "IDCU_ICTirePCalSet": "IDCU_TPMSCalibration",
+  "IDCU_EbcAsrEscOffRequest": "IDCU_MSF",
+  "IDCU_EbcHsaOnRequest": "IDCU_MSF",
+  "IDCU_MsfEBIOffRequest": "IDCU_MSF",
+  "IDCU_LDWSwtSoft": "IDCU_MSF",
+  "IDCU_ReqdACCDstMod": "IDCU_MSF",
+  "IDCU_BSDSwtSoft": "IDCU_MSF",
+  "IDCU_IHCFctSoftSwt": "IDCU_MSF",
+  "IDCU_RSFFctSoftSwt": "IDCU_MSF",
+  "IDCU_FCWSnvtySwt": "IDCU_MSF",
+  "IDCU_LDWSnvtySwt": "IDCU_MSF",
+  "IDCU_AutModSwt": "IDCU_Swt",
+  "IDCU_SportModSwt": "IDCU_Swt",
+  "IDCU_SoftModSwt": "IDCU_Swt",
+  "IDCU_OffModSwt": "IDCU_Swt",
+  "IDCU_HDASet": "IDCU_Swt",
+  "IDCU_WirelsChrgrCtrl": "IDCU_Swt",
+  "IDCU_SysLanguage": "IDCU_PwrModReq",
+  "IDCU_AppchUnlckAwayLockSet": "IDCU_PwrModReq",
+  "IDCU_PwrModSwtReq": "IDCU_PwrModReq",
+  "IDCU_WiprSpdCtrlSet": "IDCU_PwrModReq",
+  "IDCU_PwrOffClsRoofSet": "IDCU_PwrModReq",
+  "IDCU_Ckey": "IDCU_PwrModReq",
+  "IDCU_HMIDisChrgAllwd": "IDCU_PwrModReq",
+  "IDCU_BCallCtrlReq": "IDCU_PwrModReq",
+  "IDCU_ECallCtrlReq": "IDCU_PwrModReq",
+  "IDCU_AllwSwapBattSt": "IDCU_PwrModReq",
+  "IDCU_AutWiprSnvtySwt": "IDCU_PwrModReq",
+  "IDCU_ErrorSt": "IDCU_IDD",
+  "IDCU_SourceNID": "IDCU_NM",
+  "IDCU_RepMsgReq": "IDCU_NM",
+  "IDCU_ActvWakeup": "IDCU_NM",
+  "IDCU_WUS": "IDCU_NM",
+  "IDCU_RepeatSts": "IDCU_NM",
+  "CCU_AccPedPerct": "CCU_EEC2",
+  "CCU_CKeyEnaSt": "CCU_RCDMCtrl",
+  "CCU_PwrtakeOffSts": "CCU_RCDMCtrl",
+  "CCU_HDAEnaSt": "CCU_RCDMCtrl",
+  "CCU_CruiseErr": "CCU_CruiseSts",
+  "CCU_CrsSpdTarValDisp": "CCU_CruiseSts",
+  "CCU_SpdLimTarValDisp": "CCU_CruiseSts",
+  "CCU_CruiseRunSts": "CCU_CruiseSts",
+  "CCU_VehFltLvl": "CCU_CruiseSts",
+  "CCU_WiprSpdCtrlSt": "CCU_LiSt",
+  "CCU_FloodLiAutCtrlSt": "CCU_LiSt",
+  "CCU_AmbLibreathModSt": "CCU_LiSt",
+  "CCU_AmbLiEnaSt": "CCU_LiSt",
+  "CCU_AutWiprSnvtySet": "CCU_LiSt",
+  "CCU_SftyLiSetSt": "CCU_LiSt",
+  "CCU_WelcomeLiSetSt": "CCU_LiSt",
+  "CCU_SpdLimFailSts": "CCU_LiSt",
+  "CCU_PwrOffClsRoofSt": "CCU_LiSt",
+  "CCU_LeTurnLampFlash": "CCU_LiSt",
+  "CCU_RiTurnLampFlash": "CCU_LiSt",
+  "CCU_FLTurnSigFltSt": "CCU_LiSt",
+  "CCU_FRTurnSigFltSt": "CCU_LiSt",
+  "CCU_RLTurnSigFltSt": "CCU_LiSt",
+  "CCU_RRTurnSigFltSt": "CCU_LiSt",
+  "CCU_SwtBackLiLvlSt": "CCU_LiSt",
+  "CCU_FrntMarkLiSetSt": "CCU_LiSt",
+  "CCU_LimpSts": "CCU_LiSt",
+  "CCU_LoLiBattFltLvl": "CCU_LiSt",
+  "CCU_LoUBattEgyLoRmnLoLiBattSOCLoRmn": "CCU_LiSt",
+  "CCU_LoUBattEgyLoRmnLoLeadAcidBattULoRmn": "CCU_LiSt",
+  "CCU_WiprWipgSt": "CCU_LiSt",
+  "CCU_LoUBattU": "CCU_LiSt",
+  "CCU_PosnLiSt": "CCU_LampLiSt",
+  "CCU_FrntFogLampSt": "CCU_LampLiSt",
+  "CCU_ReFogLampSt": "CCU_LampLiSt",
+  "CCU_LoBeamSt": "CCU_LampLiSt",
+  "CCU_HiBeamSt": "CCU_LampLiSt",
+  "CCU_DailyRunngLiSt": "CCU_LampLiSt",
+  "CCU_BrkLiSt": "CCU_LampLiSt",
+  "CCU_BackingLampSt": "CCU_LampLiSt",
+  "CCU_ReMirrHeatgSt": "CCU_LampLiSt",
+  "CCU_SleepLiSt": "CCU_LampLiSt",
+  "CCU_FloodLiSt": "CCU_LampLiSt",
+  "CCU_TurnLampFastFlsgSt": "CCU_LampLiSt",
+  "CCU_RemainAvlDrvPwr": "CCU_DftlLockAdEgy",
+  "CCU_RemMil": "CCU_DftlLockAdEgy",
+  "CCU_ShiftFailrMsg": "CCU_DftlLockAdEgy",
+  "CCU_WhlDftlLockErrorSts": "CCU_DftlLockAdEgy",
+  "CCU_WhlDftlLockShiftInhbnWarn": "CCU_DftlLockAdEgy",
+  "CCU_WhlDftlLockShiftWarn": "CCU_DftlLockAdEgy",
+  "CCU_WhlDftlLockSts": "CCU_DftlLockAdEgy",
+  "CCU_SldgEgyRecoverySts": "CCU_DftlLockAdEgy",
+  "CCU_EgyrecoveryLvl2": "CCU_DftlLockAdEgy",
+  "CCU_EgyFlow": "CCU_DftlLockAdEgy",
+  "CCU_HDASt": "CCU_DftlLockAdEgy",
+  "CCU_AutWiprOffRmn": "CCU_DftlLockAdEgy",
+  "CCU_PosnLiRmn": "CCU_DftlLockAdEgy",
+  "CCU_DrvrSeatBltRmn": "CCU_DftlLockAdEgy",
+  "CCU_PassSeatBltRmn": "CCU_DftlLockAdEgy",
+  "CCU_DrvgModAlarm": "CCU_DftlLockAdEgy",
+  "CCU_CabLiftUnlckRmnSt": "CCU_DftlLockAdEgy",
+  "CCU_DrvgModSts": "CCU_DftlLockAdEgy",
+  "WSM_SteerWhlUpKeyReq": "CCU_WSM_1",
+  "WSM_SteerWhlDownKeyReq": "CCU_WSM_1",
+  "WSM_EntrtnmtLeftSwt": "CCU_WSM_1",
+  "WSM_EntrtnmtRightSwt": "CCU_WSM_1",
+  "WSM_EntrtnmtOkSwt": "CCU_WSM_1",
+  "WSM_EntrtnmtModSwt": "CCU_WSM_1",
+  "WSM_TelphnSwt": "CCU_WSM_1",
+  "WSM_TelphncloseSwt": "CCU_WSM_1",
+  "CCU_TelmHVDisableSts": "CCU_RmtCtrlFb",
+  "CCU_AvrgPweCns": "CCU_PwrCns",
+  "CCU_InstantPwrCns": "CCU_PwrCns",
+  "CCU_CO2Snsr_BatVolError": "CCU_CO2Info",
+  "CCU_CO2Snsr_LinError": "CCU_CO2Info",
+  "CCU_CO2Snsr_LiSrcError": "CCU_CO2Info",
+  "CCU_CO2Snsr_SigError": "CCU_CO2Info",
+  "CCU_CO2Snsr_TError": "CCU_CO2Info",
+  "CCU_CO2WarnSig": "CCU_CO2Info",
+  "CCU_ProtectLamp": "CCU_DM1",
+  "CCU_AmberWarningLamp": "CCU_DM1",
+  "CCU_RedStopLamp": "CCU_DM1",
+  "CCU_MalfunctionIndicatorLamp": "CCU_DM1",
+  "CCU_SuspectParameterNumber1": "CCU_DM1",
+  "CCU_SuspectParameterNumber2": "CCU_DM1",
+  "CCU_FMI": "CCU_DM1",
+  "CCU_SuspectParameterNumber3": "CCU_DM1",
+  "CCU_OccurrenceCount": "CCU_DM1",
+  "CCU_SPNConversionMethod": "CCU_DM1",
+  "CCU_PrkgBrkSwt": "CCU_CCVS",
+  "CCU_VehSpd": "CCU_CCVS",
+  "CCU_VehSpdVld": "CCU_CCVS",
+  "CCU_AlarmReplace_TBOX": "CCU_ReplaceAlarm",
+  "CCU_AlarmReplace_IDCU": "CCU_ReplaceAlarm",
+  "CCU_AlarmReplace_TCO": "CCU_ReplaceAlarm",
+  "CCU_LearnReplace_Feed": "CCU_ReplaceAlarm",
+  "CCU_RdySt": "CCU_VehSts",
+  "CCU_CruGear": "CCU_VehSts",
+  "CCU_TrlrCnctnSt": "CCU_VehSts",
+  "CCU_AC_SetTemperatureSt": "CCU_AC1",
+  "CCU_AC_AirInletSt": "CCU_AC1",
+  "CCU_AC_AirDistributionMode": "CCU_AC1",
+  "CCU_AC_BlowerLevelSt": "CCU_AC1",
+  "CCU_MaxACSts": "CCU_AC1",
+  "CCU_AirCdnSts": "CCU_AC1",
+  "CCU_AC_AutoSt": "CCU_AC1",
+  "CCU_AC_A_CSt": "CCU_AC1",
+  "CCU_DefrstSts": "CCU_AC1",
+  "CCU_ExtAmbT": "CCU_AC1",
+  "CCU_AC_InsideTemperature": "CCU_AC1",
+  "CCU_AcAutoDryEnaSts": "CCU_AC1",
+  "CCU_DisChrgAllwdCmd": "CCU_HighVoltCmd",
+  "CCU_SourceNID": "CCU_NM",
+  "CCU_RepMsgReq": "CCU_NM",
+  "CCU_ActvWakeup": "CCU_NM",
+  "CCU_WUS": "CCU_NM",
+  "CCU_RepeatSts": "CCU_NM",
+  "CCU_SequenceNumber": "CCU_TP_DT",
+  "CCU_PacketisedData": "CCU_TP_DT",
+  "CCU_ControlByte": "CCU_TP_CM_BAM",
+  "CCU_TotalNumberOfBbytes": "CCU_TP_CM_BAM",
+  "CCU_TotalNumberOfPackets": "CCU_TP_CM_BAM",
+  "CCU_ParameterGroupNumber": "CCU_TP_CM_BAM",
+  "FCS_AEBSt": "FCS_AEBS1",
+  "FCS_CllsnWarnLvl": "FCS_AEBS1",
+  "ECAS_NominalLevelRearAxle": "ECAS_ASC1",
+  "ECAS_LoweringCtrlModeRearAxle": "ECAS_ASC1",
+  "ECAS_LiftingCtrlModeRearAxle": "ECAS_ASC1",
+  "ECAS_LevelCtrlMode": "ECAS_ASC1",
+  "ECAS_LiftAxle1Pos": "ECAS_ASC1",
+  "FCS_LaneDepartureImminentRiSide": "FCS_FLI1_LDWS",
+  "FCS_LaneDepartureImminentLeSide": "FCS_FLI1_LDWS",
+  "FCS_LDPEnaSts": "FCS_FLI1_LDWS",
+  "FCS_DOWEnaSts": "FCS_FLI1_LDWS",
+  "FCS_SpdOfFwdVeh": "FCS_ACC1",
+  "FCS_DstOfFwdVeh": "FCS_ACC1",
+  "FCS_AdpvCrsCtrlSetSpd": "FCS_ACC1",
+  "FCS_AdpvCrsCtrlMod": "FCS_ACC1",
+  "FCS_AdpvCrsSetDstMod": "FCS_ACC1",
+  "FCS_ACCTarDetd": "FCS_ACC1",
+  "FCS_ACCSysShtDwnWarn": "FCS_ACC1",
+  "FCS_AccDstAlertSig": "FCS_ACC1",
+  "BDM_DrvrSeatOccupiedSt": "BDM_KeySt",
+  "BDM_PassWinPosn": "BDM_KeySt",
+  "BDM_KeyBattLoWarn": "BDM_KeySt",
+  "BDM_KeyNotInCarWarn": "BDM_KeySt",
+  "BDM_AppchUnlckAwayLockSt": "BDM_KeySt",
+  "BDM_BrkShoesAlrm": "BDM_KeySt",
+  "CDC_AutModSt": "CDC_ModSt",
+  "CDC_SportModSt": "CDC_ModSt",
+  "CDC_SoftModSt": "CDC_ModSt",
+  "CDC_OffModSt": "CDC_ModSt",
+  "DiagPhyReq_IDCU": "DiagPhyReq_IDCU",
+  "DiagFunReq_Tester": "DiagFunReq_Tester",
+  "FCS_SeqNrAEB": "FCS_TP_DT",
+  "FCS_PacketizedData": "FCS_TP_DT",
+  "FCS_CtrlByteAEB": "FCS_TP_CM_BAM",
+  "FCS_TotMsgSizeAEB": "FCS_TP_CM_BAM",
+  "FCS_ToNrofPacketsAEB": "FCS_TP_CM_BAM",
+  "FCS_MaximumNrOfPacketsAEB": "FCS_TP_CM_BAM",
+  "FCS_PrmGroupNrofthepacketedmsgAEB": "FCS_TP_CM_BAM",
+  "ABS_AsrEngCtrlActv": "ABS_EBC1",
+  "ABS_AsrBrkCtrlActv": "ABS_EBC1",
+  "ABS_AsrOffRoadSwt": "ABS_EBC1",
+  "ABS_AsrHillHoldSwt": "ABS_EBC1",
+  "ABS_AbsFullyOperat": "ABS_EBC1",
+  "ABS_EBSRedWarnSig": "ABS_EBC1",
+  "ABS_AbsEBSAmberWarnSig": "ABS_EBC1",
+  "ABS_ATCAsrInfoSig": "ABS_EBC1",
+  "BSD_FwdBliWarnSwtGSR": "BSD_BlindWarning",
+  "BSD_RiBliWarnSwtGSR": "BSD_BlindWarning",
+  "BSD_LeBliWarnSwtGSR": "BSD_BlindWarning",
+  "BSD_FwdBliWarnGSR": "BSD_BlindWarning",
+  "BSD_RiBliWarnGSR": "BSD_BlindWarning",
+  "BSD_LeBliWarnGSR": "BSD_BlindWarning",
+  "BSD_MOISSwtStGSR": "BSD_BlindWarning",
+  "BSD_LBSISSwtStGSR": "BSD_BlindWarning",
+  "BSD_RBSISSwtStGSR": "BSD_BlindWarning",
+  "ADU_RiLaneDepartureWarn": "ADU_SystmSts",
+  "ADU_LeLaneDepartureWarn": "ADU_SystmSts",
+  "ADU_OverSpdCdn": "ADU_SystmSts",
+  "ADU_ISASts": "ADU_SystmSts",
+  "ADU_LDWSts": "ADU_SystmSts",
+  "ADU_ISLISpdChgSwtSt": "ADU_SystmSts",
+  "ADU_LDWSwtSt": "ADU_SystmSts",
+  "ADU_ISASwtSt": "ADU_SystmSts",
+  "ADU_ISLIWarnSwtSt": "ADU_SystmSts",
+  "ADU_ISLISpdChg": "ADU_SystmSts",
+  "EBC_LockPinFbSt": "EBC_SwapBattCnctrT1",
+  "TBOX_GeographicfenceNoti": "TBOX_RmtCtrl",
+  "BDM_LVPwrSt": "BDM_DoorSt",
+  "BDM_IMMOWarn": "BDM_DoorSt",
+  "BDM_VehLockSt": "BDM_DoorSt",
+  "BDM_PassDoorSt": "BDM_DoorSt",
+  "BDM_EvapT": "BDM_Temp",
+  "BDM_EvapSnsrFlt": "BDM_Temp",
+  "BDM_InCarTSnsrFlt": "BDM_Temp",
+  "BDM_OutdTSnsrFlt": "BDM_Temp",
+  "BDM_FaceMotFlt": "BDM_Temp",
+  "BDM_CrclMotFlt": "BDM_Temp",
+  "DDCM_DrvrWinPosn": "DDCM_DrvrSt",
+  "DDCM_DrvrDoorSt": "DDCM_DrvrSt",
+  "CPWC_WirelsChrgrUsgSts": "CPWC_St",
+  "CPWC_ForeignObjAlrmSts": "CPWC_St",
+  "CPWC_WirelsChrgnOnSts": "CPWC_St",
+  "SW4_HomeSwt": "SW4_SwSt",
+  "SW4_InfoJmpSwt": "SW4_SwSt",
+  "SW4_MapSwt": "SW4_SwSt",
+  "SW4_MusicSwt": "SW4_SwSt",
+  "SW4_ShortCutSwt": "SW4_SwSt",
+  "ADU_ISASpdLimSrvInfoA": "ADU_Speedlimit",
+  "ADU_ISASpdLimSrvInfoB": "ADU_Speedlimit",
+  "ADU_SpdLimSign": "ADU_Speedlimit",
+  "ADU_SpdLimSignSts": "ADU_Speedlimit",
+  "ADU_MajorVersISA": "ADU_MapVerNum",
+  "ADU_MinorVersISA": "ADU_MapVerNum",
+  "ADU_YrISA": "ADU_MapVerNum",
+  "ADU_MthISA": "ADU_MapVerNum",
+  "ADU_DayISA": "ADU_MapVerNum",
+  "ADU_MapFb": "ADU_MapVerNum",
+  "ADU_DDAWSt": "ADU_ADDWStsAndAlert",
+  "ADU_AlrmLvl": "ADU_ADDWStsAndAlert",
+  "ADU_ADDWSt": "ADU_ADDWStsAndAlert",
+  "ADU_ADDWAlrm": "ADU_ADDWStsAndAlert",
+  "ADU_ADDWSwtSt": "ADU_ADDWStsAndAlert",
+  "ABS_ESC_HillHoldMod": "ABS_ESC_EBC5",
+  "EPB_AH_BraStatus": "EPB_EPBS1",
+  "EPB_AH_ParkActive": "EPB_EPBS1",
+  "EPB_ErrCode": "EPB_EPBS1",
+  "EPB_ChildLockActive": "EPB_EPBS1",
+  "EPB_LowPreRelParkLimit": "EPB_EPBS1",
+  "EPB_IdepedtBraOly": "EPB_EPBS1",
+  "EPB_PrakBraForcTest": "EPB_EPBS1",
+  "EPB_WarmingStatus": "EPB_EPBS1",
+  "EPB_RollrTestBenchMod": "EPB_EPBS1",
+  "TPMS_TPMSLrnTireLocnFB": "TPMS_LearnFB",
+  "TPMS_TPMSTireLrnStsFB": "TPMS_LearnFB",
+  "ABS_ESC_VDCInfoSig": "ABS_ESC_VDC1",
+  "ABS_ESC_VDCFullyOper": "ABS_ESC_VDC1",
+  "ECAS_RelativeLevelRearAxleLeft": "ECAS_ASC3",
+  "ECAS_RelativeLevelRearAxleRight": "ECAS_ASC3",
+  "FCS_LaneDepartureWarnSysSt": "FCS_FLI2_LDWS",
+  "FCS_LaneTrackStsLe": "FCS_FLI2_LDWS",
+  "FCS_LaneTrackStsRi": "FCS_FLI2_LDWS",
+  "FCS_LaneDepartureIndcnEnaSts": "FCS_FLI2_LDWS",
+  "ABS_ESC_ProtLamp": "ABS_ESC_DM1",
+  "ABS_ESC_AmberWarnLamp": "ABS_ESC_DM1",
+  "ABS_ESC_RedStopLamp": "ABS_ESC_DM1",
+  "ABS_ESC_MalfunctionIndcrLamp": "ABS_ESC_DM1",
+  "ABS_ESC_SuspectPrmNumber1": "ABS_ESC_DM1",
+  "ABS_ESC_SuspectPrmNumber2": "ABS_ESC_DM1",
+  "ABS_ESC_FMI": "ABS_ESC_DM1",
+  "ABS_ESC_SuspectPrmNumber3": "ABS_ESC_DM1",
+  "ABS_ESC_OccurrenceCnt": "ABS_ESC_DM1",
+  "ABS_ESC_SPNCnvnMethod": "ABS_ESC_DM1",
+  "FCS_ProtLampAEB": "FCS_DM1",
+  "FCS_AmberWarnLampStsAEB": "FCS_DM1",
+  "FCS_RedStopLampAEB": "FCS_DM1",
+  "FCS_FltIndcrLampAEB": "FCS_DM1",
+  "FCS_SuspectPrmNumber1AEB": "FCS_DM1",
+  "FCS_SuspectPrmNumber2AEB": "FCS_DM1",
+  "FCS_FMIAEB": "FCS_DM1",
+  "FCS_SuspectPrmNumber3AEB": "FCS_DM1",
+  "FCS_OccurrenceCntAEB": "FCS_DM1",
+  "FCS_SPNCnvnMethodAEB": "FCS_DM1",
+  "ECAS_SVS_Lamp_Status": "ECAS_DM1",
+  "ECAS_Amber_Warning_Lamp_Status": "ECAS_DM1",
+  "ECAS_Red_Stop_Lamp_Status": "ECAS_DM1",
+  "ECAS_Malfunction_Indicator_Lamp": "ECAS_DM1",
+  "ECAS_Reserved1": "ECAS_DM1",
+  "ECAS_SPN_1": "ECAS_DM1",
+  "ECAS_SPN_2": "ECAS_DM1",
+  "ECAS_FMI_ECAS": "ECAS_DM1",
+  "ECAS_SPN_MSB": "ECAS_DM1",
+  "ECAS_Occurrence_count_for_faults": "ECAS_DM1",
+  "ECAS_SPN_Conversion_Method": "ECAS_DM1",
+  "ECAS_reserved2": "ECAS_DM1",
+  "CDC_ProtLamp_CDC": "CDC_DM1",
+  "CDC_AmberWarnLamp_CDC": "CDC_DM1",
+  "CDC_RedStopLamp_CDC": "CDC_DM1",
+  "CDC_MalfunctionIndcrLamp_CDC": "CDC_DM1",
+  "CDC_SuspectPrmNumber12_CDC": "CDC_DM1",
+  "CDC_FMI_CDC": "CDC_DM1",
+  "CDC_SuspectPrmNumber3_CDC": "CDC_DM1",
+  "CDC_OccurrenceCnt_CDC": "CDC_DM1",
+  "CDC_SPNCnvnMethod_CDC": "CDC_DM1",
+  "EPB_MalfunctionIndcrLampSts": "EPB_DM1",
+  "EPB_RedStopLmapSts": "EPB_DM1",
+  "EPB_AmberWarnLampSts": "EPB_DM1",
+  "EPB_ProtLampSts": "EPB_DM1",
+  "EPB_SPNleastsignBitsOfSPN": "EPB_DM1",
+  "EPB_SPNSecbyteOfSPN": "EPB_DM1",
+  "EPB_FMI": "EPB_DM1",
+  "EPB_SPN3mostsignbitsOfSPN": "EPB_DM1",
+  "EPB_OccurrenceCnt": "EPB_DM1",
+  "EPB_SPNCnvnMethod": "EPB_DM1",
+  "I_EHPS_AmberWarnLamp_EHPS1": "I_EHPS_DM1",
+  "I_EHPS_RedStopLamp_EHPS1": "I_EHPS_DM1",
+  "I_EHPS_SuspectPrmNumber1_EHPS1": "I_EHPS_DM1",
+  "I_EHPS_SuspectPrmNumber2_EHPS1": "I_EHPS_DM1",
+  "I_EHPS_FMI_EHPS1": "I_EHPS_DM1",
+  "I_EHPS_SuspectPrmNumber3_EHPS1": "I_EHPS_DM1",
+  "I_EHPS_OccurrenceCnt_EHPS1": "I_EHPS_DM1",
+  "I_EHPS_SPNCnvnMethod_EHPS1": "I_EHPS_DM1",
+  "EPB_EBIShutdownSwt": "EBS_AUXIO_T",
+  "TBOX_OTA_IC_ECUnumber": "OTA_IDCU_action1",
+  "TBOX_OTA_IC_Time": "OTA_IDCU_action1",
+  "TBOX_OTA_IC_ECUname": "OTA_IDCU_action1",
+  "TBOX_OTA_IC_Task_Description": "OTA_IDCU_action1",
+  "TBOX_OTA_IC_action2_pop": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Result_pop": "OTA_IDCU_action2",
+  "IDCU_OTA_Reserve_Time1": "OTA_IDCU_action2",
+  "IDCU_OTA_Reserve_Time2": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions1": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions2": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions3": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions4": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions5": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions6": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions7": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions8": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions9": "OTA_IDCU_action2",
+  "TBOX_OTA_IC_Preconditions10": "OTA_IDCU_action2",
+  "TBOX_Seconds": "TBOX_TD",
+  "TBOX_Minutes": "TBOX_TD",
+  "TBOX_Hours": "TBOX_TD",
+  "TBOX_Month": "TBOX_TD",
+  "TBOX_Day": "TBOX_TD",
+  "TBOX_Year": "TBOX_TD",
+  "ECAS_AxleWeight": "ECAS_VW",
+  "TPMS_TPMSTireLocn": "TPMS_TireSt",
+  "TPMS_TPMSTireP": "TPMS_TireSt",
+  "TPMS_TPMSTireT": "TPMS_TireSt",
+  "TPMS_TPMSTireLostSts": "TPMS_TireSt",
+  "TPMS_TPMSTireSnsrLoBatt": "TPMS_TireSt",
+  "TPMS_TPMSRapidLeakWarn": "TPMS_TireSt",
+  "TPMS_TPMSHiTempWarn": "TPMS_TireSt",
+  "TPMS_TPMSHiPpWarn": "TPMS_TireSt",
+  "EPB_PrkgBrkActr": "EPB_B1",
+  "EPB_SrcOfPrkg": "EPB_B1",
+  "BMS_BMSSts": "BMS_StsMsg",
+  "BMS_BMSFltLvl": "BMS_StsMsg",
+  "BMS_ChgCnntSts": "BMS_StsMsg",
+  "BMS_ChgSts": "BMS_StsMsg",
+  "BMS_BMSFltCode": "BMS_StsMsg",
+  "BMS_BMSLife": "BMS_StsMsg",
+  "BMS_PackFireAlarm": "BMS_Batt_HVSt_FA",
+  "RCDM_GearMFltLvl": "RCDM_StsMsgM",
+  "RCDM_GearRFltLvl": "RCDM_StsMsgR",
+  "TMS_LowLiquidLevelWarn": "TMS_Sts1",
+  "TMS_FaultCode": "TMS_Fault",
+  "MCUM_Fault_LevMCUM": "MCUM_CtrlSts",
+  "MCUM_Mot_HiTemp_FlgMCUM": "MCUM_DrvMotSts",
+  "MCUM_HiTemp_FlgMCUM": "MCUM_DrvMotSts",
+  "MCUM_Mot_TempMCUM": "MCUM_DrvMotSts",
+  "MCUM_MotorSpeedMCUM": "MCUM_DrvMotSts",
+  "BMS_DCChgRemainTi": "BMS_Pack_Data1",
+  "MCUM_DTCMCUM": "MCUM_DCSts",
+  "MCUM_Mot_Pow_ValMCUM": "MCUM_JunctionT",
+  "DEPS_DEPSSts": "DEPS_Contllsts",
+  "DEPS_DEPSFltCod": "DEPS_Contllsts",
+  "TPMS_TPMSCalTireLocnFB": "TPMS_CalibrationFB",
+  "TPMS_TPMSTirePCalFB": "TPMS_CalibrationFB",
+  "DCDC_DCDCSts": "DCDC_State3",
+  "DCDC_DCDCFltCod": "DCDC_State3",
+  "MCUR_Fault_LevMCUR": "MCUR_CtrlSts",
+  "EPS_EPSSts": "EPS_ControllerState3",
+  "EPS_EPSFltCod": "EPS_ControllerState3",
+  "MCUR_Mot_HiTemp_FlgMCUR": "MCUR_DrvMotSts",
+  "MCUR_HiTemp_FlgMCUR": "MCUR_DrvMotSts",
+  "MCUR_Mot_TempMCUR": "MCUR_DrvMotSts",
+  "MCUR_MotorSpeedMCUR": "MCUR_DrvMotSts",
+  "EAC_EACSts": "EAC_ControllerState3",
+  "EAC_EACFltCod": "EAC_ControllerState3",
+  "MCUR_DTCMCUR": "MCUR_DCSts",
+  "MCUR_Mot_Pow_ValMCUR": "MCUR_JunctionT",
+  "BMS_BatSOC": "BMS_V_A_SOC",
+  "BMS_SumVolt": "BMS_V_A_SOC",
+  "BMS_SumCurr": "BMS_V_A_SOC",
+  "IDD_NoaSts": "IDD_NOASts",
+  "IDD_NoaNoticeInfo": "IDD_NOASts",
+  "FCS_FCWSnvtyFb": "FCS_FAS1",
+  "FCS_LDWSnvtyFb": "FCS_FAS1",
+  "FCS_IHCSt": "FCS_FAS1",
+  "FCS_IHCHiBeamReq": "FCS_FAS1",
+  "FCS_TSRErrorSts": "FCS_FAS1",
+  "FCS_TSRSt": "FCS_FAS1",
+  "FCS_TSRTarSpdReq": "FCS_FAS1",
+  "IDD_LDPSts": "FCS_FAS1",
+  "IDD_LCCSts": "FCS_FAS1",
+  "IDD_ADASLDSHandsOffWarn": "FCS_FAS1",
+  "FCS_TSRWarnReq": "FCS_FAS1",
+  "IDD_LccNoticeInfo": "FCS_FAS1",
+  "ABS_SeqNr": "ABS_TP_DT",
+  "ABS_PacketizedData": "ABS_TP_DT",
+  "ECAS_Sequence_Number": "ECAS_TP_DT",
+  "ECAS_Packetized_Data": "ECAS_TP_DT",
+  "CDC_SeqNr_CDC": "CDC_TP_DT",
+  "CDC_PacketizedData_CDC": "CDC_TP_DT",
+  "EPB_SeqNr_EPB": "EPB_TP_DT",
+  "EPB_PacketizedData_EPB": "EPB_TP_DT",
+  "I_EHPS_SeqNr_EHPS1": "I_EHPS_TP_DT",
+  "I_EHPS_PacketizedData_EHPS1": "I_EHPS_TP_DT",
+  "ABS_CtrlByte": "ABS_TP_CM_BAM",
+  "ABS_TotMsgSize": "ABS_TP_CM_BAM",
+  "ABS_ToNrofPackets": "ABS_TP_CM_BAM",
+  "ABS_PrmGroupNrofthepacketedmsg": "ABS_TP_CM_BAM",
+  "ECAS_ControlByte": "ECAS_TP_CM_BAM",
+  "ECAS_Total_Message_Size_in_Bytes": "ECAS_TP_CM_BAM",
+  "ECAS_Total_Number_of_ackets": "ECAS_TP_CM_BAM",
+  "ECAS_PGN_of_packeted_message": "ECAS_TP_CM_BAM",
+  "CDC_CtrlByte_CDC": "CDC_TP_CM_BAM",
+  "CDC_TotMsgSize_CDC": "CDC_TP_CM_BAM",
+  "CDC_ToNrofPackets_CDC": "CDC_TP_CM_BAM",
+  "CDC_ResdForAssignmentBySAE_CDC": "CDC_TP_CM_BAM",
+  "CDC_PrmGroupNrofthepacketedmsg_CDC": "CDC_TP_CM_BAM",
+  "EPB_Ctrlbyte32": "EPB_TP_CM_BAM",
+  "EPB_TotMsgSizeNrOfbytes": "EPB_TP_CM_BAM",
+  "EPB_TotNrOfpackets": "EPB_TP_CM_BAM",
+  "EPB_Resd_EPB": "EPB_TP_CM_BAM",
+  "EPB_PrmGroupNrOfthepacketedMsg": "EPB_TP_CM_BAM",
+  "I_EHPS_CtrlByte_EHPS1": "I_EHPS_TP_CM_BAM",
+  "I_EHPS_TotMsgSize_EHPS1": "I_EHPS_TP_CM_BAM",
+  "I_EHPS_ToNrofPackets_EHPS1": "I_EHPS_TP_CM_BAM",
+  "I_EHPS_PrmGroupNrofthepacketedmsg_E": "I_EHPS_TP_CM_BAM"
+ }
+}

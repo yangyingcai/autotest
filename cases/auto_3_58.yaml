@@ -1,0 +1,39 @@
+cases:
+- case_id: IC报警弹窗-189
+  name: 防拆报警显示
+  type: N
+  level: P0
+  strategy: 触发条件：AntiTamperSt = 0x1
+  steps:
+  - op: wait
+    action: 3.按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+  - op: wait
+    action: 4.进入故障列表界面 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-190
+  name: 防拆报警显示--信号丢失
+  type: A
+  level: P0
+  strategy: CAN超时策略测试（故障码弹窗）
+  steps:
+  - op: wait
+    action: 2.报文—超时 ＜ 1000ms
+    duration_ms: 10
+  - op: wait
+    action: 3.报文—超时 ≥ 1000ms
+    duration_ms: 10
+- case_id: IC报警弹窗-191
+  name: 防拆报警显示--IGN
+  type: P
+  level: P0
+  strategy: IGN电源状态切换测试
+  steps:
+  - op: wait
+    action: 2.IG OFF && (DrvrDoorSt == closed || DrvrDoorSt信号丢失 || VehLockSt == 1)
+    duration_ms: 10
+  - op: wait
+    action: 3.IG OFF && (DrvrDoorSt == open)
+    duration_ms: 10
+  - op: ign_on
+    action: 4.IGN ON

@@ -1,0 +1,80 @@
+# ============================================================
+# 自证用例（--selftest / --with-selftest）
+# E3 阴性对照: 故意错误的断言必须判FAIL, 反证断言链路有效
+# E4 时钟校准: 已知等待时长实测误差应<150ms
+# 注: negative: true 步骤 = 期望该步断言失败; 通过→反而判FAIL
+# ============================================================
+cases:
+- case_id: SELFTEST-NEG-001
+  name: 阴性对照-错误文字必须不匹配
+  type: SELFTEST_NEG
+  level: P0
+  strategy: 发送正确触发值, 断言一个不存在的弹窗文字 → 必须检测不到
+  steps:
+  - op: tx
+    action: 1.触发车辆即将断电
+    msg: MSG_18F345D0
+    signal: CCU_VehFltLvl
+    value: 4
+  - op: verify_popup
+    action: 2.断言一个不存在的弹窗文字(应检测失败)
+    text: 这条弹窗文字根本不存在于任何弹窗规则
+    settle_ms: 800
+    negative: true
+  - op: clear
+    action: 3.取消触发
+    msg: MSG_18F345D0
+
+- case_id: SELFTEST-NEG-002
+  name: 阴性对照-错误时长必须超差
+  type: SELFTEST_NEG
+  level: P0
+  strategy: 触发3s弹窗, 断言显示时长10s → 必须判时长不符
+  steps:
+  - op: tx
+    action: 1.触发车辆即将断电(标准3s)
+    msg: MSG_18F345D0
+    signal: CCU_VehFltLvl
+    value: 4
+  - op: verify_popup
+    action: 2.断言显示时长10000ms(应判时长超差)
+    text: 车辆即将断电，请立即停车
+    duration_ms: 10000
+    negative: true
+  - op: clear
+    action: 3.取消触发
+    msg: MSG_18F345D0
+
+- case_id: SELFTEST-NEG-003
+  name: 阴性对照-未触发不得有弹窗
+  type: SELFTEST_NEG
+  level: P0
+  strategy: 不发送任何触发值, 断言弹窗出现 → 必须超时未检出
+  steps:
+  - op: wait
+    action: 1.静置(不触发任何信号)
+    duration_ms: 300
+  - op: verify_popup
+    action: 2.未触发却断言弹窗(应超时失败)
+    text: 车辆即将断电，请立即停车
+    settle_ms: 800
+    negative: true
+
+- case_id: SELFTEST-CAL-001
+  name: 时钟校准-已知等待时长实测
+  type: SELFTEST_CAL
+  level: P0
+  strategy: wait 2000ms 实测误差应<150ms(E4计时精度证明)
+  steps:
+  - op: wait
+    action: 1.校准等待2000ms
+    duration_ms: 2000
+    calibrate: true
+  - op: wait
+    action: 2.校准等待1000ms(短时档)
+    duration_ms: 1000
+    calibrate: true
+  - op: wait
+    action: 3.校准等待5000ms(长时档)
+    duration_ms: 5000
+    calibrate: true

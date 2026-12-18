@@ -1,0 +1,121 @@
+cases:
+- case_id: IC报警弹窗-103
+  name: 警告标志识别
+  type: N
+  level: P0
+  strategy: 触发条件：TSR_WarnSign = 0x1
+  steps:
+  - op: tx
+    action: 1.TSR_WarnSign = 0x1
+    msg: MSG_18FFD02A
+    signal: FCS_TSRWarnReq
+    value: 1
+  - op: verify_popup
+    action: 1.TSR_WarnSign = 0x1
+    text: 注意前方警告标志
+    duration_ms: 3000
+    save_as: ev1
+  - op: tx
+    action: 2.TSR_WarnSign = ≠0x1
+    msg: MSG_18FFD02A
+    signal: FCS_TSRWarnReq
+    value: 0
+  - op: verify_disappear
+    action: 2.TSR_WarnSign = ≠0x1
+    event_ref: last
+    timeout_ms: 1500
+  - op: wait
+    action: 3.按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+  - op: wait
+    action: 4.进入故障列表界面 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-104
+  name: 警告标志识别--信号丢失
+  type: A
+  level: P0
+  strategy: CAN超时策略测试
+  steps:
+  - op: tx
+    action: 1.TSR_WarnSign = 0x1
+    msg: MSG_18FFD02A
+    signal: FCS_TSRWarnReq
+    value: 1
+  - op: verify_popup
+    action: 1.TSR_WarnSign = 0x1
+    text: 注意前方警告标志
+    save_as: ev1
+  - op: stop_tx
+    action: 2.报文0x18FEF200超时 ＜ 1000ms
+    msg: MSG_18FEF200
+    duration_ms: 600
+  - op: verify_disappear
+    action: 2.报文0x18FEF200超时 ＜ 1000ms
+    event_ref: ev1
+    timeout_ms: 500
+    expect_still: true
+  - op: stop_tx
+    action: 3.报文0x18FEF200超时 ≥ 1000ms
+    msg: MSG_18FEF200
+    duration_ms: 1200
+  - op: verify_disappear
+    action: 3.报文0x18FEF200超时 ≥ 1000ms
+    event_ref: ev1
+    timeout_ms: 2500
+  - op: resume_tx
+    action: 3.报文0x18FEF200超时 ≥ 1000ms
+    msg: MSG_18FEF200
+  - op: tx
+    action: 4.TSR_WarnSign = 0x1（恢复）
+    msg: MSG_18FFD02A
+    signal: FCS_TSRWarnReq
+    value: 1
+  - op: verify_popup
+    action: 4.TSR_WarnSign = 0x1（恢复）
+    text: 注意前方警告标志
+    save_as: ev2
+- case_id: IC报警弹窗-105
+  name: 警告标志识别--IGN
+  type: P
+  level: P0
+  strategy: IGN电源状态切换测试
+  steps:
+  - op: tx
+    action: 1.TSR_WarnSign = 0x1
+    msg: MSG_18FFD02A
+    signal: FCS_TSRWarnReq
+    value: 1
+  - op: verify_popup
+    action: 1.TSR_WarnSign = 0x1
+    text: 注意前方警告标志
+    duration_ms: 3000
+    save_as: ev1
+  - op: wait
+    action: 2.IG OFF && (DrvrDoorSt == closed || DrvrDoorSt信号丢失 || VehLockSt == 1)
+    duration_ms: 10
+  - op: wait
+    action: 3.IG OFF && (DrvrDoorSt == open)
+    duration_ms: 10
+  - op: ign_on
+    action: 4.IGN ON
+- case_id: IC报警弹窗-106
+  name: 警告标志识别--配置字异常
+  type: C
+  level: P1
+  strategy: 配置字匹配/不匹配切换测试
+  steps:
+  - op: wait
+    action: '配置字：TSRTypeCfg==01:有
+
+      1.TSR_WarnSign = 0x1'
+    duration_ms: 10
+  - op: wait
+    action: '配置字：不匹配/未烧录ALL_FF
+
+      2.TSR_WarnSign = 0x1'
+    duration_ms: 10
+  - op: wait
+    action: '配置字：频繁切换
+
+      3.TSR_WarnSign = 0x1（持续施加）'
+    duration_ms: 10

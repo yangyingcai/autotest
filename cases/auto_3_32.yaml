@@ -1,0 +1,89 @@
+cases:
+- case_id: IC报警弹窗-107
+  name: 超速报警
+  type: N
+  level: P0
+  strategy: 触发条件：CCU_VehSpd = >阈值
+  steps:
+  - op: wait
+    action: 1.CCU_VehSpd = >阈值
+    duration_ms: 10
+  - op: wait
+    action: 2.CCU_VehSpd = ≤阈值
+    duration_ms: 10
+  - op: wait
+    action: 3.按下方向盘OK键 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+  - op: wait
+    action: 4.进入故障列表界面 [人工/UI验证点-自动跳过]
+    duration_ms: 10
+- case_id: IC报警弹窗-108
+  name: 超速报警--信号丢失
+  type: A
+  level: P0
+  strategy: CAN超时策略测试
+  steps:
+  - op: wait
+    action: 1.CCU_VehSpd = >阈值
+    duration_ms: 10
+  - op: stop_tx
+    action: 2.报文0x18F345D0超时 ＜ 1000ms
+    msg: MSG_18F345D0
+    duration_ms: 600
+  - op: verify_disappear
+    action: 2.报文0x18F345D0超时 ＜ 1000ms
+    event_ref: last
+    timeout_ms: 500
+    expect_still: true
+  - op: stop_tx
+    action: 3.报文0x18F345D0超时 ≥ 1000ms
+    msg: MSG_18F345D0
+    duration_ms: 1200
+  - op: verify_disappear
+    action: 3.报文0x18F345D0超时 ≥ 1000ms
+    event_ref: last
+    timeout_ms: 2500
+  - op: resume_tx
+    action: 3.报文0x18F345D0超时 ≥ 1000ms
+    msg: MSG_18F345D0
+  - op: wait
+    action: 4.CCU_VehSpd = >阈值（恢复）
+    duration_ms: 10
+- case_id: IC报警弹窗-109
+  name: 超速报警--IGN
+  type: P
+  level: P0
+  strategy: IGN电源状态切换测试
+  steps:
+  - op: wait
+    action: 1.CCU_VehSpd = >阈值
+    duration_ms: 10
+  - op: wait
+    action: 2.IG OFF && (DrvrDoorSt == closed || DrvrDoorSt信号丢失 || VehLockSt == 1)
+    duration_ms: 10
+  - op: wait
+    action: 3.IG OFF && (DrvrDoorSt == open)
+    duration_ms: 10
+  - op: ign_on
+    action: 4.IGN ON
+- case_id: IC报警弹窗-110
+  name: 超速报警--配置字异常
+  type: C
+  level: P1
+  strategy: 配置字匹配/不匹配切换测试
+  steps:
+  - op: wait
+    action: '配置字：OverSpdWarnCfg:10~120km/h
+
+      1.CCU_VehSpd = >阈值'
+    duration_ms: 10
+  - op: wait
+    action: '配置字：不匹配/未烧录ALL_FF
+
+      2.CCU_VehSpd = >阈值'
+    duration_ms: 10
+  - op: wait
+    action: '配置字：频繁切换
+
+      3.CCU_VehSpd = >阈值（持续施加）'
+    duration_ms: 10
