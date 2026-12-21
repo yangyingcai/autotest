@@ -197,6 +197,7 @@ def load_cases(case_filter: str, profile=None, cases_file: str = None) -> list:
                 "case": c,
                 "extra_rules": data.get("popup_rules") or {},
                 "extra_msgs": extra_msgs,
+                "source_xlsx": data.get("source_xlsx", ""),
             })
     return items
 
@@ -655,6 +656,28 @@ def main() -> int:
     md = write_report(all_results, out_dir, meta, evchain)
     if cfg.get("report", {}).get("log_can", True):
         can_tx.dump_trc(os.path.join(out_dir, "can_trace.trc"))
+    # ---- 4.1 测试结果回填上传的测试用例 + 输出《测试用例结果报告》xlsx ----
+    xlsx_report_path = ""
+    try:
+        from xlsx_report import write_xlsx_result_report
+        src_xlsx, case_src = "", {}
+        for it in case_items:
+            c = it.get("case") or {}
+            if not src_xlsx and it.get("source_xlsx"):
+                src_xlsx = it["source_xlsx"]
+            if c.get("_src"):
+                case_src[c.get("case_id", "")] = c["_src"]
+        if profile is not None:
+            stamp = os.path.splitext(os.path.basename(md))[0].replace("report_", "")
+            xlsx_report_path, updated = write_xlsx_result_report(
+                all_results, out_dir, profile, stamp=stamp,
+                source_xlsx=src_xlsx, case_src=case_src)
+            if xlsx_report_path:
+                log.info("用例结果报告(xlsx): %s", xlsx_report_path)
+            if updated:
+                log.info("测试结果已回填到上传的测试用例: %s", updated)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("生成xlsx结果报告失败(忽略): %s", e)
     # 报告保留策略(项目档案 report.retention; 0=不清理)
     if profile is not None:
         try:
@@ -668,6 +691,8 @@ def main() -> int:
     print(f"\n===== 结果: {n_pass}/{len(all_results)} 用例通过 =====")
     print(f"  报告: {md}")
     print(f"  HTML: {md.replace('.md', '.html')}  (浏览器直接打开, 截图已内嵌)")
+    if xlsx_report_path:
+        print(f"  用例结果XLSX: {xlsx_report_path}  (结果已回填到上传的测试用例)")
     return 0 if n_pass == len(all_results) else 1
 
 

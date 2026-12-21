@@ -48,7 +48,7 @@ report:
     keep_last: 0
     max_total_mb: 0
 import:
-  only_simulatable: true
+  only_simulatable: false
   keep_snapshots: 0
 dbc_info:
   name: E20_VP2_2.0.40_VP2_IDCU_InfoCAN1_20261123_154052_Draft.dbc

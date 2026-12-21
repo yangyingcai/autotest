@@ -91,7 +91,9 @@ class ProjectProfile:
             ks = int(im.get("keep_snapshots", 1))
         except (TypeError, ValueError):
             ks = 1
-        return {"only_simulatable": bool(im.get("only_simulatable", True)),
+        # 默认不丢弃纯人工步骤用例(如"车外温度": 车辆冷启动/稳定显示范围/分辨率),
+        # 这类用例在平台中按原始步骤/期望展示并可由测试员逐步骤人工判定
+        return {"only_simulatable": bool(im.get("only_simulatable", False)),
                 "keep_snapshots": max(0, ks)}
 
     @property
@@ -168,7 +170,7 @@ def _default_legacy_project_yaml() -> dict:
         },
         "background_tx": [dict(r) for r in DEFAULT_BACKGROUND_TX],
         "report": {"retention": {"keep_last": 0, "max_total_mb": 0}},
-        "import": {"only_simulatable": True, "keep_snapshots": 0},
+        "import": {"only_simulatable": False, "keep_snapshots": 0},
     }
 
 
@@ -314,7 +316,7 @@ def create_project(data_root: str, project_id: str, name: str = "") -> ProjectPr
         "modules": {"whitelist": [], "order": []},
         "background_tx": [],
         "report": {"retention": {"keep_last": 200, "max_total_mb": 2048}},
-        "import": {"only_simulatable": True, "keep_snapshots": 1},
+        "import": {"only_simulatable": False, "keep_snapshots": 1},
     }
     _rt.atomic_write_yaml(os.path.join(pdir, "project.yaml"), doc,
                           header=f"# 项目档案: {name or project_id}\n")

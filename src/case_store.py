@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import glob
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -26,6 +27,18 @@ import yaml
 
 import runtime as _rt
 from signal_overrides import OverridesStore, apply_to_case
+
+_AUX_TAG_RE = re.compile(r"\s*\[(?:人工验证点|[^\]]*-人工[^\]]*)\]$")
+
+
+def _display_step_action(op: str, action: str):
+    """步骤展示文本(与上传Excel原始步骤一致):
+    · 隐藏内部自动恢复步骤(resume_tx '... 恢复'), 使展示步数与Excel步骤行一一对应
+    · 去掉导入器追加的 [人工验证点]/[xxx-人工] 标记"""
+    a = str(action or "")
+    if op == "resume_tx" and a.endswith(" 恢复"):
+        return None
+    return _AUX_TAG_RE.sub("", a)
 
 
 def _source_paths(profile) -> List[str]:
@@ -185,13 +198,17 @@ class ProjectStore:
                     group_order.setdefault(module, []).append(base)
                 stats = c.get("_stats", {}) or {}
                 sigs, steps_info = [], []
-                for i, st in enumerate(c.get("steps", []), 1):
+                for st in c.get("steps", []):
+                    op = st.get("op", "")
+                    act_disp = _display_step_action(op, st.get("action", ""))
+                    if act_disp is None:
+                        continue
                     s = st.get("signal")
                     if s and s not in sigs:
                         sigs.append(s)
                     steps_info.append({
-                        "index": i, "op": st.get("op", ""),
-                        "action": st.get("action", ""),
+                        "index": len(steps_info) + 1, "op": op,
+                        "action": act_disp,
                         "msg": st.get("msg", ""), "signal": s or "",
                         "value": st.get("value", ""),
                         "expect": st.get("expect", ""),
@@ -201,6 +218,7 @@ class ProjectStore:
                 gmap[base]["cases"].append({
                     "case_id": cid, "name": name, "variant": variant,
                     "type": c.get("type", "N"), "level": c.get("level", "P0"),
+                    "pre": str(c.get("pre", "") or ""),
                     "step_count": len(steps_info), "steps": steps_info,
                     "overridden": overridden,
                     "auto_ops": auto_ops if overridden else stats.get("auto_ops", auto_ops),

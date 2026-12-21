@@ -67,7 +67,7 @@ def _save_all(overrides: Dict[str, dict], path: Optional[str] = None) -> None:
 
 def set_case_override(case_id: str, steps: List[dict],
                       path: Optional[str] = None) -> None:
-    """保存某用例的信号覆盖项; steps=[{index,msg,signal,value}, ...]
+    """保存某用例的修改项; steps=[{index, action?, expect?, msg?, signal?, value?}, ...]
     (文件锁 + 原子写, 多人同时修改不丢数据)"""
     p = path or OVERRIDES_PATH
     clean = {}
@@ -76,12 +76,19 @@ def set_case_override(case_id: str, steps: List[dict],
             idx = int(st.get("index"))
         except (ValueError, TypeError):
             continue
+        entry = {}
+        if "action" in st and st.get("action") is not None:
+            entry["action"] = str(st.get("action"))
+        if "expect" in st and st.get("expect") is not None:
+            entry["expect"] = str(st.get("expect"))
         msg = str(st.get("msg", "") or "").strip()
         sig = str(st.get("signal", "") or "").strip()
         val = st.get("value")
-        if not (msg or sig or str(val if val is not None else "").strip()):
+        if msg or sig or str(val if val is not None else "").strip():
+            entry.update({"msg": msg, "signal": sig, "value": val})
+        if not entry:
             continue
-        clean[idx] = {"msg": msg, "signal": sig, "value": val}
+        clean[idx] = entry
     with _rt.file_lock(p):
         all_ov = load_overrides(p)
         if not clean:
@@ -131,6 +138,13 @@ def apply_to_case(case: dict, overrides: Optional[dict] = None) -> bool:
         if idx < 1 or idx > len(steps):
             continue
         st = steps[idx - 1]
+        # 人工验证点标记(manual)在编辑步骤文本后仍保留, 避免 runner 不再弹人工确认
+        if st.get("manual") or "人工" in str(st.get("action", "")):
+            st["manual"] = True
+        if "action" in patch and patch.get("action") is not None:
+            st["action"] = str(patch.get("action"))
+        if "expect" in patch and patch.get("expect") is not None:
+            st["expect"] = str(patch.get("expect"))
         msg = str(patch.get("msg", "") or "").strip()
         sig = str(patch.get("signal", "") or "").strip()
         val = patch.get("value")

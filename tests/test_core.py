@@ -1007,5 +1007,366 @@ class TestUploadFolders(unittest.TestCase):
                 os.path.join("uploads", "cases")))
 
 
+class TestXlsxReport(unittest.TestCase):
+    """运行结果回填到上传的测试用例xlsx + 输出《测试用例结果报告.xlsx》"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_xr_")
+        self.prof = pp.create_project(self.tmp, "px", "PX")
+        matrix = {"messages": {"AC1": {"msg_id": "0x18FF0F19", "cycle_ms": 100,
+                                       "dlc": 8, "signals": {"CCU_ExtAmbT": {
+                                           "start_bit": 24, "length": 12,
+                                           "scale": 0.1, "offset": -40, "init": 0}}}},
+                  "signal_index": {"CCU_ExtAmbT": "AC1"}}
+        pp.register_matrix(self.prof, "m.json", json.dumps(matrix).encode())
+        self.prof = pp.load_project("px", self.tmp, refresh=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _make_xlsx(self, path):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果"])
+        ws.append(["T-1", "R1", "N", "温度测试一", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = -40℃\n2.模拟发送CCU_ExtAmbT = 85℃",
+                   "1.显示-40\n2.显示85"])
+        ws.append(["T-2", "R2", "N", "温度测试二", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 0℃", "1.显示0"])
+        wb.save(path)
+
+    def test_fill_results_and_report(self):
+        import openpyxl
+        import yaml
+        from xlsx_importer import import_xlsx
+        from xlsx_report import write_xlsx_result_report
+        from runner import CaseResult, StepResult
+        xlsx = os.path.join(self.tmp, "cases.xlsx")
+        self._make_xlsx(xlsx)
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx)
+        os.makedirs(self.prof.uploads_cases_dir, exist_ok=True)
+        up = os.path.join(self.prof.uploads_cases_dir, "cases.xlsx")
+        shutil.copy2(xlsx, up)
+        data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+        self.assertEqual(data.get("source_xlsx"), "cases.xlsx")
+        cids = [c["case_id"] for c in data["cases"]]
+        self.assertTrue(all("_src" in c for c in data["cases"]))
+        res1 = CaseResult(case_id=cids[0], name="温度测试一",
+                          case_type="N", level="P0")
+        res1.steps = [
+            StepResult(1, "1.模拟发送CCU_ExtAmbT = -40℃", "1.显示-40", True, "ok"),
+            StepResult(2, "2.模拟发送CCU_ExtAmbT = 85℃", "2.显示85", True, "ok")]
+        res2 = CaseResult(case_id=cids[1], name="温度测试二",
+                          case_type="N", level="P0")
+        res2.steps = [StepResult(1, "1.模拟发送CCU_ExtAmbT = 0℃",
+                                 "1.显示0", False, "不符合")]
+        rep, updated = write_xlsx_result_report(
+            [res1, res2], self.prof.reports_dir, self.prof,
+            stamp="20260101_000000", source_xlsx="cases.xlsx")
+        self.assertEqual(os.path.basename(rep), "report_20260101_000000_cases.xlsx")
+        self.assertTrue(os.path.isfile(rep))
+        self.assertEqual(os.path.abspath(updated), os.path.abspath(up))
+        wb = openpyxl.load_workbook(rep)
+        ws = wb["IC测试"]
+        hdr = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
+        self.assertNotIn("测试结果", hdr)        # 不再新增/保留"测试结果"文本列
+        self.assertEqual(hdr[-1], "P/F")         # 原表没有P/F列时新增 P/F 列
+        rc = hdr.index("P/F") + 1
+        self.assertEqual(ws.cell(row=2, column=rc).value, "P")
+        self.assertEqual(ws.cell(row=3, column=rc).value, "F")
+        # 逐步骤明细sheet(图2式: 步骤/期望/步骤结果)
+        self.assertIn("测试结果明细", wb.sheetnames)
+        dws = wb["测试结果明细"]
+        steps = [dws.cell(row=i, column=6).value
+                 for i in range(2, dws.max_row + 1)]
+        self.assertTrue(any("CCU_ExtAmbT = -40℃" in str(v) for v in steps))
+        exps = [dws.cell(row=i, column=7).value
+                for i in range(2, dws.max_row + 1)]
+        self.assertTrue(any("显示-40" in str(v) for v in exps))
+        # 上传的测试用例xlsx也被回填
+        wb2 = openpyxl.load_workbook(up)
+        self.assertEqual(wb2["IC测试"].cell(row=2, column=rc).value, "P")
+        self.assertEqual(wb2["IC测试"].cell(row=3, column=rc).value, "F")
+
+    def test_fill_into_existing_pf_column(self):
+        """原表已有 P/F 列时: 结果回填到该列(P/F), 不再新增'测试结果'列"""
+        import openpyxl
+        import shutil
+        import yaml
+        from xlsx_importer import import_xlsx
+        from xlsx_report import write_xlsx_result_report
+        from runner import CaseResult, StepResult
+        xlsx = os.path.join(self.tmp, "pf_cases.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果", "P/F",
+                   "实际结果及其他说明", "BUG ID", "自动化"])
+        ws.append(["T-1", "R1", "N", "温度测试一", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = -40℃", "1.显示-40", "P", "", "", "是"])
+        ws.append(["T-2", "R2", "N", "温度测试二", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 0℃", "1.显示0", "P", "", "", "是"])
+        wb.save(xlsx)
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx)
+        os.makedirs(self.prof.uploads_cases_dir, exist_ok=True)
+        up = os.path.join(self.prof.uploads_cases_dir, "pf_cases.xlsx")
+        shutil.copy2(xlsx, up)
+        cids = [c["case_id"] for c in
+                yaml.safe_load(open(r["yaml"], encoding="utf-8"))["cases"]]
+        res1 = CaseResult(case_id=cids[0], name="温度测试一",
+                          case_type="N", level="P0")
+        res1.steps = [StepResult(1, "a", "b", True, "ok")]
+        res2 = CaseResult(case_id=cids[1], name="温度测试二",
+                          case_type="N", level="P0")
+        res2.steps = [StepResult(1, "a", "b", False, "no")]
+        rep, _updated = write_xlsx_result_report(
+            [res1, res2], self.prof.reports_dir, self.prof,
+            stamp="20260101_000001", source_xlsx="pf_cases.xlsx")
+        wb2 = openpyxl.load_workbook(rep)
+        ws2 = wb2["IC测试"]
+        hdr = [ws2.cell(row=1, column=c).value
+               for c in range(1, ws2.max_column + 1)]
+        self.assertNotIn("测试结果", hdr)          # 不再新增列
+        pf = hdr.index("P/F") + 1
+        self.assertEqual(ws2.cell(row=2, column=pf).value, "P")
+        self.assertEqual(ws2.cell(row=3, column=pf).value, "F")
+
+    def test_untested_rows_keep_nt_na(self):
+        """未测试的用例维持原有 NT/NA/P/F 填充不被覆盖"""
+        import openpyxl
+        import shutil
+        import yaml
+        from xlsx_importer import import_xlsx
+        from xlsx_report import write_xlsx_result_report
+        from runner import CaseResult, StepResult
+        xlsx = os.path.join(self.tmp, "pf_nt.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果", "P/F",
+                   "实际结果及其他说明", "BUG ID", "自动化"])
+        ws.append(["T-1", "R1", "N", "用例一", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 0℃", "1.显示0", "NT", "", "", "是"])
+        ws.append(["T-2", "R2", "N", "用例二", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 35℃", "1.显示35", "NA", "", "", "是"])
+        ws.append(["T-3", "R3", "N", "用例三", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 85℃", "1.显示85", "F", "", "", "是"])
+        wb.save(xlsx)
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx)
+        os.makedirs(self.prof.uploads_cases_dir, exist_ok=True)
+        up = os.path.join(self.prof.uploads_cases_dir, "pf_nt.xlsx")
+        shutil.copy2(xlsx, up)
+        cids = [c["case_id"] for c in
+                yaml.safe_load(open(r["yaml"], encoding="utf-8"))["cases"]]
+        # 只执行第1条(通过), 其余两条未测试
+        res1 = CaseResult(case_id=cids[0], name="用例一",
+                          case_type="N", level="P0")
+        res1.steps = [StepResult(1, "a", "b", True, "ok")]
+        rep, _ = write_xlsx_result_report(
+            [res1], self.prof.reports_dir, self.prof,
+            stamp="20260101_000002", source_xlsx="pf_nt.xlsx")
+        wb2 = openpyxl.load_workbook(rep)
+        ws2 = wb2["IC测试"]
+        hdr = [ws2.cell(row=1, column=c).value
+               for c in range(1, ws2.max_column + 1)]
+        pf = hdr.index("P/F") + 1
+        self.assertEqual(ws2.cell(row=2, column=pf).value, "P")   # 已执行 → P
+        self.assertEqual(ws2.cell(row=3, column=pf).value, "NA")  # 未测试保持
+        self.assertEqual(ws2.cell(row=4, column=pf).value, "F")   # 未测试保持
+
+    def test_delete_leftover_result_column(self):
+        """原表残留历史版本新增的『测试结果』列(N列): 删除该列, 只回填 P/F 列"""
+        import openpyxl
+        import shutil
+        import yaml
+        from xlsx_importer import import_xlsx
+        from xlsx_report import write_xlsx_result_report
+        from runner import CaseResult, StepResult
+        xlsx = os.path.join(self.tmp, "pf_extra.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果", "P/F",
+                   "实际结果及其他说明", "BUG ID", "自动化", "测试结果"])
+        ws.append(["T-1", "R1", "N", "用例一", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 0℃", "1.显示0", "F", "", "", "是",
+                   "失败"])
+        ws.append(["T-2", "R2", "N", "用例二", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 35℃", "1.显示35", "NT", "", "", "是",
+                   "通过"])
+        wb.save(xlsx)
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx)
+        os.makedirs(self.prof.uploads_cases_dir, exist_ok=True)
+        up = os.path.join(self.prof.uploads_cases_dir, "pf_extra.xlsx")
+        shutil.copy2(xlsx, up)
+        cids = [c["case_id"] for c in
+                yaml.safe_load(open(r["yaml"], encoding="utf-8"))["cases"]]
+        res1 = CaseResult(case_id=cids[0], name="用例一",
+                          case_type="N", level="P0")
+        res1.steps = [StepResult(1, "a", "b", True, "ok")]
+        rep, _ = write_xlsx_result_report(
+            [res1], self.prof.reports_dir, self.prof,
+            stamp="20260101_000003", source_xlsx="pf_extra.xlsx")
+        wb2 = openpyxl.load_workbook(rep)
+        ws2 = wb2["IC测试"]
+        hdr = [ws2.cell(row=1, column=c).value
+               for c in range(1, ws2.max_column + 1)]
+        self.assertNotIn("测试结果", hdr)          # N列被删除
+        self.assertEqual(len(hdr), 13)
+        pf = hdr.index("P/F") + 1
+        self.assertEqual(ws2.cell(row=2, column=pf).value, "P")   # 已执行
+        self.assertEqual(ws2.cell(row=3, column=pf).value, "NT")  # 未测试保持
+
+
+class TestStepDisplay(unittest.TestCase):
+    """按Excel原样展示步骤: 保留纯人工用例 + 隐藏内部恢复步 + 去人工标记 + 显示前提"""
+
+    def test_import_manual_cases_and_display(self):
+        import openpyxl
+        import yaml
+        from xlsx_importer import import_xlsx
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = pp.create_project(tmp, "pd", "PD")
+            self.assertFalse(prof.import_cfg["only_simulatable"])
+            matrix = {"messages": {"AC1": {"msg_id": "0x18FF0F19", "cycle_ms": 100,
+                                           "dlc": 8, "signals": {"CCU_ExtAmbT": {
+                                               "start_bit": 24, "length": 12,
+                                               "scale": 0.1, "offset": -40, "init": 0}}}},
+                      "signal_index": {"CCU_ExtAmbT": "AC1"}}
+            pp.register_matrix(prof, "m.json", json.dumps(matrix).encode())
+            prof = pp.load_project("pd", tmp, refresh=True)
+            xlsx = os.path.join(tmp, "c.xlsx")
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "IC常显"
+            ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                       "前提条件", "级别", "测试步骤", "期望结果"])
+            ws.append(["A", "R", "N", "车外温度", "需求分析",
+                       "1.电压24v\n2.IGN ON", "P0",
+                       "1.车辆冷启动\n2.车外稳定显示范围\n3.显示分辨率",
+                       "1.3秒内显示车外温度为“--℃”\n2.显示范围：-40℃ - +85℃\n3.1℃"])
+            ws.append(["B", "R", "N", "信号丢失", "", "", "P0",
+                       "1.模拟发送CCU_ExtAmbT = 35℃\n2.报文超时≥TMsg_Cyclex10（1000ms）\n"
+                       "3.重新发送CCU_ExtAmbT = 35℃",
+                       "1.显示35\n2.显示--\n3.显示35"])
+            wb.save(xlsx)
+            ctx = cv.ConversionContext.from_profile(prof)
+            r = import_xlsx(xlsx, out_dir=prof.cases_dir,
+                            only_simulatable=False, ctx=ctx)
+            self.assertEqual(r["imported"], 2)        # 纯人工用例也保留
+            data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+            by_name = {c["name"]: c for c in data["cases"]}
+            self.assertEqual(by_name["车外温度"].get("pre"), "1.电压24v\n2.IGN ON")
+            # 纯人工步骤带 manual 标记(编辑文本后 runner 仍能识别为人工验证点)
+            self.assertTrue(all(s.get("manual") for s in by_name["车外温度"]["steps"]))
+            store = ProjectStore(prof, OverridesStore(prof.overrides_path))
+            det = store.module_detail("IC常显")
+            cases = {c["name"]: c for g in det["groups"] for c in g["cases"]}
+            c1 = cases["车外温度"]
+            self.assertEqual(c1["pre"], "1.电压24v\n2.IGN ON")
+            self.assertEqual([s["action"] for s in c1["steps"]],
+                             ["1.车辆冷启动", "2.车外稳定显示范围", "3.显示分辨率"])
+            self.assertEqual(c1["steps"][0]["expect"], "3秒内显示车外温度为“--℃”")
+            c2 = cases["信号丢失"]
+            # 隐藏内部自动恢复步: 展示步数与Excel步骤行一致(3步), 序号连续
+            self.assertEqual(len(c2["steps"]), 3)
+            self.assertFalse(any("恢复" in s["action"] for s in c2["steps"]))
+            self.assertEqual([s["index"] for s in c2["steps"]], [1, 2, 3])
+
+
+class TestTextOverride(unittest.TestCase):
+    """用例步骤/期望结果文本可编辑(与信号覆盖一起保存在overrides)"""
+
+    def test_edit_action_expect_and_manual_flag(self):
+        import yaml
+        from signal_overrides import apply_to_case
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = pp.create_project(tmp, "pt", "PT")
+            cases = {"cases": [
+                {"case_id": "M-001", "name": "车外温度", "module": "IC常显",
+                 "type": "N", "level": "P0", "steps": [
+                     {"op": "tx", "action": "1.模拟发送CCU_ExtAmbT = 35℃",
+                      "msg": "MSG_18FF0F19", "signal": "CCU_ExtAmbT",
+                      "value": 35, "expect": "1.车外温度显示 35 ℃"},
+                     {"op": "wait", "action": "2.车辆冷启动 [人工验证点]",
+                      "duration_ms": 10, "expect": "2.3秒内显示--℃"}]}]}
+            os.makedirs(prof.cases_dir, exist_ok=True)
+            with open(os.path.join(prof.cases_dir,
+                                   "imported_20260101_000000.yaml"), "w",
+                      encoding="utf-8") as f:
+                yaml.safe_dump(cases, f, allow_unicode=True)
+            store = ProjectStore(prof, OverridesStore(prof.overrides_path))
+            store.overrides.set("M-001", [
+                {"index": 1, "action": "1.自定义步骤文本",
+                 "expect": "1.自定义期望结果"},
+                {"index": 2, "action": "2.车辆冷启动(修改后)"}])
+            store.invalidate()
+            det = store.module_detail("IC常显")
+            c = det["groups"][0]["cases"][0]
+            self.assertTrue(c["overridden"])
+            self.assertEqual(c["steps"][0]["action"], "1.自定义步骤文本")
+            self.assertEqual(c["steps"][0]["expect"], "1.自定义期望结果")
+            self.assertEqual(c["steps"][1]["action"], "2.车辆冷启动(修改后)")
+            # 编辑人工验证点文本后仍保留 manual 标记(runner 继续弹步骤级人工确认)
+            case = {"case_id": "M-001", "steps": [
+                {"op": "tx", "action": "1.模拟发送CCU_ExtAmbT = 35℃",
+                 "msg": "MSG_18FF0F19", "signal": "CCU_ExtAmbT",
+                 "value": 35, "expect": "1.车外温度显示 35 ℃"},
+                {"op": "wait", "action": "2.车辆冷启动 [人工验证点]",
+                 "duration_ms": 10, "expect": "x"}]}
+            self.assertTrue(apply_to_case(case, store.overrides.load()))
+            self.assertEqual(case["steps"][1]["action"], "2.车辆冷启动(修改后)")
+            self.assertTrue(case["steps"][1].get("manual"))
+
+
+class TestStepConfirmPrompt(unittest.TestCase):
+    """步骤级人工确认弹窗内容应包含所属用例与期望结果"""
+
+    def test_prompt_includes_case_and_expect(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+
+        def fake_spawn(req):
+            return FakeProc([
+                "【人工确认】用例 IC常显-023 当前档位 — 步骤2: 2.报文超时＜TMsg_Cyclex10（1000ms）",
+                "  期望结果: 2.车外温度显示 35 ℃",
+                "  符合=y / 不符合=n / 跳过=s  [120s超时=n]:",
+            ])
+
+        rm._spawn = fake_spawn
+        rm.submit(RunRequest(run_id=rm.new_run_id(), project_id="p",
+                             owner_id="A", owner_label="Alice"))
+        s = {}
+        for _ in range(60):
+            s = rm.snapshot("A", 0)
+            if s["confirm_prompt"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(s["confirm_kind"], "step")
+        self.assertIn("IC常显-023", s["confirm_prompt"])
+        self.assertIn("期望结果", s["confirm_prompt"])
+        self.assertIn("车外温度显示 35 ℃", s["confirm_prompt"])
+        if rm.proc is not None:
+            rm.proc.release.set()
+        for _ in range(40):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        rm.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()

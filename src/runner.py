@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -220,9 +221,13 @@ class PopupTestRunner:
     # ---------------------------------------------------- manual mode
 
     def _manual_confirm(self, step_no: int, action: str, expect: str) -> StepResult:
-        """半自动模式: 控制台提示测试员人工确认, y/n判定"""
+        """半自动模式: 控制台提示测试员人工确认, y/n判定(带所属用例信息)"""
+        case_label = getattr(self, "_cur_case", "") or ""
+        action_disp = re.sub(r"\s*\[(?:人工验证点|[^\]]*-人工[^\]]*)\]$", "",
+                             str(action or ""))
         print("\n" + "=" * 62)
-        print(f"【人工确认】步骤{step_no}: {action}")
+        print(f"【人工确认】" + (f"用例 {case_label} — " if case_label else "")
+              + f"步骤{step_no}: {action_disp}")
         print(f"  期望结果: {expect}")
         print("  请观察实机仪表屏 →")
         ans = self._ask_yn()
@@ -272,6 +277,7 @@ class PopupTestRunner:
                  extra_msgs: Optional[List[str]] = None) -> CaseResult:
         log.info("=" * 60)
         log.info("执行用例 %s %s [%s/%s]", cr.case_id, cr.name, cr.case_type, cr.level)
+        self._cur_case = f"{cr.case_id} {cr.name}"   # 人工确认提示中标注所属用例
         # 每条用例只发送该用例相关的报文/信号(其余报文停发, 信号复位初值)
         # extra_msgs: 伴随持续发送报文(如充电界面用例需全程发送网关NM报文)
         self._case_msgs = self._case_message_names(steps)
@@ -307,7 +313,8 @@ class PopupTestRunner:
                 # 导入器标记的人工点(wait + "[人工验证点]"/"[...-人工]")同样转人工确认,
                 # 否则只静默等待10ms直接判通过, 测试员端看不到任何提示
                 manual_point = (self.manual and st["op"] == "wait"
-                                and "人工" in str(st.get("action", "")))
+                                and (st.get("manual")
+                                     or "人工" in str(st.get("action", ""))))
                 if self.manual and (st["op"].startswith("verify")
                                     or manual_point):
                     expect = (st.get("expect") or

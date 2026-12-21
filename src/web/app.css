@@ -164,6 +164,9 @@ header nav{display:flex;gap:8px;align-items:center}
 .step-ed table{margin-bottom:6px}
 .step-ed td,.step-ed th{padding:2px 4px;font-size:11px}
 .step-ed input{padding:3px 5px;font-size:11px}
+.step-ed textarea{width:100%;box-sizing:border-box;background:var(--bg-input);color:var(--text);
+                  border:1px solid var(--border-input);border-radius:4px;font-size:11px;
+                  padding:3px 5px;font-family:inherit;resize:vertical;min-width:130px}
 .step-ed .ed-hint{color:var(--text-muted);font-size:11px}
 .step-ed .ed-act{max-width:170px;color:var(--text-muted)}
 .mv-empty{padding:30px;text-align:center;color:var(--text-muted)}

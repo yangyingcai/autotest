@@ -363,15 +363,25 @@ class RunManager:
                     with self.lock:
                         self.last_error = ""
                 if "符合=y" in line:
-                    prompt = ""
-                    for l in reversed(self.log.tail(80)[:-1]):
-                        if "【人工确认】" in l:
-                            prompt = l.split("【人工确认】", 1)[1].strip()
+                    prompt, expect = "", ""
+                    tail = self.log.tail(120)[:-1]
+                    for i in range(len(tail) - 1, -1, -1):
+                        if "【人工确认】" in tail[i]:
+                            prompt = tail[i].split("【人工确认】", 1)[1].strip()
+                            # 紧跟的"期望结果:"行并入弹窗提示
+                            for j in range(i + 1, min(i + 4, len(tail))):
+                                s = tail[j].strip()
+                                if s.startswith("期望结果:"):
+                                    expect = s.split("期望结果:", 1)[1].strip()
+                                    break
                             break
+                    full = prompt or "请判定"
+                    if expect and expect not in full:
+                        full = f"{full}  |  期望结果: {expect}"
                     with self.lock:
-                        self.confirm_prompt = prompt or "请判定"
+                        self.confirm_prompt = full
                         self.confirm_kind = "step"
-                    self.log.push("\n=== 【人工确认】" + (prompt or "请判定")
+                    self.log.push("\n=== 【人工确认】" + full
                                   + " → 请在页面上点击判定 ===")
                 if BANNER_RE.search(line):
                     pending_expects = []
@@ -597,10 +607,11 @@ class RunManager:
                     os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
                 else:
                     proc.terminate()
-                proc.wait(timeout=6)
+                proc.wait(timeout=5)
             except Exception:                     # noqa: BLE001
                 try:
                     proc.kill()
+                    proc.wait(timeout=3)
                 except Exception:                 # noqa: BLE001
                     pass
             self._unregister_pid(proc.pid)

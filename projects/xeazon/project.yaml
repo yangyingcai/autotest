@@ -21,7 +21,7 @@ report:
     keep_last: 200
     max_total_mb: 2048
 import:
-  only_simulatable: true
+  only_simulatable: false
   keep_snapshots: 1
 dbc_info:
   name: XEAZON_ALL_SDB2650_IDC_Fix_20261110.dbc

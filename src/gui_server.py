@@ -26,6 +26,8 @@ import re
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -60,6 +62,7 @@ class AppState:
                                queue_enabled=cfg["queue"]["enabled"],
                                queue_max=cfg["queue"]["max_len"])
         self.can = CanSession(self.data_root)
+        self.stop_event = threading.Event()       # 设置后服务优雅退出(Ctrl+C / --stop / /api/shutdown)
         self.runs.on_before_run = self.can.release_for_run
         self.runs.on_run_idle = self.can.reconnect_after_run
         self.profile = None
@@ -134,14 +137,18 @@ def list_reports(reports_dir: str) -> list:
     out = []
     for n in jsons:
         try:
-            rep = json.load(open(os.path.join(reports_dir, n), encoding="utf-8"))
+            with open(os.path.join(reports_dir, n), encoding="utf-8") as f:
+                rep = json.load(f)
             s = rep.get("summary", {})
             meta = rep.get("meta", {})
+            stamp = n.replace("report_", "").replace(".json", "")
+            xlsx = f"report_{stamp}_cases.xlsx"
             out.append({
                 "file": n,
-                "time": n.replace("report_", "").replace(".json", ""),
+                "time": stamp,
                 "cases": s.get("cases", 0), "passed": s.get("passed", 0),
                 "mode": meta.get("ui_mode", ""), "iface": meta.get("interface", ""),
+                "xlsx": xlsx if os.path.isfile(os.path.join(reports_dir, xlsx)) else "",
             })
         except Exception:                         # noqa: BLE001
             pass
@@ -290,6 +297,17 @@ class Handler(BaseHTTPRequestHandler):
     # ---- GET ----
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/ping":
+            self._json({"ok": True, "pid": os.getpid(),
+                        "project": APP.profile.id if APP and APP.profile else ""})
+            return
+        if path == "/api/shutdown":
+            # 本机调用即可(停止测试/CAN设备并优雅退出服务)
+            self._json({"ok": True, "stopping": True})
+            ev = getattr(APP, "stop_event", None)
+            if ev is not None:
+                ev.set()
+            return
         prof, store = APP.current()
         if path == "/":
             data, ctype = _read_static("index.html")
@@ -364,6 +382,17 @@ class Handler(BaseHTTPRequestHandler):
             if os.path.isfile(p) and name.startswith("report_"):
                 with open(p, "rb") as f:
                     b = f.read()
+                if name.endswith(".xlsx"):
+                    ctype = ("application/vnd.openxmlformats-officedocument"
+                             ".spreadsheetml.sheet")
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Disposition",
+                                     f'attachment; filename="{name}"')
+                    self.send_header("Content-Length", str(len(b)))
+                    self.end_headers()
+                    self.wfile.write(b)
+                    return
                 ctype = ("text/html" if name.endswith((".html", ".md"))
                          else "application/json")
                 self.send_response(200)
@@ -516,33 +545,45 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if body.get("clear"):
                 store.overrides.clear(cid)
-                APP.runs.log.push(f"(已恢复默认信号: {cid})")
+                APP.runs.log.push(f"(已恢复默认步骤/信号: {cid})")
                 store.invalidate()
                 self._json({"ok": True, "cleared": True})
                 return
-            steps_in, steps = body.get("steps", []) or [], []
-            for st in steps_in:
+            # 与已有修改合并(只更新本次提交的字段, 不丢失其它步骤的修改)
+            existing = store.overrides.load().get(cid, {}).get("steps", {})
+            merged = {int(k): dict(v) for k, v in existing.items()}
+            for st in (body.get("steps", []) or []):
+                idx = st.get("index")
+                try:
+                    idx = int(idx)
+                except (TypeError, ValueError):
+                    continue
+                entry = merged.setdefault(idx, {})
+                if "action" in st and st.get("action") is not None:
+                    entry["action"] = str(st.get("action"))
+                if "expect" in st and st.get("expect") is not None:
+                    entry["expect"] = str(st.get("expect"))
                 msg = str(st.get("msg", "") or "").strip()
                 sig = str(st.get("signal", "") or "").strip()
                 raw = str(st.get("value", "") if st.get("value") is not None
                           else "").strip()
-                if not (msg or sig or raw):
-                    continue
-                idx = st.get("index")
-                if not (msg and sig and raw):
-                    self._json({"ok": False,
-                                "error": f"步骤{idx} 需同时填写 报文/信号/值"})
-                    return
-                try:
-                    val = normalize_value(msg, sig, raw, profile=prof)
-                except ValueError:
-                    self._json({"ok": False,
-                                "error": f"步骤{idx} 值必须是数字(如 -40 / 0.5 / 0x190)"})
-                    return
-                steps.append({"index": int(idx), "msg": msg,
-                              "signal": sig, "value": val})
+                if msg or sig or raw:
+                    if not (msg and sig and raw):
+                        self._json({"ok": False,
+                                    "error": f"步骤{idx} 信号覆盖需同时填写 报文/信号/值"})
+                        return
+                    try:
+                        val = normalize_value(msg, sig, raw, profile=prof)
+                    except ValueError:
+                        self._json({"ok": False,
+                                    "error": f"步骤{idx} 值必须是数字(如 -40 / 0.5 / 0x190)"})
+                        return
+                    entry.update({"msg": msg, "signal": sig, "value": val})
+                if not entry:
+                    merged.pop(idx, None)
+            steps = [{"index": i, **e} for i, e in sorted(merged.items())]
             store.overrides.set(cid, steps)
-            APP.runs.log.push(f"(已保存信号修正: {cid} {len(steps)}个步骤)")
+            APP.runs.log.push(f"(已保存用例修改: {cid} {len(steps)}个步骤)")
             store.invalidate()
             self._json({"ok": True, "count": len(steps)})
         except Exception as e:                    # noqa: BLE001
@@ -747,7 +788,15 @@ def main(argv=None) -> int:
     ap.add_argument("--allow-shared-data", action="store_true",
                     help="允许同一数据目录运行多个服务实例(默认互斥)")
     ap.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
+    ap.add_argument("--stop", action="store_true",
+                    help="停止正在运行的服务(通知对应端口的服务优雅退出后返回)")
+    ap.add_argument("--stop-wait", type=int, default=30,
+                    help="--stop 时最长等待服务退出的秒数(默认30)")
     args = ap.parse_args(argv)
+
+    # --stop: 找到相应端口的服务并通知其优雅退出(不阻塞, 不依赖 Ctrl+C)
+    if args.stop:
+        return _stop_running(args)
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s",
@@ -757,6 +806,12 @@ def main(argv=None) -> int:
             _s.reconfigure(encoding="utf-8", errors="replace")
         except Exception:                         # noqa: BLE001
             pass
+    # 安全输出: stdout 被关闭/管道断开时不再抛错(避免退出时卡死)
+    try:
+        sys.stdout = _SafeStream(sys.stdout)
+        sys.stderr = _SafeStream(sys.stderr)
+    except Exception:                             # noqa: BLE001
+        pass
     cfg = load_server_config(args)
     data_root = cfg["data_root"]
     host, port = cfg["host"], int(cfg["port"])
@@ -814,30 +869,168 @@ def main(argv=None) -> int:
     print(f"  当前项目  : {prof.id} ({prof.name}) [{prof.storage_mode}]", flush=True)
     print(f"  多人共享  : 运行归属+排队  {'(队列开)' if cfg['queue']['enabled'] else '(队列关)'}",
           flush=True)
-    print("  停止: Ctrl+C", flush=True)
+    print("  停止: 关闭本窗口 / Ctrl+Break / 运行『停止测试平台.bat』", flush=True)
+    print("        (Ctrl+C 仅会打印提示, 不会直接退出服务)", flush=True)
     print("=" * 56, flush=True)
     if not args.no_browser:
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        print("\nGUI已停止")
-    finally:
+        threading.Timer(1.0, lambda: _open_browser(url)).start()
+    # 信号: 忽略 Ctrl+C(避免退出时卡在阻塞调用里), 由 Ctrl+Break / SIGTERM /
+    # 停止脚本 / 关闭控制台触发优雅退出(stop_event → 主循环退出)
+    def _on_stop(signum=None, frame=None):
         try:
-            APP.runs.shutdown()
+            if APP is not None and APP.stop_event is not None:
+                APP.stop_event.set()
         except Exception:                         # noqa: BLE001
             pass
+    try:
+        import signal as _sig
+        _sig.signal(_sig.SIGINT, _sig.SIG_IGN)    # Ctrl+C 不再直接中断进程
+        for _name in ("SIGBREAK", "SIGTERM"):
+            if hasattr(_sig, _name):
+                try:
+                    _sig.signal(getattr(_sig, _name), _on_stop)
+                except Exception:                 # noqa: BLE001
+                    pass
+    except Exception:                             # noqa: BLE001
+        pass
+
+    def _watch_stop():
+        # 监听 stop_event(--stop / /api/shutdown / SIGBREAK / SIGTERM) → 让 serve_forever 返回
+        while True:
+            try:
+                if APP.stop_event.wait(0.5):
+                    try:
+                        srv.shutdown()
+                    except Exception:             # noqa: BLE001
+                        pass
+                    return
+            except Exception:                     # noqa: BLE001
+                return
+    threading.Thread(target=_watch_stop, daemon=True, name="stop-watch").start()
+    try:
+        srv.serve_forever(poll_interval=0.5)
+    finally:
+        _shutdown_all(srv, inst_lock)
+    return 0
+
+
+class _SafeStream:
+    """包裹 stdout/stderr: 控制台被关闭/管道断开时写入不再抛异常(防止卡死)"""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def write(self, s):
         try:
-            APP.can.disconnect()
+            return self._inner.write(s)
         except Exception:                         # noqa: BLE001
+            return 0
+
+    def flush(self):
+        try:
+            self._inner.flush()
+        except Exception:                         # noqa: BLE001
+            pass
+
+    def __getattr__(self, item):
+        return getattr(self._inner, item)
+
+
+def _open_browser(url: str) -> None:
+    """后台线程打开浏览器(失败不影响服务)"""
+    try:
+        webbrowser.open(url)
+    except Exception:                             # noqa: BLE001
+        pass
+
+
+def _shutdown_all(srv, inst_lock) -> None:
+    """优雅收尾: 停止测试子进程(限时) → 断开CAN → 关闭HTTP服务 → 释放实例锁"""
+    global APP
+    def _do():
+        try:
+            if APP is not None:
+                APP.runs.shutdown()          # 限时终止测试子进程
+        except Exception:                     # noqa: BLE001
+            pass
+        try:
+            if APP is not None:
+                APP.can.disconnect()
+        except Exception:                     # noqa: BLE001
             pass
         try:
             srv.server_close()
-        except Exception:                         # noqa: BLE001
+        except Exception:                     # noqa: BLE001
             pass
-        if inst_lock is not None:
-            inst_lock.release()
-    return 0
+        try:
+            if inst_lock is not None:
+                inst_lock.release()
+        except Exception:                     # noqa: BLE001
+            pass
+        print("\nGUI已停止", flush=True)
+    th = threading.Thread(target=_do, daemon=True, name="shutdown")
+    th.start()
+    th.join(timeout=12)
+    try:                                      # 若子进程仍卡住: 强制结束
+        if APP is not None and APP.runs.proc is not None:
+            APP.runs.proc.kill()
+    except Exception:                         # noqa: BLE001
+        pass
+
+
+def _http_get(url: str, timeout: float = 3.0):
+    """简单HTTP GET(仅本机) → (status, dict|None)"""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            try:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+            except Exception:                     # noqa: BLE001
+                return resp.status, None
+    except Exception:                             # noqa: BLE001
+        return 0, None
+
+
+def _stop_running(args) -> int:
+    """--stop: 通过 HTTP 通知正在运行的服务优雅退出(停止测试/断开CAN/退出)"""
+    try:
+        cfg = load_server_config(args)
+        port = int(cfg["port"])
+    except Exception:                             # noqa: BLE001
+        port = 8600
+    url = f"http://127.0.0.1:{port}"
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:                             # noqa: BLE001
+        pass
+    st, _ = _http_get(url + "/api/shutdown")
+    if st != 200:
+        print(f"[停止] 未发现运行中的测试平台服务 ({url})")
+        return 0
+    print(f"[停止] 已通知服务 {url} 停止(停止测试/CAN设备由服务自动清理)...")
+    pid = None
+    _, info = _http_get(url + "/api/ping")
+    if info:
+        pid = info.get("pid")
+    deadline = time.time() + max(3, int(args.stop_wait or 30))
+    while time.time() < deadline:
+        if _http_get(url + "/api/ping", timeout=1.0)[0] == 0:
+            print("[停止] 服务已退出, CAN设备已释放")
+            return 0
+        time.sleep(0.5)
+    if pid:                                       # 服务未在限时内退出 → 结束该进程
+        try:
+            os.kill(int(pid), 9 if os.name != "nt" else 15)
+        except Exception:                         # noqa: BLE001
+            try:
+                os.kill(int(pid), 9)
+            except Exception:                     # noqa: BLE001
+                pass
+        time.sleep(1.0)
+        if _http_get(url + "/api/ping", timeout=1.0)[0] == 0:
+            print(f"[停止] 服务已停止 (PID {pid})")
+            return 0
+    print(f"[停止] 等待超时, 请手动关闭控制台窗口 (端口 {port})")
+    return 1
 
 
 if __name__ == "__main__":

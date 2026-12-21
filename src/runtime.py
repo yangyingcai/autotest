@@ -445,6 +445,14 @@ def prune_reports(reports_dir: str, keep_last: int = 0,
                 removed.append(fn)
             except OSError:
                 pass
+        # 同步清理该次运行的回填结果xlsx(report_<stamp>_cases.xlsx)
+        xf = os.path.join(reports_dir, f"report_{s}_cases.xlsx")
+        try:
+            if os.path.isfile(xf):
+                os.remove(xf)
+                removed.append(os.path.basename(xf))
+        except OSError:
+            pass
         for ref in refs - kept_refs:
             p = os.path.join(shots_dir, ref)
             try:

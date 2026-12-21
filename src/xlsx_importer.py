@@ -155,12 +155,28 @@ def _split_numbered(text: str) -> List[Tuple[int, str]]:
 
 # ---------------------------------------------------------------- 解析
 
-def _parse_sheet_A(ws, sheet_name: str, auto_col=None) -> List[dict]:
+def _header_row_of(ws, default: int = 1) -> int:
+    """定位表头行(前12行内含'期望结果'/'测试步骤'的行)"""
+    for r_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=12,
+                                             values_only=True), start=1):
+        for v in row:
+            if v is None:
+                continue
+            t = str(v).strip()
+            if "期望结果" in t or "测试步骤" in t:
+                return r_idx
+    return default
+
+
+def _parse_sheet_A(ws, sheet_name: str, auto_col=None,
+                   header_row: int = 8) -> List[dict]:
     """布局A: 用例/步骤分层（弹窗xlsx）—— 逻辑同generate_from_xlsx.parse_cases
-    auto_col: '自动化'列(0基), 在"用例"行读取 是/否"""
+    auto_col: '自动化'列(0基), 在"用例"行读取 是/否
+    记录 _row(用例行)/_step_rows(步骤行)/_header_row 供结果回填xlsx定位"""
     cases, cur = [], None
     max_col = max(13, (auto_col or 0) + 1)
-    for row in ws.iter_rows(min_row=9, max_col=max_col, values_only=True):
+    for r_idx, row in enumerate(ws.iter_rows(min_row=9, max_col=max_col,
+                                             values_only=True), start=9):
         a, b, c, d, e, f, g, h, i = row[:9]
         if str(c).strip() == "用例":
             auto_val = (row[auto_col] if auto_col is not None
@@ -171,18 +187,22 @@ def _parse_sheet_A(ws, sheet_name: str, auto_col=None) -> List[dict]:
                 "level": str(g or "").strip(), "strategy": str(h or ""),
                 "automated": automation_flag(auto_val),
                 "steps": [], "sheet": sheet_name,
+                "_row": r_idx, "_step_rows": [], "_header_row": header_row,
             }
             cases.append(cur)
         elif str(c).strip() == "步骤" and cur is not None:
             cur["steps"].append({"action": str(h or ""), "expect": str(i or "")})
+            cur["_step_rows"].append(r_idx)
     return cases
 
 
-def _parse_sheet_B(ws, sheet_name: str, auto_col=None) -> List[dict]:
+def _parse_sheet_B(ws, sheet_name: str, auto_col=None,
+                   header_row: int = 1) -> List[dict]:
     """布局B: 单行式（报警音xlsx）—— H列多行步骤拆开, I列期望按编号对齐"""
     cases, seen = [], set()
     max_col = max(13, (auto_col or 0) + 1)
-    for row in ws.iter_rows(min_row=2, max_col=max_col, values_only=True):
+    for r_idx, row in enumerate(ws.iter_rows(min_row=2, max_col=max_col,
+                                             values_only=True), start=2):
         a, b, c, d, e, f, g, h, i = row[:9]
         name = str(d or "").strip()
         if not name:
@@ -202,6 +222,7 @@ def _parse_sheet_B(ws, sheet_name: str, auto_col=None) -> List[dict]:
             "level": str(g or "").strip(), "strategy": str(a or sheet_name),
             "automated": automation_flag(auto_val),
             "steps": [], "sheet": sheet_name,
+            "_row": r_idx, "_header_row": header_row,
         }
         for no, act in steps_raw:
             # 原文已带"数字."编号时不再重复加前缀(避免"1.1.发送"双前缀)
@@ -263,8 +284,9 @@ def parse_xlsx(xlsx_path: str) -> Dict[str, List[dict]]:
                 continue
             layout = _sheet_layout(ws)
             auto_col = _find_automation_col(ws)
-            cases = (_parse_sheet_A(ws, sn, auto_col) if layout == "A"
-                     else _parse_sheet_B(ws, sn, auto_col))
+            hrow = _header_row_of(ws, 8 if layout == "A" else 1)
+            cases = (_parse_sheet_A(ws, sn, auto_col, hrow) if layout == "A"
+                     else _parse_sheet_B(ws, sn, auto_col, hrow))
             if cases:
                 out[sn] = cases
     finally:
@@ -534,7 +556,8 @@ def convert_case(c: dict, module: str, seq_no: int,
         if not sim:
             manual_points.append(f"{act} （期望: {exp or '—'}）")
             steps_out.append({"op": "wait", "action": f"{act} [人工验证点]",
-                              "duration_ms": 10, "expect": exp or "人工确认"})
+                              "duration_ms": 10, "expect": exp or "人工确认",
+                              "manual": True})
             _pc_add(precheck, case_id, case_name, module, step_no, act,
                     "manual_point", "无自动可模拟操作, 转人工验证", exp)
             continue
@@ -597,7 +620,8 @@ def convert_case(c: dict, module: str, seq_no: int,
                 manual_points.append(f"{act} （未找到超时报文, 期望: {exp or '—'}）")
                 steps_out.append({"op": "wait",
                                   "action": f"{act} [报文未定位-人工]",
-                                  "duration_ms": 10, "expect": exp or "人工确认"})
+                                  "duration_ms": 10, "expect": exp or "人工确认",
+                                  "manual": True})
                 _pc_add(precheck, case_id, case_name, module, step_no, act,
                         "message_not_found", "报文超时步骤无法定位报文", exp)
                 continue
@@ -642,7 +666,8 @@ def convert_case(c: dict, module: str, seq_no: int,
                     manual_points.append(f"{act} （信号未注册, 期望: {exp or '—'}）")
                     steps_out.append({"op": "wait",
                                       "action": f"{act} [信号未注册-人工]",
-                                      "duration_ms": 10, "expect": exp or "人工确认"})
+                                      "duration_ms": 10, "expect": exp or "人工确认",
+                                      "manual": True})
                     _pc_add(precheck, case_id, case_name, module, step_no, act,
                             "signal_not_found", f"信号 {m.group(1)} 未注册", exp)
                     continue
@@ -652,7 +677,8 @@ def convert_case(c: dict, module: str, seq_no: int,
                 manual_points.append(f"{act} （信号无法定位, 期望: {exp or '—'}）")
                 steps_out.append({"op": "wait",
                                   "action": f"{act} [信号未定位-人工]",
-                                  "duration_ms": 10, "expect": exp or "人工确认"})
+                                  "duration_ms": 10, "expect": exp or "人工确认",
+                                  "manual": True})
                 _pc_add(precheck, case_id, case_name, module, step_no, act,
                         "signal_ambiguous",
                         f"信号 {m.group(1)} 在报文 {mn} 中无法唯一匹配", exp)
@@ -680,7 +706,8 @@ def convert_case(c: dict, module: str, seq_no: int,
             else:
                 manual_points.append(f"{act} （信号未注册, 期望: {exp or '—'}）")
                 steps_out.append({"op": "wait", "action": f"{act} [信号未注册-人工]",
-                                  "duration_ms": 10, "expect": exp or "人工确认"})
+                                  "duration_ms": 10, "expect": exp or "人工确认",
+                                  "manual": True})
                 _pc_add(precheck, case_id, case_name, module, step_no, act,
                         "signal_not_found", f"取消值信号 {m_cancel.group(1)} 未注册", exp)
         elif m_thr:
@@ -713,7 +740,8 @@ def convert_case(c: dict, module: str, seq_no: int,
                 manual_points.append(f"{act} （{tag}, 期望: {exp or '—'}）")
                 steps_out.append({"op": "wait",
                                   "action": f"{act} [阈值不可表示-人工:{tag}]",
-                                  "duration_ms": 10, "expect": exp or "人工确认"})
+                                  "duration_ms": 10, "expect": exp or "人工确认",
+                                  "manual": True})
                 _pc_add(precheck, case_id, case_name, module, step_no, act,
                         reason or "threshold_unrepresentable", detail, exp)
         else:
@@ -728,6 +756,7 @@ def convert_case(c: dict, module: str, seq_no: int,
         "type": ctype,
         "level": c["level"] or "P2",
         "strategy": c.get("strategy", ""),
+        "pre": str(c.get("pre", "") or ""),
         "source": "xlsx",
         "module": module,
         "steps": steps_out,
@@ -735,6 +764,11 @@ def convert_case(c: dict, module: str, seq_no: int,
                    "total": len(steps_out), "simulatable": n_auto > 0},
         "_manual_points": manual_points,
     }
+    # 源xlsx定位信息(供运行后把结果回填到上传的测试用例)
+    if c.get("_row") is not None:
+        case_doc["_src"] = {"sheet": module, "row": c.get("_row"),
+                            "step_rows": list(c.get("_step_rows") or []),
+                            "header_row": c.get("_header_row")}
     # 伴随持续发送报文(项目档案 background_tx 规则): 如 IC常显"充电界面"用例
     # 需全程同时发送网关 NM 报文 0x18FFA0D0(MSG_18FFA0D0)
     bg = ctx.background_msgs(module, case_name, case_id) if ctx is not None else []
@@ -853,6 +887,7 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
                     st["op"] = "wait"
                     st["action"] = st["action"] + " [报文/信号未定义-人工]"
                     st["duration_ms"] = 10
+                    st["manual"] = True
             cc["_stats"]["auto_ops"] = sum(
                 1 for s in cc["steps"] if s["op"] in
                 ("tx", "stop_tx", "resume_tx", "ign_on", "ign_off"))
@@ -901,7 +936,8 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
               f"其中自动化=否 {skipped_auto}条)\n"
               f"# DBC兜底报文: {len(msgs_yaml)}个 ← "
               f"{os.path.basename(dbc_path) if dbc_path else '-'}\n")
-    payload = {"cases": out}
+    payload = {"cases": out,
+               "source_xlsx": os.path.basename(xlsx_path)}
     if msgs_yaml:
         payload["messages"] = msgs_yaml
     _rt.atomic_write_text(

@@ -93,6 +93,7 @@ def main() -> int:
             capture_output=True).returncode != 0:
         print("请先安装 PyInstaller: python -m pip install pyinstaller")
         return 1
+    # 先清理旧产物(原 OUT 目录)
     for d in (BUILD, OUT):
         if os.path.isdir(d):
             shutil.rmtree(d)
@@ -147,11 +148,21 @@ def main() -> int:
     if os.path.isfile(html):
         shutil.copy2(html, os.path.join(OUT, "启动测试平台.html"))
     # 双击即可启动服务的 bat(推荐入口; 直接打开 启动测试平台.html 只是入口页, 不会启动服务)
+    # 启动/停止脚本(注意 newline="\r\n" 会与写入的 \r\n 叠加成 \r\r\n, 应使用 "\n")
     with open(os.path.join(OUT, "启动测试平台.bat"), "w",
-              encoding="utf-8", newline="\r\n") as f:
+              encoding="utf-8", newline="\n") as f:
         f.write("@echo off\r\n"
                 "cd /d \"%~dp0\"\r\n"
-                "start \"\" \"IC_AUTOTEST_GUI.exe\"\r\n")
+                "start \"IC_AUTOTEST\" \"%~dp0IC_AUTOTEST_GUI.exe\" %*\r\n")
+    with open(os.path.join(OUT, "停止测试平台.bat"), "w",
+              encoding="utf-8", newline="\n") as f:
+        f.write("@echo off\r\n"
+                "cd /d \"%~dp0\"\r\n"
+                "\"%~dp0IC_AUTOTEST_GUI.exe\" --stop %*\r\n"
+                "if errorlevel 1 (\r\n"
+                "  echo [提示] 若服务仍未退出, 请直接关闭黑色控制台窗口\r\n"
+                ")\r\n"
+                "ping -n 2 127.0.0.1 >nul\r\n")
 
     with open(os.path.join(OUT, "使用说明.txt"), "w", encoding="utf-8") as f:
         f.write(
@@ -163,6 +174,8 @@ def main() -> int:
             "（关闭控制台=停止服务）。\n"
             "   ※ 不要只双击『启动测试平台.html』——它只是入口/检测页，不会启动服务；\n"
             "     仅在服务已启动(或要连接局域网内其它主机)时使用。\n"
+            "   停止平台: 双击『停止测试平台.bat』(优雅停止并释放CAN), 或直接关闭黑色控制台窗口;\n"
+            "     注意: 控制台里按 Ctrl+C 不会退出(仅忽略), 可用 Ctrl+Pause/Break 或停止脚本。\n"
             "2. 给同事用：把控制台打印的『局域网访问: http://<本机IP>:8600』发给对方，\n"
             "   对方用浏览器直接打开即可（首次需在本机放行防火墙 TCP 8600，控制台有命令提示）。\n"
             "3. 所有数据都在本目录下：projects/（项目档案）、cases/（用例）、\n"

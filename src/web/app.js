@@ -95,11 +95,12 @@ function renderMod(){
  el.innerHTML='<div class="cards">'+shownGroups.map((g,gi)=>{
   const rows=g.cases.map((c,ci)=>{
    let meta='';
+   if(c.pre) meta+='<div class="meta">前提: '+esc(c.pre)+'</div>';
    if(c.signals.length) meta+='<div class="meta">信号: '+esc(c.signals.join(', '))+'</div>';
    if(c.bg_msgs&&c.bg_msgs.length) meta+='<div class="meta">伴随持续发送: '+esc(c.bg_msgs.join(', '))+'</div>';
    if(c.popups.length) meta+='<div class="meta">弹窗: “'+esc(c.popups.join('”、“'))+'”</div>';
    if(c.manual_points) meta+='<div class="meta warn">含 '+c.manual_points+' 个人工验证点</div>';
-   const ov=c.overridden?' <span class="badge badge-ov">已改信号</span>':'';
+   const ov=c.overridden?' <span class="badge badge-ov">已修改</span>':'';
    const stepsHtml=(c.steps||[]).map(st=>{
     const act=esc((st.action||st.op||'').replace(/^\d+\.\s*/,''));
     const exp=esc((st.expect||'').replace(/^\d+\.\s*/,''));
@@ -129,6 +130,7 @@ function toggleEdit(btn, gi, ci){
  if(ed.style.display==='none' || !ed.innerHTML){
   const c=shownGroups[gi].cases[ci];
   ed.dataset.caseId=c.case_id;
+  ed.dataset.gi=gi; ed.dataset.ci=ci;
   ed.innerHTML=buildEditor(c);
   ed.style.display='block';
  } else {
@@ -139,32 +141,47 @@ function buildEditor(c){
  const steps=c.steps||[];
  const rows=steps.map(st=>`<tr data-idx="${st.index}">
    <td>${st.index}</td>
-   <td class="ed-act" title="${esc(st.action)}">${esc((st.action||'').slice(0,24))}</td>
+   <td><textarea class="ed-action" rows="2" placeholder="测试步骤">${esc(st.action||'')}</textarea></td>
+   <td><textarea class="ed-expect" rows="2" placeholder="期望结果">${esc(st.expect||'')}</textarea></td>
    <td><input class="ed-msg" value="${esc(st.msg||'')}" placeholder="MSG_..."></td>
    <td><input class="ed-sig" value="${esc(st.signal||'')}" placeholder="信号名"></td>
-   <td><input class="ed-val" value="${esc(st.value!==undefined&&st.value!==null?st.value:'')}" placeholder="物理值/0x原始值"></td>
+   <td><input class="ed-val" value="${esc(st.value!==undefined&&st.value!==null?st.value:'')}" placeholder="物理值/0x"></td>
   </tr>`).join('');
- return `<table><thead><tr><th>#</th><th>步骤</th><th>报文(msg)</th><th>信号(signal)</th><th>值(物理值)</th></tr></thead><tbody>${rows}</tbody></table>
+ return `<table><thead><tr><th>#</th><th>测试步骤(可编辑)</th><th>期望结果(可编辑)</th><th>报文(msg)</th><th>信号(signal)</th><th>值(物理值)</th></tr></thead><tbody>${rows}</tbody></table>
   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-   <button class="btn-c y" style="padding:4px 12px;font-size:12px;flex:none" onclick="saveOverride(this)">保存信号</button>
+   <button class="btn-c y" style="padding:4px 12px;font-size:12px;flex:none" onclick="saveOverride(this)">保存修改</button>
    <button class="btn-c" style="padding:4px 12px;font-size:12px;flex:none" onclick="resetOverride(this)">恢复默认</button>
-   <span class="ed-hint">报文/信号/值需同时填写; 值为物理值(如 -40 / 85), 也支持 0x 原始值; 空白步骤保持原样</span>
+   <span class="ed-hint">步骤/期望可直接编辑; 如需改模拟信号, 报文/信号/值需同时填写(物理值如 -40/85, 或 0x 原始值); "恢复默认"清除该用例全部修改</span>
   </div>`;
 }
 async function saveOverride(btn){
  const ed=btn.closest('.step-ed');
  const caseId=ed.dataset.caseId;
+ const gi=parseInt(ed.dataset.gi,10), ci=parseInt(ed.dataset.ci,10);
+ const origSteps=((shownGroups[gi]||{cases:[]}).cases[ci]||{}).steps||[];
  const steps=[]; let err='';
  ed.querySelectorAll('tbody tr').forEach(tr=>{
   const idx=parseInt(tr.dataset.idx,10);
+  const act=tr.querySelector('.ed-action').value.trim();
+  const exp=tr.querySelector('.ed-expect').value.trim();
   const msg=tr.querySelector('.ed-msg').value.trim();
   const sig=tr.querySelector('.ed-sig').value.trim();
   const val=tr.querySelector('.ed-val').value.trim();
-  if(!msg && !sig && !val) return;
-  if(!msg || !sig || !val){ err='步骤'+idx+' 需同时填写 报文/信号/值'; return; }
-  steps.push({index:idx, msg:msg, signal:sig, value:val});
+  const orig=origSteps[idx-1]||{};
+  const oAct=String(orig.action||'').trim(), oExp=String(orig.expect||'').trim();
+  const oMsg=String(orig.msg||'').trim(), oSig=String(orig.signal||'').trim();
+  const oVal=String(orig.value!==undefined&&orig.value!==null?orig.value:'').trim();
+  const entry={index:idx}; let changed=false;
+  if(act!==oAct){ entry.action=act; changed=true; }
+  if(exp!==oExp){ entry.expect=exp; changed=true; }
+  if(msg||sig||val){
+   if(!(msg&&sig&&val)){ err='步骤'+idx+' 信号覆盖需同时填写 报文/信号/值'; return; }
+   if(msg!==oMsg||sig!==oSig||val!==oVal){ entry.msg=msg; entry.signal=sig; entry.value=val; changed=true; }
+  }
+  if(changed) steps.push(entry);
  });
  if(err){ alert(err); return; }
+ if(!steps.length){ alert('没有修改内容'); return; }
  try{
   const r=await api('/api/override',{method:'POST',body:JSON.stringify({case_id:caseId, steps:steps})});
   const j=await r.json();
@@ -383,9 +400,10 @@ async function loadReports(){
   const jr=await(await api('/api/reports')).json();
   document.querySelector('#reports tbody').innerHTML=jr.map(r=>{
    const md=r.file.replace('.json','.html');
+   const x=r.xlsx?`<a href="javascript:void(0)" onclick="event.stopPropagation();window.open('/reports/${esc(r.xlsx)}')" title="下载填充了测试结果的测试用例xlsx">📊 下载</a>`:'—';
    return `<tr onclick="window.open('/reports/${md}')">
     <td>${r.time.slice(9)}</td><td>${r.passed}/${r.cases}</td>
-    <td>${r.mode}</td><td>${r.iface}</td></tr>`}).join('');
+    <td>${r.mode}</td><td>${r.iface}</td><td>${x}</td></tr>`}).join('');
  }catch(e){}
 }
 async function doConnect(){
