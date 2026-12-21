@@ -576,6 +576,58 @@ class TestZlgRetry(unittest.TestCase):
             self.z._clear_owner()
         self.assertFalse(os.path.exists(self.z._OWNER_FILE))
 
+    def test_device_model_compat(self):
+        z = self.z
+        self.assertEqual(z.DEVICE_TYPES["USBCAN-2E-U"], 21)
+        self.assertEqual(z.DEVICE_TYPES["USBCAN2"], 4)
+        self.assertEqual(z.zlg_model_of("zlg"), ("USBCANFD-200U", True))
+        self.assertEqual(z.zlg_model_of("zlg_2eu"), ("USBCAN-2E-U", False))
+        self.assertEqual(z.zlg_model_of("zlg_usbcan2"), ("USBCAN2", False))
+        self.assertEqual(z.CAN_TIMING_TABLE[500000], (0x00, 0x1C))
+        self.assertIn(1000000, z.CAN_TIMING_TABLE)
+
+    def test_classic_device_open_path(self):
+        """USBCAN-2E-U / USBCAN2: TYPE_CAN + 波特率属性/时序寄存器, 不走CANFD配置"""
+        import ctypes as C
+        z = self.z
+
+        class FakeDll:
+            def __init__(self):
+                self.calls = []
+                self.init_cfg = None
+            def ZCAN_OpenDevice(self, t, i, r):
+                self.calls.append(("open", t)); return 0x111
+            def ZCAN_SetValue(self, dev, k, v):
+                self.calls.append(("set", k.decode(), v.decode())); return 1
+            def ZCAN_InitCAN(self, dev, ch, ptr):
+                c = C.cast(ptr, C.POINTER(z.ChannelInitConfig)).contents
+                self.init_cfg = (c.can_type, c.config.can.timing0,
+                                 c.config.can.timing1)
+                self.calls.append(("init", ch)); return 0x222
+            def ZCAN_StartCAN(self, chn):
+                self.calls.append(("start",)); return 1
+            def ZCAN_ResetCAN(self, chn):
+                return 1
+            def ZCAN_CloseDevice(self, dev):
+                return 1
+
+        for model, dev_type in (("USBCAN-2E-U", 21), ("USBCAN2", 4)):
+            bus = z.ZlgCanBus(device_type=dev_type, cooldown_s=0,
+                              bitrate=500000)
+            fdll = FakeDll()
+            bus._load_dll = lambda: fdll
+            bus._bind_api = lambda: None
+            try:
+                bus._open_once()
+                keys = [c[1] for c in fdll.calls if c[0] == "set"]
+                self.assertIn("0/baud_rate", keys)
+                self.assertNotIn("0/canfd_standard", keys)
+                self.assertEqual(fdll.calls[0], ("open", dev_type))
+                self.assertEqual(fdll.init_cfg, (z.TYPE_CAN, 0x00, 0x1C))
+                self.assertIn(("start",), fdll.calls)
+            finally:
+                bus.close()
+
 
 class TestRunManagerRetry(unittest.TestCase):
     def test_retry_last(self):

@@ -139,25 +139,30 @@ class CANSender:
 
     def open_bus(self) -> None:
         """按配置打开CAN总线，统一500kbps"""
-        if self.interface == "zlg":
-            # 周立功USBCANFD（python-can无官方后端, 走ctypes适配层）
-            from zlg_interface import ZlgCanBus
+        if self.interface == "zlg" or str(self.interface).startswith("zlg_"):
+            # 周立功ZLG设备（python-can无官方后端, 走ctypes适配层）
+            # 兼容多种型号: zlg=USBCANFD-200U / zlg_2eu=USBCAN-2E-U / zlg_usbcan2=USBCAN2 ...
+            from zlg_interface import ZlgCanBus, DEVICE_TYPES, zlg_model_of
+            model, is_fd_dev = zlg_model_of(self.interface)
+            dev_type = DEVICE_TYPES.get(model, 41)
+            use_fd = bool(self.fd) and is_fd_dev       # 经典CAN设备不支持CANFD
             # 配置里 zlg 段在 can: 下(can.zlg); 兼容顶层 zlg
             zcfg = (self._cfg.get("zlg")
                     or (self._cfg.get("can") or {}).get("zlg") or {})
             self._zlg = ZlgCanBus(
                 dll_path=zcfg.get("dll_path", ""),
+                device_type=dev_type,
                 channel=int(self.channel),
                 bitrate=self.bitrate,
                 data_bitrate=self.dbitrate,
-                fd=self.fd,
+                fd=use_fd,
                 cooldown_s=float(zcfg.get("cooldown_s", 3.0) or 0),
                 retry_delays=zcfg.get("retry_delays"))
             self._zlg.open()
             self.bus = self._zlg          # send()签名兼容: (arb_id, data, extended)
-            log.info("CAN总线已打开: interface=zlg(USBCANFD) channel=%s "
-                     "abit=%d%s", self.channel, self.bitrate,
-                     f" dbit={self.dbitrate} (CANFD)" if self.fd else "")
+            log.info("CAN总线已打开: interface=%s(%s) channel=%s "
+                     "abit=%d%s", self.interface, model, self.channel, self.bitrate,
+                     f" dbit={self.dbitrate} (CANFD)" if use_fd else "")
             return
         kwargs = dict(bitrate=self.bitrate)
         if self.interface == "virtual":

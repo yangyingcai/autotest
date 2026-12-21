@@ -26,6 +26,9 @@ function api(url,opts){
 
 let curMod=null, curModData=null, shownGroups=[];
 let off=0, CUR_PROJECT_ID='', CUR_BUSY=false, IS_OWNER=false;
+let ALERT_KEY='', ALERT_DISMISSED=false;   // 错误横幅: 忽略后同一错误不再弹出, 新错误自动恢复
+const IFACE_LABELS={zlg:'USBCANFD-200U', zlg_2eu:'USBCAN-2E-U', zlg_usbcan2:'USBCAN2', virtual:'virtual'};
+function ifaceLabel(v){ return IFACE_LABELS[v]||v||''; }
 
 async function openMod(name){
  curMod=name;
@@ -239,18 +242,23 @@ async function poll(){
   document.getElementById('state').textContent = stTxt;
   const mvs=document.getElementById('mvstate');
   if(mvs) mvs.textContent = stTxt;
-  const al=document.getElementById('alert');
-  if(al){
-   if(j.last_error){
-    al.style.display='block';
-    al.innerHTML='⚠ '+esc(j.last_error)+
+  // 错误横幅: 页面顶部(header下方, 不遮挡按钮) + 模块视图内各一份, 均为文档流内显示
+  // 点"✕ 忽略"关闭本次错误; 新错误(或下次运行产生的新错误)会自动重新显示
+  const errKey = j.last_error || '';
+  if(errKey !== ALERT_KEY){ ALERT_KEY = errKey; ALERT_DISMISSED = false; }
+  const alHtml = (errKey && !ALERT_DISMISSED)
+   ? ('⚠ '+esc(j.last_error)+
       (j.retrying?'（正在重试…可点停止取消）':(j.running?'（重试/运行中…）':''))+
       ((j.can_retry&&!j.running)?' <a onclick="retryLast()">⟳ 重试上次运行</a>':'')+
-      ' <a onclick="openLog()">查看运行日志</a>';
-   }else{
-    al.style.display='none';
-   }
-  }
+      ' <a onclick="openLog()">查看运行日志</a>'+
+      ' <a onclick="dismissAlert()" title="忽略本次错误提示">✕ 忽略</a>')
+   : '';
+  ['alert','mvalert'].forEach(id=>{
+   const el=document.getElementById(id);
+   if(!el) return;
+   if(alHtml){ el.style.display='block'; el.innerHTML=alHtml; }
+   else el.style.display='none';
+  });
   if(j.project){
    if(!CUR_PROJECT_ID){ CUR_PROJECT_ID=j.project.id; }
    else if(CUR_PROJECT_ID!==j.project.id){ location.reload(); return; }
@@ -289,7 +297,7 @@ async function poll(){
   if(cc){
    cc.textContent = conn ? '✔ 已连接' : (can.connecting ? '连接中…' : '🔌 连接');
    cc.disabled = conn || !!can.connecting || j.running;
-   cc.title = conn ? ('已连接: '+can.interface+' 通道'+can.channel+' @'+can.bitrate+'bps')
+   cc.title = conn ? ('已连接: '+ifaceLabel(can.interface)+' 通道'+can.channel+' @'+can.bitrate+'bps')
                    : '连接CAN设备(按当前接口/通道/波特率)';
   }
   const cd=document.getElementById('candisc');
@@ -302,7 +310,7 @@ async function poll(){
    let t, cls='canstate';
    if(j.running){ t='● 测试运行中 — CAN设备由测试进程使用'; cls+=' warn'; }
    else if(can.connecting){ t='◌ CAN 连接中…'; cls+=' warn'; }
-   else if(conn){ t='● CAN 已连接: '+can.interface+' 通道'+can.channel+' @'+can.bitrate+'bps'+(can.dbitrate?(' FD '+can.dbitrate+'bps'):''); cls+=' ok'; }
+   else if(conn){ t='● CAN 已连接: '+ifaceLabel(can.interface)+' 通道'+can.channel+' @'+can.bitrate+'bps'+(can.dbitrate?(' FD '+can.dbitrate+'bps'):''); cls+=' ok'; }
    else if(can.error){ t='✗ CAN 连接失败: '+can.error; cls+=' bad'; }
    else { t='○ CAN 未连接'; }
    cs.textContent=t; cs.className=cls;
@@ -419,6 +427,13 @@ async function retryLast(){
    alert(j.error||'重试失败');
   }
  }catch(e){ alert('重试失败: '+e); }
+}
+function dismissAlert(){
+ ALERT_DISMISSED=true;
+ ['alert','mvalert'].forEach(id=>{
+  const el=document.getElementById(id);
+  if(el) el.style.display='none';
+ });
 }
 async function doAns(a){
  try{

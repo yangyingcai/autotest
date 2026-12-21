@@ -361,7 +361,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="IC自动化测试平台")
     ap.add_argument("--case", default="", help="用例文件名过滤(子串匹配)")
     ap.add_argument("--interface", default=None,
-                    help="CAN接口: virtual|pcan|kvaser|vector|socketcan")
+                    help="CAN接口: zlg(USBCANFD-200U)|zlg_2eu(USBCAN-2E-U)|"
+                         "zlg_usbcan2(USBCAN2)|virtual|pcan|kvaser|vector|socketcan")
     ap.add_argument("--channel", default=None, help="CAN通道")
     ap.add_argument("--bitrate", type=int, default=None,
                     help="CAN波特率(bps): 10000/20000/50000/100000/125000/"

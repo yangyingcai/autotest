@@ -168,13 +168,44 @@ def release_stale_owner() -> None:
 
 # ---- 常量 ----
 VCI_USBCANFD_200U = 41          # 设备类型: USBCANFD-200U
+VCI_USBCANFD_100U = 40          # USBCANFD-100U
+VCI_USBCANFD_MINI = 42          # USBCANFD-MINI
+VCI_USBCAN_2E_U = 21            # USBCAN-2E-U (经典CAN)
+VCI_USBCAN2 = 4                 # USBCAN-II / USBCAN2 (经典CAN, 老设备)
 STATUS_OK = 1
 TYPE_CAN = 0                    # 老USBCAN系列通道类型
-TYPE_CANFD = 1                  # USBCANFD系列通道类型（本设备用这个）
+TYPE_CANFD = 1                  # USBCANFD系列通道类型
 
 DEVICE_TYPES = {
     "USBCANFD-200U": 41, "USBCANFD-100U": 40, "USBCANFD-MINI": 42,
-    "USBCAN-2E(U)": 4,
+    "USBCAN-2E-U": 21, "USBCAN-2E(U)": 21,
+    "USBCAN2": 4, "USBCAN-II": 4, "USBCAN2A": 4,
+}
+
+#: CAN接口名 → (设备型号, 是否支持CANFD)
+ZLG_INTERFACE_MODELS = {
+    "zlg": ("USBCANFD-200U", True),
+    "zlg_usbcanfd": ("USBCANFD-200U", True),
+    "zlg_usbcanfd_100u": ("USBCANFD-100U", True),
+    "zlg_usbcanfd_mini": ("USBCANFD-MINI", True),
+    "zlg_2eu": ("USBCAN-2E-U", False),
+    "zlg_usbcan2eu": ("USBCAN-2E-U", False),
+    "zlg_usbcan2": ("USBCAN2", False),
+}
+
+
+def zlg_model_of(interface: str) -> Tuple[str, bool]:
+    """CAN接口名 → (ZLG设备型号, 是否CANFD设备)"""
+    key = str(interface or "").strip().lower()
+    return ZLG_INTERFACE_MODELS.get(key, ("USBCANFD-200U", True))
+
+
+#: 经典CAN设备(USBCAN-II)时序寄存器表: 波特率 → (timing0, timing1) (SJA1000, 16MHz)
+CAN_TIMING_TABLE = {
+    10000: (0x31, 0x1C), 20000: (0x18, 0x1C), 50000: (0x09, 0x1C),
+    100000: (0x04, 0x1C), 125000: (0x03, 0x1C), 200000: (0x81, 0xFA),
+    250000: (0x01, 0x1C), 400000: (0x80, 0xFA), 500000: (0x00, 0x1C),
+    800000: (0x00, 0x16), 1000000: (0x00, 0x14),
 }
 
 _DLL_CANDIDATES = [
@@ -233,6 +264,8 @@ class ZlgCanBus:
     """周立功USBCANFD单通道经典CAN收发（默认500k, 真机已验证）"""
 
     MAX_RECV = 200
+    #: CANFD 系列设备型号(USBCANFD-100U/200U/MINI); 其余(USBCAN-2E-U/USBCAN2)为经典CAN设备
+    CANFD_DEVICE_TYPES = (40, 41, 42)
     #: 打开失败退避序列(约20秒快速失败, 不再让用户干等2分钟)
     RETRY_DELAYS = (1.5, 3.0, 6.0, 10.0)
 
@@ -371,37 +404,57 @@ class ZlgCanBus:
                 f"index={self.device_index} | 当前占用: {hint}")
         self._dev = dev
         ch = str(self.channel).encode()
-        # ① ISO模式（必须最先设, 否则StartCAN=0）
-        r = d.ZCAN_SetValue(dev, ch + b"/canfd_standard", b"0")
-        if r != STATUS_OK:
-            self.close(record_ts=False)
-            raise RuntimeError("SetValue canfd_standard=0 失败")
-        # ② 仲裁段波特率 = 经典CAN波特率
-        r = d.ZCAN_SetValue(dev, ch + b"/canfd_abit_baud_rate",
-                            str(self.bitrate).encode())
-        if r != STATUS_OK:
-            self.close(record_ts=False)
-            raise RuntimeError(f"设置仲裁段波特率({self.bitrate})失败: {r}")
-        # ②b CANFD数据段波特率(仅FD模式设置; 经典CAN不设dbit)
-        #    真机实测: USBCANFD-200U 支持 1M/2M/4M/5M, 8M时StartCAN=0
-        if self.fd:
-            r = d.ZCAN_SetValue(dev, ch + b"/canfd_dbit_baud_rate",
-                                str(self.data_bitrate).encode())
+        is_fd_dev = self.device_type in self.CANFD_DEVICE_TYPES
+        cfg = ChannelInitConfig()
+        if is_fd_dev:
+            # ① ISO模式（必须最先设, 否则StartCAN=0）
+            r = d.ZCAN_SetValue(dev, ch + b"/canfd_standard", b"0")
             if r != STATUS_OK:
                 self.close(record_ts=False)
-                raise RuntimeError(
-                    f"设置CANFD数据段波特率({self.data_bitrate})失败: {r}")
-        # ③ InitCAN: USBCANFD系列用TYPE_CANFD结构
-        cfg = ChannelInitConfig()
-        cfg.can_type = TYPE_CANFD
-        cfg.config.canfd.acc_code = 0
-        cfg.config.canfd.acc_mask = 0xFFFFFFFF     # 接收所有ID
-        cfg.config.canfd.filter = 0
-        cfg.config.canfd.mode = 0                  # 正常模式
+                raise RuntimeError("SetValue canfd_standard=0 失败")
+            # ② 仲裁段波特率 = 经典CAN波特率
+            r = d.ZCAN_SetValue(dev, ch + b"/canfd_abit_baud_rate",
+                                str(self.bitrate).encode())
+            if r != STATUS_OK:
+                self.close(record_ts=False)
+                raise RuntimeError(f"设置仲裁段波特率({self.bitrate})失败: {r}")
+            # ②b CANFD数据段波特率(仅FD模式设置; 经典CAN不设dbit)
+            #    真机实测: USBCANFD-200U 支持 1M/2M/4M/5M, 8M时StartCAN=0
+            if self.fd:
+                r = d.ZCAN_SetValue(dev, ch + b"/canfd_dbit_baud_rate",
+                                    str(self.data_bitrate).encode())
+                if r != STATUS_OK:
+                    self.close(record_ts=False)
+                    raise RuntimeError(
+                        f"设置CANFD数据段波特率({self.data_bitrate})失败: {r}")
+            # ③ InitCAN: USBCANFD系列用TYPE_CANFD结构
+            cfg.can_type = TYPE_CANFD
+            cfg.config.canfd.acc_code = 0
+            cfg.config.canfd.acc_mask = 0xFFFFFFFF     # 接收所有ID
+            cfg.config.canfd.filter = 0
+            cfg.config.canfd.mode = 0                  # 正常模式
+        else:
+            # 经典CAN设备(USBCAN-2E-U / USBCAN2): 无CANFD, 用TYPE_CAN结构
+            # 波特率: 优先属性 0/baud_rate(USBCAN-2E-U支持); 同时写入时序寄存器
+            # (USBCAN-II 依赖 InitCAN 的 timing0/timing1)
+            try:
+                d.ZCAN_SetValue(dev, ch + b"/baud_rate",
+                                str(self.bitrate).encode())
+            except Exception:                     # noqa: BLE001
+                pass
+            t0, t1 = CAN_TIMING_TABLE.get(int(self.bitrate), (0x00, 0x1C))
+            cfg.can_type = TYPE_CAN
+            cfg.config.can.acc_code = 0
+            cfg.config.can.acc_mask = 0xFFFFFFFF
+            cfg.config.can.filter = 0
+            cfg.config.can.timing0 = t0
+            cfg.config.can.timing1 = t1
+            cfg.config.can.mode = 0
         chn = d.ZCAN_InitCAN(dev, self.channel, C.byref(cfg))
         if not chn:
             self.close(record_ts=False)
-            raise RuntimeError(f"ZCAN_InitCAN失败 channel={self.channel}")
+            raise RuntimeError(f"ZCAN_InitCAN失败 channel={self.channel} "
+                               f"(type={self.device_type})")
         self._chn = chn
         # ④ 启动(失败时 ResetCAN 后重试一次, 兼容通道残留"已启动/异常"状态)
         if d.ZCAN_StartCAN(chn) != STATUS_OK:
@@ -425,20 +478,26 @@ class ZlgCanBus:
                     hint_txt = (" | 未发现占用进程(固件坏状态: 重插USB或开一次"
                                 "ZCANPRO再关闭)")
                 self.close(record_ts=False)
+                check = ("canfd_standard是否已设0 / 波特率值是否合法"
+                         if is_fd_dev else "波特率值是否合法/通道是否被占用")
                 raise RuntimeError(
-                    f"ZCAN_StartCAN失败 channel={self.channel}"
-                    "（检查: canfd_standard是否已设0 / 波特率值是否合法）"
-                    + hint_txt)
+                    f"ZCAN_StartCAN失败 channel={self.channel}(type={self.device_type})"
+                    f"（检查: {check}）" + hint_txt)
         _write_owner()
-        if self.fd:
-            log.info("ZLG通道已启动: USBCANFD-200U dev=0x%X chn=0x%X channel=%d "
+        if is_fd_dev and self.fd:
+            log.info("ZLG通道已启动: USBCANFD dev=0x%X chn=0x%X channel=%d "
                      "abit=%d dbit=%d (CANFD)",
                      self._dev or 0, self._chn or 0, self.channel,
                      self.bitrate, self.data_bitrate)
-        else:
-            log.info("ZLG通道已启动: USBCANFD-200U dev=0x%X chn=0x%X channel=%d "
+        elif is_fd_dev:
+            log.info("ZLG通道已启动: USBCANFD dev=0x%X chn=0x%X channel=%d "
                      "abit=%d (经典CAN收发)",
                      self._dev or 0, self._chn or 0, self.channel, self.bitrate)
+        else:
+            log.info("ZLG通道已启动: 经典CAN设备(type=%d) dev=0x%X chn=0x%X "
+                     "channel=%d abit=%d (经典CAN收发)",
+                     self.device_type, self._dev or 0, self._chn or 0,
+                     self.channel, self.bitrate)
 
     def close(self, record_ts: bool = True) -> None:
         d = self._dll

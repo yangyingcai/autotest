@@ -176,9 +176,9 @@ header nav{display:flex;gap:8px;align-items:center}
 .funcnav .lbl{color:var(--text-muted);font-size:12px;padding:2px 6px}
 .funcnav .nav-btn{padding:4px 10px;font-size:12px}
 .funcnav .modcnt{color:var(--text-muted)}
-.alert{position:fixed;top:0;left:0;right:0;z-index:200;background:var(--bg-alert);
+.alert{background:var(--bg-alert);
        border-bottom:1px solid var(--bad);color:var(--bad-soft);padding:8px 24px;
-       font-size:13px;line-height:1.6;word-break:break-all;
-       box-shadow:0 4px 18px var(--alert-shadow)}
+       font-size:13px;line-height:1.6;word-break:break-all}
 .alert a{color:var(--accent);margin-left:8px;cursor:pointer;text-decoration:underline}
+.mvalert{margin:10px 0 0;border:1px solid var(--bad);border-radius:8px}
 #mvstate{font-size:12px;color:var(--text-muted);white-space:nowrap}
