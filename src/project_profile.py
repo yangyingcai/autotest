@@ -725,7 +725,7 @@ def match_background_msgs(rules: list, module: str, case_name: str,
         mod = m.get("module")
         if mod:
             mods = mod if isinstance(mod, list) else [mod]
-            if not any(module == x or module.startswith(x) for x in mods):
+            if not any(_rt.module_name_match(module, x) for x in mods):
                 continue
         nc = m.get("name_contains")
         if nc:

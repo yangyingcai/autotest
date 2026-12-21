@@ -114,14 +114,21 @@ class ProjectStore:
         wl = self.profile.module_whitelist
         if not wl:
             return True
-        return any(module == m or module.startswith(m) for m in wl)
+        if any(_rt.module_name_match(module, m) for m in wl):
+            return True
+        # 以 IC / IPC / 仪表 开头的模块一律视为仪表功能(兼容不同项目命名)
+        return _rt.is_instrument_module(module)
+
+    def module_visible(self, module: str) -> bool:
+        """对外: 该模块在当前项目是否可见(白名单 + IC/IPC/仪表 兼容)"""
+        return self._module_visible(module)
 
     def _module_order(self, module: str) -> int:
         order = self.profile.module_order
         if not order:
             return 0
         for i, m in enumerate(order):
-            if module == m or module.startswith(m):
+            if _rt.module_name_match(module, m):
                 return i
         return len(order)
 

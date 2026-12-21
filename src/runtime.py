@@ -135,6 +135,38 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
     )
 
 
+# ---------------------------------------------------------------- module names
+
+_MODULE_PREFIX_RE = re.compile(r"^(?:IPC|IC|仪表)[\s_\-]*", re.I)
+_INSTRUMENT_RE = re.compile(r"^(?:IPC|IC|仪表)(?![A-Za-z])", re.I)
+
+
+def normalize_module_name(name: str) -> str:
+    """模块名归一: 去掉 IC / IPC / 仪表 前缀与分隔符(跨项目命名兼容)"""
+    s = _MODULE_PREFIX_RE.sub("", str(name or "").strip())
+    s = re.sub(r"[\s_\-]+", "", s)
+    return s.lower()
+
+
+def is_instrument_module(name: str) -> bool:
+    """是否仪表功能模块(以 IC / IPC / 仪表 开头, 兼容不同项目叫法)"""
+    return bool(_INSTRUMENT_RE.match(str(name or "").strip()))
+
+
+def module_name_match(module: str, pattern: str) -> bool:
+    """模块名匹配: 原样相等/前缀, 或去掉 IC/IPC/仪表 前缀后相等/互为前缀
+    例如 'IPC常显'↔'IC常显', 'IPC指示灯'↔'IC指示灯及报警灯', '仪表_常显'↔'IC常显'"""
+    a, b = str(module or "").strip(), str(pattern or "").strip()
+    if not a or not b:
+        return False
+    if a == b or a.startswith(b):
+        return True
+    na, nb = normalize_module_name(a), normalize_module_name(b)
+    if len(na) >= 2 and len(nb) >= 2:
+        return na == nb or na.startswith(nb) or nb.startswith(na)
+    return False
+
+
 # ---------------------------------------------------------------- atomic write
 
 def _replace_with_retry(src: str, dst: str, tries: int = 6) -> None:

@@ -797,5 +797,70 @@ class TestValidateExcel(unittest.TestCase):
             validate_excel_file(ok)               # 正常 zip 头不报错
 
 
+class TestModuleCompat(unittest.TestCase):
+    """模块名兼容: IC / IPC / 仪表 前缀互认"""
+
+    def test_normalize_and_match(self):
+        from runtime import (normalize_module_name, is_instrument_module,
+                             module_name_match)
+        self.assertEqual(normalize_module_name("IPC常显"), "常显")
+        self.assertEqual(normalize_module_name("IC常显"), "常显")
+        self.assertEqual(normalize_module_name("仪表_常显"), "常显")
+        self.assertTrue(is_instrument_module("IPC指示灯"))
+        self.assertTrue(is_instrument_module("IC量表"))
+        self.assertTrue(is_instrument_module("仪表弹窗"))
+        self.assertFalse(is_instrument_module("空调"))
+        self.assertFalse(is_instrument_module("USB音乐"))
+        self.assertTrue(module_name_match("IPC常显", "IC常显"))
+        self.assertTrue(module_name_match("IPC指示灯", "IC指示灯及报警灯"))
+        self.assertTrue(module_name_match("仪表常显", "IC常显"))
+        self.assertFalse(module_name_match("空调", "IC常显"))
+        # background_tx 规则同样兼容 IPC/仪表 写法
+        rules = [{"match": {"module": "IC常显", "name_contains": "充电界面"},
+                  "msgs": ["MSG_18FFA0D0"]}]
+        self.assertEqual(pp.match_background_msgs(rules, "IPC常显", "充电界面--充电状态"),
+                         ["MSG_18FFA0D0"])
+        self.assertEqual(pp.match_background_msgs(rules, "仪表常显", "充电界面--x"),
+                         ["MSG_18FFA0D0"])
+        self.assertEqual(pp.match_background_msgs(rules, "空调", "充电界面--x"), [])
+
+    def test_whitelist_visibility(self):
+        import tempfile, shutil, yaml
+        tmp = tempfile.mkdtemp(prefix="ic_mod_")
+        try:
+            prof = pp.create_project(tmp, "pm", "PM")
+            d = yaml.safe_load(open(prof.project_yaml_path, encoding="utf-8"))
+            d["modules"] = {"whitelist": ["IC常显", "IC指示灯及报警灯"],
+                            "order": ["IC常显", "IC指示灯及报警灯"]}
+            with open(prof.project_yaml_path, "w", encoding="utf-8") as f:
+                yaml.safe_dump(d, f, allow_unicode=True, sort_keys=False)
+            prof = pp.load_project("pm", tmp, refresh=True)
+            cases = {"cases": [
+                {"case_id": "A-1", "name": "a", "module": "IPC常显", "type": "N",
+                 "level": "P0", "steps": [{"op": "wait", "action": "x", "duration_ms": 1}]},
+                {"case_id": "B-1", "name": "b", "module": "IPC指示灯", "type": "N",
+                 "level": "P0", "steps": [{"op": "wait", "action": "x", "duration_ms": 1}]},
+                {"case_id": "C-1", "name": "c", "module": "IPC弹窗通知", "type": "N",
+                 "level": "P0", "steps": [{"op": "wait", "action": "x", "duration_ms": 1}]},
+                {"case_id": "D-1", "name": "d", "module": "仪表量表", "type": "N",
+                 "level": "P0", "steps": [{"op": "wait", "action": "x", "duration_ms": 1}]},
+                {"case_id": "E-1", "name": "e", "module": "空调", "type": "N",
+                 "level": "P0", "steps": [{"op": "wait", "action": "x", "duration_ms": 1}]},
+            ]}
+            os.makedirs(prof.cases_dir, exist_ok=True)
+            yaml.safe_dump(cases, open(os.path.join(prof.cases_dir,
+                                                    "imported_20260101_000000.yaml"),
+                                       "w", encoding="utf-8"), allow_unicode=True)
+            store = ProjectStore(prof, OverridesStore(prof.overrides_path))
+            mods = {m["module"] for m in store.modules()}
+            self.assertIn("IPC常显", mods)          # IC常显 ↔ IPC常显
+            self.assertIn("IPC指示灯", mods)        # IC指示灯及报警灯 ↔ IPC指示灯
+            self.assertIn("IPC弹窗通知", mods)      # IPC 开头=仪表功能
+            self.assertIn("仪表量表", mods)          # 仪表 开头=仪表功能
+            self.assertNotIn("空调", mods)          # 非仪表模块仍被白名单过滤
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

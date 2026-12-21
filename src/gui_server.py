@@ -563,10 +563,8 @@ class Handler(BaseHTTPRequestHandler):
             f"自动操作{r['total_auto_ops']}个, 人工点{r['total_manual_points']}个 ===")
         mods = r.get("modules", {})
         APP.runs.log.push("模块分布: " + ", ".join(f"{k}({v})" for k, v in mods.items()))
-        # 白名单过滤: 导入的模块不在当前项目 modules.whitelist 中 → 顶部不会显示
-        wl = prof.module_whitelist
-        hidden = [m for m in mods
-                  if wl and not any(m == x or m.startswith(x) for x in wl)]
+        # 白名单过滤: 导入的模块在当前项目不可见(非 IC/IPC/仪表 且不在白名单)
+        hidden = [m for m in mods if not store.module_visible(m)]
         if hidden:
             APP.runs.log.push(
                 "⚠ 以下模块不在当前项目白名单(已隐藏, 顶部不显示): "
