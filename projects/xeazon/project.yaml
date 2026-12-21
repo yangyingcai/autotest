@@ -1,0 +1,35 @@
+# 项目档案: 犀重智能座舱 26R5
+schema_version: 1
+id: xeazon
+name: 犀重智能座舱 26R5
+storage_mode: project
+sources:
+  aliases: aliases.yaml
+  matrix: matrix.json
+  dbc: dbc/active.dbc
+  popup_rules: popup_rules.yaml
+  conversion_rules: conversion.yaml
+  use_builtin_aliases: false
+  use_builtin_matrix: false
+  use_builtin_popup_db: false
+modules:
+  whitelist: []
+  order: []
+background_tx: []
+report:
+  retention:
+    keep_last: 200
+    max_total_mb: 2048
+import:
+  only_simulatable: true
+  keep_snapshots: 1
+dbc_info:
+  name: XEAZON_ALL_SDB2650_IDC_Fix_20261110.dbc
+  messages: 180
+  signals: 1190
+  uploaded_at: '2026-12-21 14:33:19'
+matrix_info:
+  name: XEAZON_ALL_SDB2650_IDC_Fix_20261110.xlsx
+  messages: 180
+  signals: 1190
+  uploaded_at: '2026-12-21 14:33:19'
