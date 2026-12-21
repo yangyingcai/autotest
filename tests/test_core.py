@@ -771,5 +771,31 @@ class TestStopRelease(unittest.TestCase):
         rm.shutdown()
 
 
+class TestValidateExcel(unittest.TestCase):
+    """xlsx 真实格式校验: 旧版xls/加密/HTML伪装/空文件给出明确中文提示"""
+
+    def test_validate_excel_file(self):
+        from xlsx_importer import validate_excel_file
+        with tempfile.TemporaryDirectory() as d:
+            ole = os.path.join(d, "a.xlsx")
+            open(ole, "wb").write(b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" + b"\0" * 100)
+            with self.assertRaises(ValueError) as cm:
+                validate_excel_file(ole)
+            self.assertIn("旧版 Excel", str(cm.exception))
+            html = os.path.join(d, "b.xlsx")
+            open(html, "wb").write(b"<html><body>x</body></html>")
+            with self.assertRaises(ValueError) as cm:
+                validate_excel_file(html)
+            self.assertIn("HTML", str(cm.exception))
+            empty = os.path.join(d, "c.xlsx")
+            open(empty, "wb").write(b"")
+            with self.assertRaises(ValueError) as cm:
+                validate_excel_file(empty)
+            self.assertIn("为空", str(cm.exception))
+            ok = os.path.join(d, "d.xlsx")
+            open(ok, "wb").write(b"PK\x03\x04" + b"\0" * 100)
+            validate_excel_file(ok)               # 正常 zip 头不报错
+
+
 if __name__ == "__main__":
     unittest.main()

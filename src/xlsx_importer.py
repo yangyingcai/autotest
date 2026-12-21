@@ -213,9 +213,46 @@ def _parse_sheet_B(ws, sheet_name: str, auto_col=None) -> List[dict]:
     return cases
 
 
+def validate_excel_file(path: str) -> None:
+    """校验 xlsx 文件真实格式并给出可操作的中文错误提示。
+    常见错误: 旧版 .xls 改扩展名 / 加密的 xlsx / HTML-XML 伪装 / 文件损坏或为空。"""
+    try:
+        size = os.path.getsize(path)
+    except OSError as e:
+        raise ValueError(f"无法读取文件: {e}")
+    if size == 0:
+        raise ValueError("文件为空(0字节)，请确认文件已完整复制/下载后再导入")
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8)
+    except OSError as e:
+        raise ValueError(f"无法读取文件: {e}")
+    if head[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
+        return                                    # 正常 xlsx(zip)
+    if head == b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1":
+        raise ValueError(
+            "该文件实际是旧版 Excel(.xls) 或加密的 xlsx 格式（扩展名虽是 .xlsx）。"
+            "请用 Excel/WPS 打开（如提示密码先解除加密），"
+            "另存为『Excel 工作簿(*.xlsx)』后再导入")
+    h2 = head[3:] if head[:3] == b"\xef\xbb\xbf" else head
+    if h2[:1] == b"<":
+        raise ValueError(
+            "该文件实际是 XML/HTML 文本(常见于系统导出的报表)，不是真正的 .xlsx。"
+            "请用 Excel 打开确认内容后另存为 .xlsx 再导入")
+    raise ValueError(
+        "文件不是有效的 .xlsx（不是 zip 压缩包格式：可能文件损坏、未下载完整或格式不符）。"
+        "请用 Excel 打开确认能正常显示后另存为 .xlsx 再导入")
+
+
 def parse_xlsx(xlsx_path: str) -> Dict[str, List[dict]]:
     """xlsx → {sheet名(模块名): [用例列表]}（自动识别用例sheet与布局）"""
-    wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
+    validate_excel_file(xlsx_path)
+    try:
+        wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
+    except Exception as e:                        # noqa: BLE001
+        raise ValueError(
+            f"xlsx 打开失败({type(e).__name__}: {e})；"
+            "请用 Excel 打开后另存为 .xlsx 再导入")
     out: Dict[str, List[dict]] = {}
     try:
         for sn in wb.sheetnames:

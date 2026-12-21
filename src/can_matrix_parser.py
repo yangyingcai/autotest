@@ -172,7 +172,16 @@ def parse_matrix(xlsx_path: str, sheet: str = None, header_row: int = None,
                  column_map: dict = None, legacy: bool = False) -> dict:
     """解析CAN矩阵xlsx → {"messages":..., "signal_index":...}
     sheet/header_row/column_map 可显式指定; 默认自动识别表头。"""
-    wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
+    try:
+        from xlsx_importer import validate_excel_file
+        validate_excel_file(xlsx_path)            # 旧版xls/加密/损坏给出明确中文提示
+    except ImportError:
+        pass
+    try:
+        wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
+    except Exception as e:                        # noqa: BLE001
+        raise MatrixParseError(
+            f"矩阵xlsx打开失败({type(e).__name__}: {e})；请用Excel另存为.xlsx再导入")
     try:
         return _parse_matrix_wb(wb, sheet, header_row, column_map, legacy)
     finally:
