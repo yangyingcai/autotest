@@ -73,6 +73,9 @@ class RuntimePaths:
     conversion_path: str
     project_yaml_path: str
     config_path: str = ""
+    uploads_dbc_dir: str = ""       # 上传的DBC原文件: uploads/dbc/
+    uploads_matrix_dir: str = ""    # 上传的CAN矩阵原文件: uploads/matrix/
+    uploads_cases_dir: str = ""     # 上传的用例xlsx原文件: uploads/cases/
 
 
 def build_paths(data_root: str, project_id: str, storage_mode: str,
@@ -89,7 +92,7 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
         cases_dir = os.path.join(data_root, lg.get("cases_dir", "cases"))
         reports_dir = os.path.join(data_root, lg.get("reports_dir", "reports"))
         overrides = os.path.join(data_root, lg.get("overrides", "config/signal_overrides.yaml"))
-        uploads = os.path.join(data_root, lg.get("uploads_dir", "reports/uploads"))
+        uploads = os.path.join(data_root, lg.get("uploads_dir", "uploads"))
         runtime_dir = os.path.join(data_root, "runtime", project_id)
         return RuntimePaths(
             code_root=code_root, data_root=data_root, project_id=project_id,
@@ -109,11 +112,15 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
             conversion_path=os.path.join(base_dir, "conversion.yaml"),
             project_yaml_path=os.path.join(base_dir, "project.yaml"),
             config_path=os.path.join(data_root, "config"),
+            uploads_dbc_dir=os.path.join(uploads, "dbc"),
+            uploads_matrix_dir=os.path.join(uploads, "matrix"),
+            uploads_cases_dir=os.path.join(uploads, "cases"),
         )
     base_dir = os.path.abspath(base or os.path.join(data_root, "projects", project_id))
     cases_dir = os.path.join(base_dir, "cases")
     reports_dir = os.path.join(base_dir, "reports")
     runtime_dir = os.path.join(base_dir, "runtime")
+    uploads = os.path.join(base_dir, "uploads")
     return RuntimePaths(
         code_root=code_root, data_root=data_root, project_id=project_id,
         project_dir=base_dir,
@@ -121,7 +128,7 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
         archive_dir=os.path.join(cases_dir, "archive"),
         reports_dir=reports_dir,
         shots_dir=os.path.join(reports_dir, "shots"),
-        uploads_dir=os.path.join(base_dir, "uploads"),
+        uploads_dir=uploads,
         runtime_dir=runtime_dir,
         precheck_dir=os.path.join(runtime_dir, "precheck"),
         overrides_path=os.path.join(base_dir, "overrides.yaml"),
@@ -132,6 +139,9 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
         conversion_path=os.path.join(base_dir, "conversion.yaml"),
         project_yaml_path=os.path.join(base_dir, "project.yaml"),
         config_path=os.path.join(data_root, "config"),
+        uploads_dbc_dir=os.path.join(uploads, "dbc"),
+        uploads_matrix_dir=os.path.join(uploads, "matrix"),
+        uploads_cases_dir=os.path.join(uploads, "cases"),
     )
 
 

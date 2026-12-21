@@ -7,7 +7,7 @@ legacy:
   cases_dir: cases
   reports_dir: reports
   overrides: config/signal_overrides.yaml
-  uploads_dir: reports/uploads
+  uploads_dir: uploads
 sources:
   use_builtin_aliases: true
   use_builtin_matrix: true

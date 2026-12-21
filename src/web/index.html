@@ -19,18 +19,26 @@
  <span class="lbl" id="funcnav-tip">加载中...</span></div>
 <main>
  <div class="panel">
-  <h3>DBC / 矩阵 / xlsx 导入</h3>
   <div id="srcinfo">当前项目: -</div>
-  <div class="row"><input type="file" id="dbc" accept=".dbc"></div>
-  <div class="row"><button class="btn-c" style="width:100%" onclick="doDbc()">📄 上传DBC(信号比对基准)</button></div>
-  <div id="dbcmsg" class="srcmsg">未上传DBC — 导入xlsx后自动做信号交叉验证</div>
-  <div class="row"><input type="file" id="matrix" accept=".json,.xlsx"></div>
-  <div class="row"><button class="btn-c" style="width:100%" onclick="doMatrix()">📊 上传CAN矩阵(.json/.xlsx)</button></div>
-  <div id="matrixmsg" class="srcmsg"></div>
-  <div class="row"><input type="file" id="xlsx" accept=".xlsx"></div>
-  <div class="row"><button class="btn-c r" id="impbtn" style="width:100%" onclick="doImport()">📂 导入xlsx用例</button></div>
-  <div id="impmsg">导入后自动解析模块并生成 cases/imported_*.yaml</div>
-  <div id="precheck"></div>
+  <div class="upload-box">
+   <h4>📄 DBC 文件上传 <span class="ub-hint">(.dbc — 信号比对基准)</span></h4>
+   <div class="row"><input type="file" id="dbc" accept=".dbc"></div>
+   <div class="row"><button class="btn-c" style="width:100%" onclick="doDbc()">📄 上传DBC(信号比对基准)</button></div>
+   <div id="dbcmsg" class="srcmsg">未上传DBC — 导入xlsx后自动做信号交叉验证</div>
+  </div>
+  <div class="upload-box">
+   <h4>📊 CAN 矩阵上传 <span class="ub-hint">(.xlsx 自动识别表头 / .json)</span></h4>
+   <div class="row"><input type="file" id="matrix" accept=".json,.xlsx"></div>
+   <div class="row"><button class="btn-c" style="width:100%" onclick="doMatrix()">📊 上传CAN矩阵(.json/.xlsx)</button></div>
+   <div id="matrixmsg" class="srcmsg"></div>
+  </div>
+  <div class="upload-box">
+   <h4>📂 测试用例导入 <span class="ub-hint">(.xlsx 多sheet → 自动生成用例)</span></h4>
+   <div class="row"><input type="file" id="xlsx" accept=".xlsx"></div>
+   <div class="row"><button class="btn-c r" id="impbtn" style="width:100%" onclick="doImport()">📂 导入xlsx用例</button></div>
+   <div id="impmsg">导入后自动解析模块并生成 cases/imported_*.yaml</div>
+   <div id="precheck"></div>
+  </div>
  </div>
  <div class="panel">
   <h3>运行配置</h3>

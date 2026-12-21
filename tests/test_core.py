@@ -973,5 +973,39 @@ class TestCanSession(unittest.TestCase):
         rm.shutdown()
 
 
+class TestUploadFolders(unittest.TestCase):
+    """上传文件按类型分文件夹存放: uploads/dbc, uploads/matrix, uploads/cases"""
+
+    def test_register_dbc_matrix_save_originals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = pp.create_project(tmp, "pu", "PU")
+            # 矩阵 json → uploads/matrix/ + matrix.json
+            mj = {"messages": {"M1": {"msg_id": "0x18FF0F19", "cycle_ms": 100,
+                                      "dlc": 8, "signals": {"S1": {
+                                          "start_bit": 0, "length": 8,
+                                          "scale": 1, "offset": 0, "init": 0}}}},
+                  "signal_index": {"S1": "M1"}}
+            pp.register_matrix(prof, "my_matrix.json", json.dumps(mj).encode())
+            self.assertTrue(os.path.isfile(
+                os.path.join(prof.paths.uploads_matrix_dir, "my_matrix.json")))
+            self.assertTrue(os.path.isfile(prof.paths.matrix_path))
+            # DBC → uploads/dbc/ + dbc/active.dbc
+            dbc_txt = ('VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+                       'BO_ 256 TestMsg: 8 ECU\n'
+                       ' SG_ TestSig : 0|8@1+ (1,0) [0|255] "" ECU\n')
+            pp.register_dbc(prof, "my.dbc", dbc_txt.encode())
+            self.assertTrue(os.path.isfile(
+                os.path.join(prof.paths.uploads_dbc_dir, "my.dbc")))
+            self.assertTrue(os.path.isfile(
+                os.path.join(prof.paths.dbc_dir, "active.dbc")))
+            # 路径分目录
+            self.assertTrue(prof.paths.uploads_dbc_dir.endswith(
+                os.path.join("uploads", "dbc")))
+            self.assertTrue(prof.paths.uploads_matrix_dir.endswith(
+                os.path.join("uploads", "matrix")))
+            self.assertTrue(prof.paths.uploads_cases_dir.endswith(
+                os.path.join("uploads", "cases")))
+
+
 if __name__ == "__main__":
     unittest.main()

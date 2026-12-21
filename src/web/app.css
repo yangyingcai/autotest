@@ -79,6 +79,11 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:1
      padding:14px 24px;max-width:1280px;margin:0 auto;align-items:start}
 .panel{background:var(--bg-panel);border-radius:10px;padding:16px}
 .panel h3{margin:0 0 12px;font-size:14px;color:var(--accent)}
+.upload-box{border:1px solid var(--border);border-radius:9px;padding:10px 12px 2px;
+            margin-top:10px;background:var(--bg-input)}
+.upload-box h4{margin:0 0 8px;font-size:13px;color:var(--accent);font-weight:bold}
+.upload-box .ub-hint{font-size:11px;color:var(--text-muted);font-weight:normal;margin-left:4px}
+.upload-box .srcmsg{margin-top:2px;margin-bottom:8px}
 select,input{width:100%;padding:7px;background:var(--bg-input);color:var(--text);
              border:1px solid var(--border-input);border-radius:6px;box-sizing:border-box;font-size:13px}
 .row{display:flex;gap:8px;margin-bottom:10px}

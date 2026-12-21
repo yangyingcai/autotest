@@ -22,6 +22,7 @@ dist.zip
 
 # 运行期数据 / 锁 / 用户个人覆盖
 runtime/
+uploads/
 projects/*/runtime/
 projects/*/reports/
 projects/*/uploads/

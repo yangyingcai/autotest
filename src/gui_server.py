@@ -548,14 +548,15 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:                    # noqa: BLE001
             self._json({"ok": False, "error": str(e)})
 
-    def _save_upload(self, prof, allowed_exts=None) -> str:
+    def _save_upload(self, prof, allowed_exts=None, dest_dir=None) -> str:
         fname, payload = self._read_upload()
         if allowed_exts:
             low = fname.lower()
             if not any(low.endswith(e) for e in allowed_exts):
                 raise ValueError("仅支持 " + "/".join(allowed_exts) + " 文件")
-        os.makedirs(prof.uploads_dir, exist_ok=True)
-        dst = os.path.join(prof.uploads_dir, fname)
+        dest = dest_dir or prof.uploads_dir
+        os.makedirs(dest, exist_ok=True)
+        dst = os.path.join(dest, fname)
         rt.atomic_write_bytes(dst, payload)
         return dst
 
@@ -563,7 +564,9 @@ class Handler(BaseHTTPRequestHandler):
         if APP.runs.busy():
             self._err(409, "READ_ONLY_DURING_RUN", "运行/排队中不可导入用例")
             return
-        path = self._save_upload(prof, allowed_exts=(".xlsx",))
+        # 上传的用例xlsx原文件按类型存放到 uploads/cases/
+        path = self._save_upload(prof, allowed_exts=(".xlsx",),
+                                 dest_dir=prof.uploads_cases_dir)
         fname = os.path.basename(path)
         ctx = ConversionContext.from_profile(prof)
         ic = prof.import_cfg

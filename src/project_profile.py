@@ -155,7 +155,7 @@ def _default_legacy_project_yaml() -> dict:
             "cases_dir": "cases",
             "reports_dir": "reports",
             "overrides": "config/signal_overrides.yaml",
-            "uploads_dir": "reports/uploads",
+            "uploads_dir": "uploads",
         },
         "sources": {
             "use_builtin_aliases": True,
@@ -826,6 +826,12 @@ def register_dbc(profile: ProjectProfile, filename: str, payload: bytes) -> dict
             pass
         raise ValueError(f"DBC解析失败: {e}")
     _rt._replace_with_retry(tmp, dst)
+    # 原始DBC文件另存到 uploads/dbc/ (按类型分文件夹, 保留原文件名)
+    try:
+        _rt.atomic_write_bytes(
+            os.path.join(profile.paths.uploads_dbc_dir, fname), payload)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("保存DBC原文件失败(忽略): %s", e)
     stats = {"name": fname, "messages": db.message_count,
              "signals": db.signal_count,
              "uploaded_at": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -874,6 +880,12 @@ def register_matrix(profile: ProjectProfile, filename: str,
             idx.setdefault(sn, mn)
     data["signal_index"] = idx
     _rt.atomic_write_json(profile.matrix_path, data)
+    # 原始矩阵文件另存到 uploads/matrix/ (按类型分文件夹, 保留原文件名)
+    try:
+        _rt.atomic_write_bytes(
+            os.path.join(profile.paths.uploads_matrix_dir, fname), payload)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("保存矩阵原文件失败(忽略): %s", e)
     n_msg = len(data.get("messages", {}))
     n_sig = sum(len(m.get("signals") or {})
                 for m in data.get("messages", {}).values())
