@@ -1,4 +1,4 @@
-# 徐工 E20(默认项目) - 引用既有根目录数据
+# 项目档案: 徐工新能源 E20 座舱域
 schema_version: 1
 id: xcmg_e20
 name: 徐工新能源 E20 座舱域
@@ -12,6 +12,8 @@ sources:
   use_builtin_aliases: true
   use_builtin_matrix: true
   use_builtin_popup_db: true
+  dbc: dbc/active.dbc
+  matrix: matrix.json
 modules:
   whitelist:
   - IC指示灯及报警灯
@@ -48,3 +50,13 @@ report:
 import:
   only_simulatable: true
   keep_snapshots: 0
+dbc_info:
+  name: XEAZON_ALL_SDB2650_IDC_Fix_20261110.dbc
+  messages: 180
+  signals: 1190
+  uploaded_at: '2026-12-21 14:30:08'
+matrix_info:
+  name: XEAZON_ALL_SDB2650_IDC_Fix_20261110.xlsx
+  messages: 180
+  signals: 1190
+  uploaded_at: '2026-12-21 14:30:12'

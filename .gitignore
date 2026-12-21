@@ -11,6 +11,7 @@ cases/selected_*.yaml
 
 # xlsx 导入生成的用例快照: 只跟踪最新一份, 历史快照不入库
 cases/imported_*.yaml
+cases/archive/
 !cases/imported_20261221_111248.yaml
 
 # 打包产物 (scripts/build_portable.py 生成)

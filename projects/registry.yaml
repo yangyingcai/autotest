@@ -1,8 +1,11 @@
 # IC_AUTOTEST 项目注册表(active=当前项目)
 schema_version: 1
-active: xcmg_e20
+active: xeazon
 default: xcmg_e20
 projects:
   xcmg_e20:
     name: 徐工新能源 2.0 座舱域
     dir: xcmg_e20
+  xeazon:
+    name: 犀重智能座舱 26R5
+    dir: xeazon
