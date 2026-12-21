@@ -1,0 +1,493 @@
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+/* ---------------- 主题: 深色(默认) / 浅色 ---------------- */
+function applyTheme(t){
+ const th=(t==='light')?'light':'dark';
+ document.documentElement.setAttribute('data-theme',th);
+ try{localStorage.setItem('ic_theme',th);}catch(e){}
+ const b=document.getElementById('themebtn');
+ if(b){ b.textContent = th==='light' ? '☀ 浅色' : '🌙 深色';
+        b.title = th==='light' ? '当前浅色主题，点击切换为深色' : '当前深色主题，点击切换为浅色'; }
+}
+function toggleTheme(){
+ const cur=document.documentElement.getAttribute('data-theme')==='light'?'light':'dark';
+ applyTheme(cur==='light'?'dark':'light');
+}
+applyTheme((()=>{try{return localStorage.getItem('ic_theme')||'dark';}catch(e){return 'dark';}})());
+
+/* ---------------- 客户端身份(多人共享台架: 运行归属) ---------------- */
+const CLIENT_ID=(()=>{let v=localStorage.getItem('ic_client_id');if(!v){v='c'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);localStorage.setItem('ic_client_id',v);}return v;})();
+let CLIENT_NAME=localStorage.getItem('ic_client_name')||('测试员-'+CLIENT_ID.slice(-4));
+function api(url,opts){
+ opts=opts||{};
+ opts.headers=Object.assign({'X-Client-Id':CLIENT_ID,'X-Client-Name':encodeURIComponent(CLIENT_NAME)},opts.headers||{});
+ return fetch(url,opts);
+}
+
+let curMod=null, curModData=null, shownGroups=[];
+let off=0, CUR_PROJECT_ID='', CUR_BUSY=false, IS_OWNER=false;
+
+async function openMod(name){
+ curMod=name;
+ document.getElementById('modview').style.display='block';
+ document.body.style.overflow='hidden';
+ document.getElementById('mvsearch').style.display='';
+ document.getElementById('mvrunall').style.display='';
+ document.getElementById('mvtitle').textContent=name+' 加载中...';
+ document.getElementById('mvbody').innerHTML='<div class="mv-empty">加载中...</div>';
+ document.getElementById('mvsearch').value='';
+ try{
+  const j=await(await api('/api/module-detail?module='+encodeURIComponent(name))).json();
+  if(!j.ok){document.getElementById('mvbody').innerHTML='<div class="mv-empty bad">'+esc(j.error||'加载失败')+'</div>';return;}
+  curModData=j; renderMod();
+ }catch(e){
+  document.getElementById('mvbody').innerHTML='<div class="mv-empty bad">加载失败: '+esc(e)+'</div>';
+ }
+}
+function closeMod(){
+ document.getElementById('modview').style.display='none';
+ document.body.style.overflow='';
+}
+async function openModList(){
+ curMod=null; curModData=null;
+ document.getElementById('modview').style.display='block';
+ document.body.style.overflow='hidden';
+ document.getElementById('mvsearch').style.display='none';
+ document.getElementById('mvrunall').style.display='none';
+ document.getElementById('mvtitle').textContent='📋 全部模块 / 仪表功能';
+ const el=document.getElementById('mvbody');
+ el.innerHTML='<div class="mv-empty">加载中...</div>';
+ try{
+  const j=await(await api('/api/modules')).json();
+  if(!j.length){el.innerHTML='<div class="mv-empty">暂无用例, 请先在首页导入xlsx用例</div>';return;}
+  el.innerHTML='<div class="mlist">'+j.map(m=>
+   `<a class="mlink-card" href="javascript:void(0)" onclick="openMod(this.dataset.mod)" data-mod="${esc(m.module)}">
+     <span>${esc(m.module)}</span><span class="badge">${m.funcs||m.count}个功能 / ${m.count}条</span></a>`).join('')+'</div>';
+ }catch(e){el.innerHTML='<div class="mv-empty bad">加载失败: '+esc(e)+'</div>';}
+}
+function openLog(){
+ document.getElementById('logview').style.display='block';
+ document.body.style.overflow='hidden';
+ loadReports();
+}
+function closeLog(){
+ document.getElementById('logview').style.display='none';
+ document.body.style.overflow='';
+}
+let searchTimer=null;
+function onSearch(){clearTimeout(searchTimer);searchTimer=setTimeout(renderMod,200);}
+function renderMod(){
+ if(!curModData) return;
+ const j=curModData;
+ const kw=(document.getElementById('mvsearch').value||'').trim().toLowerCase();
+ shownGroups=j.groups.filter(g=>{
+  if(!kw) return true;
+  const hay=(g.name+' '+g.cases.map(c=>c.case_id+' '+c.name+' '+c.signals.join(' ')+' '+c.popups.join(' ')).join(' ')).toLowerCase();
+  return hay.includes(kw);
+ });
+ document.getElementById('mvtitle').innerHTML=esc(j.module)+' — <span class="ok">'+shownGroups.length+
+  '</span> 个功能 / '+j.total+' 条用例';
+ const el=document.getElementById('mvbody');
+ if(!shownGroups.length){el.innerHTML='<div class="mv-empty">'+(kw?'无匹配结果':'该模块下暂无用例, 请先导入xlsx')+'</div>';return;}
+ el.innerHTML='<div class="cards">'+shownGroups.map((g,gi)=>{
+  const rows=g.cases.map((c,ci)=>{
+   let meta='';
+   if(c.signals.length) meta+='<div class="meta">信号: '+esc(c.signals.join(', '))+'</div>';
+   if(c.bg_msgs&&c.bg_msgs.length) meta+='<div class="meta">伴随持续发送: '+esc(c.bg_msgs.join(', '))+'</div>';
+   if(c.popups.length) meta+='<div class="meta">弹窗: “'+esc(c.popups.join('”、“'))+'”</div>';
+   if(c.manual_points) meta+='<div class="meta warn">含 '+c.manual_points+' 个人工验证点</div>';
+   const ov=c.overridden?' <span class="badge badge-ov">已改信号</span>':'';
+   const stepsHtml=(c.steps||[]).map(st=>{
+    const act=esc((st.action||st.op||'').replace(/^\d+\.\s*/,''));
+    const exp=esc((st.expect||'').replace(/^\d+\.\s*/,''));
+    return `<div class="cstep"><span class="cno">${st.index}.</span><span class="cact">${act}</span>${exp?'<span class="cexp">'+exp+'</span>':''}</div>`;
+   }).join('');
+   return `<div class="case-item">
+    <div class="case-row">
+     <span style="flex:1"><span class="cid">${esc(c.case_id)}</span>
+      ${c.variant?'<span class="var">['+esc(c.variant)+']</span>':''}
+      <span class="badge">${esc(c.level)}</span><span class="badge">${esc(c.type)}</span>
+      <span class="badge">${c.step_count||0}步</span>${ov}${meta}</span>
+     <button onclick="runCaseIds(['${esc(c.case_id).replace(/'/g,"\\'")}'],true)">▶</button>
+     <button class="editbtn" title="修改模拟信号(报文/信号/值)" onclick="toggleEdit(this,${gi},${ci})">✎</button>
+    </div>
+    ${stepsHtml?'<div class="case-steps">'+stepsHtml+'</div>':''}
+    <div class="step-ed" style="display:none"></div>
+   </div>`;
+  }).join('');
+  return `<div class="card">
+   <h4><span>${esc(g.name)} <span class="badge">${g.count}</span></span>
+    <button class="btn-c y" onclick="runGroup(${gi})">▶ 运行</button></h4>${rows}</div>`;
+ }).join('')+'</div>';
+}
+function toggleEdit(btn, gi, ci){
+ const item=btn.closest('.case-item');
+ const ed=item.querySelector('.step-ed');
+ if(ed.style.display==='none' || !ed.innerHTML){
+  const c=shownGroups[gi].cases[ci];
+  ed.dataset.caseId=c.case_id;
+  ed.innerHTML=buildEditor(c);
+  ed.style.display='block';
+ } else {
+  ed.style.display='none';
+ }
+}
+function buildEditor(c){
+ const steps=c.steps||[];
+ const rows=steps.map(st=>`<tr data-idx="${st.index}">
+   <td>${st.index}</td>
+   <td class="ed-act" title="${esc(st.action)}">${esc((st.action||'').slice(0,24))}</td>
+   <td><input class="ed-msg" value="${esc(st.msg||'')}" placeholder="MSG_..."></td>
+   <td><input class="ed-sig" value="${esc(st.signal||'')}" placeholder="信号名"></td>
+   <td><input class="ed-val" value="${esc(st.value!==undefined&&st.value!==null?st.value:'')}" placeholder="物理值/0x原始值"></td>
+  </tr>`).join('');
+ return `<table><thead><tr><th>#</th><th>步骤</th><th>报文(msg)</th><th>信号(signal)</th><th>值(物理值)</th></tr></thead><tbody>${rows}</tbody></table>
+  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+   <button class="btn-c y" style="padding:4px 12px;font-size:12px;flex:none" onclick="saveOverride(this)">保存信号</button>
+   <button class="btn-c" style="padding:4px 12px;font-size:12px;flex:none" onclick="resetOverride(this)">恢复默认</button>
+   <span class="ed-hint">报文/信号/值需同时填写; 值为物理值(如 -40 / 85), 也支持 0x 原始值; 空白步骤保持原样</span>
+  </div>`;
+}
+async function saveOverride(btn){
+ const ed=btn.closest('.step-ed');
+ const caseId=ed.dataset.caseId;
+ const steps=[]; let err='';
+ ed.querySelectorAll('tbody tr').forEach(tr=>{
+  const idx=parseInt(tr.dataset.idx,10);
+  const msg=tr.querySelector('.ed-msg').value.trim();
+  const sig=tr.querySelector('.ed-sig').value.trim();
+  const val=tr.querySelector('.ed-val').value.trim();
+  if(!msg && !sig && !val) return;
+  if(!msg || !sig || !val){ err='步骤'+idx+' 需同时填写 报文/信号/值'; return; }
+  steps.push({index:idx, msg:msg, signal:sig, value:val});
+ });
+ if(err){ alert(err); return; }
+ try{
+  const r=await api('/api/override',{method:'POST',body:JSON.stringify({case_id:caseId, steps:steps})});
+  const j=await r.json();
+  if(!j.ok){ alert('保存失败: '+(j.error||'服务端拒绝')); return; }
+  if(curMod) openMod(curMod); else openModList();
+ }catch(e){ alert('保存失败: '+e); }
+}
+async function resetOverride(btn){
+ const ed=btn.closest('.step-ed');
+ const caseId=ed.dataset.caseId;
+ try{
+  const r=await api('/api/override',{method:'POST',body:JSON.stringify({case_id:caseId, clear:true})});
+  const j=await r.json();
+  if(!j.ok){ alert('恢复失败: '+(j.error||'服务端拒绝')); return; }
+  if(curMod) openMod(curMod); else openModList();
+ }catch(e){ alert('恢复失败: '+e); }
+}
+function runGroup(gi){
+ const g=shownGroups[gi]; if(!g) return;
+ runCaseIds(g.cases.map(c=>c.case_id), true);
+}
+function runModAll(){
+ if(!curModData||!curModData.groups.length){alert('该模块下无用例');return;}
+ runCaseIds(curModData.groups.flatMap(g=>g.cases.map(c=>c.case_id)), false);
+}
+async function postRun(url, payload){
+ let j;
+ try{
+  const r=await api(url,{method:'POST',body:JSON.stringify(payload)});
+  j=await r.json();
+ }catch(e){
+  alert('启动失败: 无法连接测试平台服务 ('+e+')，请确认服务已启动并刷新页面');
+  return false;
+ }
+ if(j.ok){
+  if(j.status==='queued'){
+   alert('已排队第 '+j.position+' 位（当前由 '+(j.owner_label||'他人')+' 运行中，结束后自动开始）');
+   return false;
+  }
+  return true;
+ }
+ if(j.status==='busy'||j.code==='BUSY'||j.code==='QUEUE_FULL'){
+  alert('当前由 '+(j.owner_label||'他人')+' 运行中，无法立即运行'+(j.error?('\n'+j.error):''));
+  return false;
+ }
+ alert('启动失败: '+(j.error||'没有可运行的用例，或测试服务异常'));
+ return false;
+}
+async function runCaseIds(ids, autoNext){
+ if(!ids||!ids.length){alert('没有可运行的用例');return;}
+ if(CUR_BUSY && IS_OWNER){
+  alert('当前有测试正在运行/等待判定，请先完成或停止后再运行新的用例');
+  return;
+ }
+ const ok=await postRun('/api/run-cases',{
+  case_ids:ids, auto_next:!!autoNext, mode:document.getElementById('mode').value,
+  iface:document.getElementById('iface').value,
+  bitrate:document.getElementById('bitrate').value,
+  dbitrate:document.getElementById('dbitrate').value,
+  ch:document.getElementById('ch').value});
+ if(!ok) return;
+ document.getElementById('log').innerHTML='';
+}
+async function poll(){
+ if(document.hidden) return;
+ try{
+  const r=await api('/api/state?off='+off);
+  const j=await r.json();
+  CUR_BUSY=!!(j.running||(j.queue&&j.queue.length));
+  IS_OWNER=!!j.is_owner;
+  const errTxt=j.last_error?(' | ⚠ '+(j.running?'重试中: ':'')+j.last_error.slice(0,90)):'';
+  const stTxt=(j.running? ('● 运行中 '+j.started_at+' · '+(j.owner_label||'')+(j.stopping?' (停止中…)':'')) : '○ 空闲') +
+    (j.result_line? ' | '+j.result_line : '') +
+    (j.queue&&j.queue.length? ' | 排队 '+j.queue.length : '') + errTxt;
+  document.getElementById('state').textContent = stTxt;
+  const mvs=document.getElementById('mvstate');
+  if(mvs) mvs.textContent = stTxt;
+  const al=document.getElementById('alert');
+  if(al){
+   if(j.last_error){
+    al.style.display='block';
+    al.innerHTML='⚠ '+esc(j.last_error)+
+      (j.retrying?'（正在重试…可点停止取消）':(j.running?'（重试/运行中…）':''))+
+      ((j.can_retry&&!j.running)?' <a onclick="retryLast()">⟳ 重试上次运行</a>':'')+
+      ' <a onclick="openLog()">查看运行日志</a>';
+   }else{
+    al.style.display='none';
+   }
+  }
+  if(j.project){
+   if(!CUR_PROJECT_ID){ CUR_PROJECT_ID=j.project.id; }
+   else if(CUR_PROJECT_ID!==j.project.id){ location.reload(); return; }
+   const si=document.getElementById('srcinfo');
+   if(si){
+    const d=j.project.dbc_info||{}, m=j.project.matrix_info||{};
+    si.textContent='当前项目: '+j.project.name+
+      ' | DBC: '+(d.name?(d.name+' ('+d.messages+'报文/'+d.signals+'信号)'):'未上传')+
+      ' | 矩阵: '+(m.name?(m.name+' ('+m.messages+'报文/'+m.signals+'信号)'):'内置/未上传');
+   }
+  }
+  updateProjectSel(j.projects, j.project&&j.project.id, j.pinned, CUR_BUSY);
+  const el=document.getElementById('log');
+  if(j.log_reset){ el.innerHTML=''; }
+  if(j.log_new && j.log_new.length){
+   for(const l of j.log_new){
+    const cls=/失败|ERROR|❌/.test(l)?'bad':/通过|✅|PASS/.test(l)?'ok':/警告|人工|确认|导入/.test(l)?'warn':'';
+    el.innerHTML+=`<div class="${cls}">${l.replace(/</g,'&lt;')}</div>`;
+   }
+   el.scrollTop=el.scrollHeight;
+  }
+  if(typeof j.log_next==='number') off=j.log_next;
+  renderQueue(j.queue||[]);
+  const c=document.getElementById('confirm');
+  const showConfirm=!!(j.confirm_prompt && IS_OWNER);
+  c.style.display=showConfirm?'block':'none';
+  if(showConfirm) document.getElementById('q').textContent=j.confirm_prompt;
+  const isCase=j.confirm_kind==='case';
+  document.getElementById('ctag').textContent=isCase?'【用例级判定】':'【步骤级判定】';
+  document.getElementById('btns-step').style.display=isCase?'none':'flex';
+  document.getElementById('btns-case').style.display=isCase?'flex':'none';
+  document.getElementById('run').disabled=j.running;
+  const stopBtn=document.getElementById('stop');
+  stopBtn.disabled=j.running && !IS_OWNER;
+  stopBtn.title=(j.running&&!IS_OWNER)?('当前由 '+(j.owner_label||'他人')+' 运行中，只有发起人可停止')
+    :'停止测试并断开CAN连接/释放接口(空闲时点击也会释放连接)';
+ }catch(e){}
+}
+function renderQueue(q){
+ const el=document.getElementById('queue');
+ if(!q.length){ if(el.innerHTML){el.innerHTML='';el.dataset.sig='';} return; }
+ const sig=JSON.stringify(q);
+ if(el.dataset.sig===sig) return;
+ el.dataset.sig=sig;
+ el.innerHTML='排队中: '+q.map((it,i)=>{
+  const can=it.mine;
+  return `<div class="qitem"><span>${i+1}. ${esc(it.owner_label)} — ${esc(it.label)}</span>`+
+   (can?`<button onclick="cancelQueued('${esc(it.run_id)}')">取消</button>`:'')+`</div>`;
+ }).join('');
+}
+function updateProjectSel(projects, activeId, pinned, busy){
+ const sel=document.getElementById('projectsel');
+ if(!projects) return;
+ const sig=projects.map(p=>p.id+':'+p.name).join('|')+'#'+activeId+'#'+pinned+'#'+busy;
+ if(sel.dataset.sig===sig) return;
+ sel.dataset.sig=sig;
+ sel.innerHTML=projects.map(p=>`<option value="${esc(p.id)}" ${p.id===activeId?'selected':''}>${esc(p.name)}</option>`).join('');
+ sel.disabled=!!(busy||pinned);
+ sel.title=pinned?'该实例已固定项目(--project)':(busy?'运行/排队中不可切换项目':'切换当前项目');
+}
+async function switchProject(pid){
+ if(!pid) return;
+ try{
+  const r=await api('/api/project/switch',{method:'POST',body:JSON.stringify({id:pid})});
+  const j=await r.json();
+  if(!j.ok){ alert(j.error||'切换失败'); location.reload(); return; }
+  location.reload();
+ }catch(e){ alert('切换失败: '+e); location.reload(); }
+}
+async function createProject(){
+ const id=prompt('新项目ID (字母/数字/下划线/短横线):');
+ if(!id) return;
+ const name=prompt('项目名称:', id.trim())||id.trim();
+ try{
+  const r=await api('/api/project/create',{method:'POST',body:JSON.stringify({id:id.trim(),name:name.trim()})});
+  const j=await r.json();
+  if(!j.ok){ alert(j.error||'创建失败'); return; }
+  if(confirm('项目已创建: '+j.project.name+'\n是否立即切换到该项目?')){
+   const r2=await api('/api/project/switch',{method:'POST',body:JSON.stringify({id:j.project.id})});
+   const j2=await r2.json();
+   if(!j2.ok) alert(j2.error||'切换失败');
+  }
+  location.reload();
+ }catch(e){ alert('创建失败: '+e); }
+}
+async function cancelQueued(runId){
+ try{
+  const r=await api('/api/queue/cancel',{method:'POST',body:JSON.stringify({run_id:runId})});
+  const j=await r.json();
+  if(!j.ok) alert(j.error||'取消失败');
+ }catch(e){ alert('取消失败: '+e); }
+}
+async function loadReports(){
+ try{
+  const jr=await(await api('/api/reports')).json();
+  document.querySelector('#reports tbody').innerHTML=jr.map(r=>{
+   const md=r.file.replace('.json','.html');
+   return `<tr onclick="window.open('/reports/${md}')">
+    <td>${r.time.slice(9)}</td><td>${r.passed}/${r.cases}</td>
+    <td>${r.mode}</td><td>${r.iface}</td></tr>`}).join('');
+ }catch(e){}
+}
+function pick(f){document.getElementById('filter').value=f.replace('.yaml','');}
+async function doRun(){
+ const ok=await postRun('/api/run',{
+  filter:document.getElementById('filter').value,
+  mode:document.getElementById('mode').value,
+  iface:document.getElementById('iface').value,
+  bitrate:document.getElementById('bitrate').value,
+  dbitrate:document.getElementById('dbitrate').value,
+  ch:document.getElementById('ch').value});
+ if(!ok) return;
+ document.getElementById('log').innerHTML='';
+}
+async function doStop(){
+ try{
+  const r=await api('/api/stop',{method:'POST'});
+  const j=await r.json();
+  if(!j.ok){ alert(j.error||'停止失败'); return; }
+  if(!CUR_BUSY && j.message){
+   alert(j.message);       // 空闲时点停止 = 断开CAN连接/释放接口
+  }
+ }catch(e){ alert('停止失败: '+e); }
+}
+async function retryLast(){
+ try{
+  const r=await api('/api/retry-last',{method:'POST'});
+  const j=await r.json();
+  if(j.ok){
+   if(j.status==='queued') alert('已排队第 '+j.position+' 位');
+   document.getElementById('log').innerHTML='';
+  }else{
+   alert(j.error||'重试失败');
+  }
+ }catch(e){ alert('重试失败: '+e); }
+}
+async function doAns(a){
+ try{
+  const r=await api('/api/answer',{method:'POST',body:JSON.stringify({ans:a})});
+  const j=await r.json();
+  if(!j.ok) alert(j.error||'判定失败');
+ }catch(e){ alert('判定失败: '+e); }
+}
+async function doDbc(){
+ const f=document.getElementById('dbc').files[0];
+ if(!f){alert('请先选择DBC文件');return;}
+ const msg=document.getElementById('dbcmsg');
+ msg.textContent='解析中...';
+ const fd=new FormData(); fd.append('file',f);
+ try{
+  const r=await api('/api/import-dbc',{method:'POST',body:fd});
+  const j=await r.json();
+  msg.textContent = j.ok ?
+   `✅ DBC解析成功: ${j.messages}报文 / ${j.signals}信号 — 已保存到当前项目, 导入xlsx时自动做信号比对` :
+   '❌ '+(j.error||'失败');
+ }catch(e){msg.textContent='❌ '+e;}
+}
+async function doMatrix(){
+ const f=document.getElementById('matrix').files[0];
+ if(!f){alert('请先选择矩阵文件(.json/.xlsx)');return;}
+ const msg=document.getElementById('matrixmsg');
+ msg.textContent='解析中...';
+ const fd=new FormData(); fd.append('file',f);
+ try{
+  const r=await api('/api/import-matrix',{method:'POST',body:fd});
+  const j=await r.json();
+  msg.textContent = j.ok ?
+   `✅ 矩阵导入成功: ${j.messages}报文 / ${j.signals}信号 (${j.name})` :
+   '❌ '+(j.error||'失败');
+ }catch(e){msg.textContent='❌ '+e;}
+}
+const REASON_NAMES={manual_point:'人工验证点',signal_not_found:'信号未注册',signal_ambiguous:'信号不唯一',
+ degraded_tx:'报文/信号未定义(降级)',threshold_unrepresentable:'阈值不可表示',unit_mismatch:'单位不匹配',no_signal_meta:'信号未定义'};
+function renderPrecheck(pc){
+ const el=document.getElementById('precheck');
+ if(!pc){el.innerHTML='';return;}
+ const br=pc.by_reason||{};
+ const parts=Object.keys(br).map(k=>`${REASON_NAMES[k]||k} <b>${br[k]}</b>`);
+ let html=`<div>🔎 转换预检: 共 <b>${pc.total_items||0}</b> 项`+(parts.length?'（'+parts.join(' / ')+'）':'')+`</div>`;
+ const items=pc.items||[];
+ if(items.length){
+  html+=`<details><summary style="cursor:pointer;color:var(--text-muted)">查看明细 (${items.length}${pc.total_items>items.length?'/'+pc.total_items:''})</summary>`+
+   items.map(it=>`<div class="pc-item">[${esc(it.module)}] ${esc(it.case_id)} 步骤${it.step}: <span class="pc-reason">${esc(REASON_NAMES[it.reason]||it.reason)}</span> — ${esc((it.action||'').slice(0,60))} ${it.detail?('('+esc(it.detail)+')'):''}</div>`).join('')+
+   '</details>';
+ }
+ el.innerHTML=html;
+}
+async function doImport(){
+ const f=document.getElementById('xlsx').files[0];
+ if(!f){alert('请先选择xlsx文件');return;}
+ const msg=document.getElementById('impmsg');
+ msg.textContent='导入中... 大文件约需10-30秒, 请勿重复点击或关闭页面';
+ const btn=document.getElementById('impbtn');
+ if(btn) btn.disabled=true;
+ const fd=new FormData(); fd.append('file',f);
+ try{
+  const r=await api('/api/import',{method:'POST',body:fd});
+  const j=await r.json();
+  if(j.ok){
+   const mods=Object.entries(j.modules||{}).map(([k,v])=>k+'('+v+')');
+   const modList=mods.slice(0,6).join('、');
+   msg.innerHTML=`✅ 导入${j.imported}条 (跳过${j.skipped.length}`+
+    (j.skipped_auto?`, 其中自动化=否 ${j.skipped_auto}条`:'')+`) |`+
+    ` 自动操作<b>${j.total_auto_ops}</b> / 人工点<b>${j.total_manual_points}</b>`+
+    (j.archived&&j.archived.length?` | 归档旧快照${j.archived.length}份`:'')+`<br>`+
+    ` 已解析<b>${mods.length}</b>个模块: ${modList} ...→ 点击顶部"全部功能"查看并运行`;
+   document.getElementById('filter').value='imported';
+   renderPrecheck(j.precheck);
+   loadReports(); loadModules();
+  }else{
+   msg.innerHTML='❌ '+(j.error||'导入失败');
+  }
+ }catch(e){
+  msg.innerHTML='❌ 导入请求失败: '+e+
+   '<br>若提示Failed to fetch: GUI服务可能已停止, 请重新运行 <b>python src/gui_server.py</b> 并刷新页面';
+ }finally{
+  if(btn) btn.disabled=false;
+ }
+}
+let modSig='';
+async function loadModules(){
+ if(document.hidden) return;
+ try{
+  const j=await(await api('/api/modules')).json();
+  const el=document.getElementById('nmod');
+  if(el) el.textContent=j.length?('('+j.length+')'):'';
+  const fn=document.getElementById('funcnav');
+  if(!fn) return;
+  const sig=j.map(m=>m.module+':'+m.count+':'+m.funcs).join('|');
+  if(sig===modSig) return;
+  modSig=sig;
+  if(!j.length){fn.innerHTML='<span class="lbl">仪表功能: 暂无用例, 请先在首页导入xlsx用例</span>';return;}
+  fn.innerHTML='<span class="lbl">仪表功能:</span>'+j.map(m=>
+   `<a class="nav-btn" href="javascript:void(0)" title="${esc(m.module)} — ${m.funcs}个功能 / ${m.count}条用例"
+      onclick="openMod(this.dataset.mod)" data-mod="${esc(m.module)}">${esc(m.module)} <span class="modcnt">(${m.funcs})</span></a>`).join('');
+ }catch(e){}
+}
+setInterval(poll,1000);setInterval(loadReports,15000);setInterval(loadModules,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();loadModules();}});
+poll();loadReports();loadModules();

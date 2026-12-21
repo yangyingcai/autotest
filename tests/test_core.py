@@ -1,0 +1,775 @@
+# -*- coding: utf-8 -*-
+"""IC_AUTOTEST 核心模块单元测试(stdlib unittest, 不依赖硬件/真实项目数据)
+
+运行: python -m unittest discover -s tests -v
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+import runtime as rt                      # noqa: E402
+import project_profile as pp              # noqa: E402
+import conversion as cv                   # noqa: E402
+from case_store import ProjectStore       # noqa: E402
+from signal_overrides import OverridesStore, load_overrides  # noqa: E402
+from run_manager import LogBuffer, RunManager, RunRequest    # noqa: E402
+
+
+class TestRuntime(unittest.TestCase):
+    def test_atomic_write_and_sanitize(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.txt")
+            rt.atomic_write_text(p, "hello")
+            self.assertEqual(open(p, encoding="utf-8").read(), "hello")
+            self.assertEqual(rt.sanitize_upload_name("../../evil.xlsx"), "evil.xlsx")
+            self.assertEqual(rt.sanitize_upload_name("..\\..\\evil\\x.xlsx"), "x.xlsx")
+            self.assertEqual(rt.sanitize_upload_name(""), "upload.bin")
+            self.assertEqual(rt.sanitize_upload_name("用例 v3.7.xlsx"), "用例 v3.7.xlsx")
+
+    def test_deep_merge(self):
+        a = {"x": 1, "n": {"a": 1, "b": 2}}
+        b = {"n": {"b": 3, "c": 4}, "y": 5}
+        m = rt.deep_merge(a, b)
+        self.assertEqual(m, {"x": 1, "n": {"a": 1, "b": 3, "c": 4}, "y": 5})
+        self.assertEqual(a["n"]["b"], 2)
+
+    def test_prune_reports(self):
+        with tempfile.TemporaryDirectory() as d:
+            shots = os.path.join(d, "shots")
+            os.makedirs(shots)
+            for i, stamp in enumerate(["20260101_000001", "20260102_000002",
+                                       "20260103_000003"]):
+                for ext in ("md", "json", "html"):
+                    with open(os.path.join(d, f"report_{stamp}.{ext}"), "w") as f:
+                        f.write("x")
+                shot = f"case{i}_s1_ok.png"
+                with open(os.path.join(shots, shot), "w") as f:
+                    f.write("img")
+                with open(os.path.join(d, f"report_{stamp}.json"), "w") as f:
+                    json.dump({"results": [{"evidence": {"shots_manifest": [
+                        {"path": "shots/" + shot}]}}]}, f)
+            removed = rt.prune_reports(d, keep_last=2, max_total_mb=0)
+            self.assertTrue(os.path.exists(os.path.join(d, "report_20260103_000003.json")))
+            self.assertFalse(os.path.exists(os.path.join(d, "report_20260101_000001.json")))
+            self.assertFalse(os.path.exists(os.path.join(shots, "case0_s1_ok.png")))
+            self.assertTrue(os.path.exists(os.path.join(shots, "case2_s1_ok.png")))
+            self.assertTrue(removed)
+
+
+class TestConversion(unittest.TestCase):
+    META = {"scale": 0.1, "offset": -40.0, "length": 12, "signed": False,
+            "unit": "℃", "min": -40.0, "max": 85.0}
+
+    def test_threshold_ops(self):
+        m = self.META
+        self.assertEqual(cv.resolve_threshold(m, "＞", 85, "℃"), (85.1, "ok"))
+        self.assertEqual(cv.resolve_threshold(m, ">", 85, "℃"), (85.1, "ok"))
+        self.assertEqual(cv.resolve_threshold(m, "≥", 85, "℃"), (85.0, "ok"))
+        self.assertEqual(cv.resolve_threshold(m, "<", 0, "℃"), (-0.1, "ok"))
+        self.assertEqual(cv.resolve_threshold(m, "≤", -40, "℃"), (-40.0, "ok"))
+        # 单位不匹配
+        val, reason = cv.resolve_threshold(m, ">", 85, "V")
+        self.assertIsNone(val)
+        self.assertEqual(reason, "unit_mismatch")
+        # 无符号0起始: <0 不可表示
+        m2 = {"scale": 1, "offset": 0, "length": 8, "signed": False}
+        val, reason = cv.resolve_threshold(m2, "<", 0)
+        self.assertIsNone(val)
+        self.assertEqual(reason, "threshold_unrepresentable")
+        # 有符号: <0 可表示
+        m3 = {"scale": 1, "offset": 0, "length": 8, "signed": True}
+        self.assertEqual(cv.resolve_threshold(m3, "<", 0), (-1, "ok"))
+        # 超位宽范围
+        val, reason = cv.resolve_threshold(m2, ">", 300)
+        self.assertIsNone(val)
+        self.assertEqual(reason, "threshold_unrepresentable")
+
+    def test_parse_quantity(self):
+        self.assertEqual(cv.parse_quantity("85℃"), (85.0, "℃"))
+        self.assertEqual(cv.parse_quantity("-40"), (-40.0, ""))
+
+
+class TestProjectProfile(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_test_")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_registry_and_create_switch(self):
+        reg = pp.ensure_registry(self.tmp)
+        self.assertEqual(reg["active"], pp.LEGACY_PROJECT_ID)
+        prof = pp.load_project(None, self.tmp)
+        self.assertEqual(prof.storage_mode, "legacy")
+        self.assertEqual(prof.id, pp.LEGACY_PROJECT_ID)
+        p2 = pp.create_project(self.tmp, "proj_a", "项目A")
+        self.assertEqual(p2.storage_mode, "project")
+        self.assertEqual(p2.module_whitelist, [])
+        pp.set_active_project(self.tmp, "proj_a")
+        self.assertEqual(pp.get_active_project_id(self.tmp), "proj_a")
+        ids = {p["id"] for p in pp.list_projects(self.tmp)}
+        self.assertEqual(ids, {pp.LEGACY_PROJECT_ID, "proj_a"})
+        with self.assertRaises(ValueError):
+            pp.create_project(self.tmp, "proj_a")
+        with self.assertRaises(ValueError):
+            pp.create_project(self.tmp, "../bad")
+
+    def test_matrix_json_and_message_defs(self):
+        prof = pp.create_project(self.tmp, "proj_m", "M")
+        matrix = {"messages": {"AC1": {
+            "msg_id": "0x18FF0F19", "cycle_ms": 100, "dlc": 8,
+            "signals": {"CCU_ExtAmbT": {"start_bit": 24, "length": 12,
+                                        "scale": 0.1, "offset": -40,
+                                        "init": 0}}}},
+            "signal_index": {"CCU_ExtAmbT": "AC1"}}
+        stats = pp.register_matrix(prof, "m.json",
+                                   json.dumps(matrix).encode())
+        self.assertEqual(stats["messages"], 1)
+        prof = pp.load_project("proj_m", self.tmp, refresh=True)
+        defs = pp._raw_msgdefs(prof)
+        self.assertIn("MSG_18FF0F19", defs)
+        self.assertIn("CCU_ExtAmbT", defs["MSG_18FF0F19"]["signals"])
+        meta = pp.signal_meta(prof, "MSG_18FF0F19", "CCU_ExtAmbT")
+        self.assertEqual(meta["length"], 12)
+        my = pp.resolve_message_yaml(prof, "MSG_18FF0F19")
+        self.assertEqual(my["msg_id"], "0x18FF0F19")
+
+    def test_aliases(self):
+        prof = pp.create_project(self.tmp, "proj_al", "AL")
+        open(prof.aliases_path, "w", encoding="utf-8").write(
+            "aliases:\n  MySig: {signal: RealSig, msg_id: '0x18F345D0'}\n"
+            "  Short: {signal: LongName}\n")
+        al = pp.load_aliases(prof)
+        self.assertEqual(al["MySig"], ("RealSig", "0x18F345D0"))
+        self.assertEqual(al["Short"], ("LongName", ""))
+
+
+class TestCaseStore(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_store_")
+        self.prof = pp.create_project(self.tmp, "p", "P")
+        cases = {"cases": [
+            {"case_id": "M-001", "name": "功能A", "module": "模块M", "type": "N",
+             "level": "P0", "steps": [
+                 {"op": "tx", "action": "1.发送X = 1", "msg": "MSG_18FF0F19",
+                  "signal": "S1", "value": 1, "expect": "1.亮"}]},
+            {"case_id": "M-002", "name": "功能A--变体", "module": "模块M", "type": "N",
+             "level": "P1", "steps": [
+                 {"op": "tx", "action": "1.发送X = 2", "msg": "MSG_18FF0F19",
+                  "signal": "S1", "value": 2, "expect": "2.灭"}]},
+            {"case_id": "N-001", "name": "功能B", "module": "模块N", "type": "N",
+             "level": "P0", "steps": [
+                 {"op": "wait", "action": "1.观察", "duration_ms": 10,
+                  "expect": "1.正常"}]},
+        ]}
+        import yaml
+        os.makedirs(self.prof.cases_dir, exist_ok=True)
+        yaml.safe_dump(cases, open(os.path.join(self.prof.cases_dir,
+                                                "imported_20260101_000000.yaml"),
+                                   "w", encoding="utf-8"), allow_unicode=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_index_and_cache_invalidation(self):
+        store = ProjectStore(self.prof, OverridesStore(self.prof.overrides_path))
+        mods = store.modules()
+        self.assertEqual({m["module"] for m in mods}, {"模块M", "模块N"})
+        det = store.module_detail("模块M")
+        self.assertEqual(det["total"], 2)
+        self.assertEqual(len(det["groups"]), 1)        # "功能A" 与 "功能A--变体" 同组
+        self.assertEqual(det["groups"][0]["cases"][1]["variant"], "变体")
+        idx1 = store.snapshot()
+        idx2 = store.snapshot()
+        self.assertIs(idx1, idx2)                       # 命中缓存
+        # override 后失效并生效
+        store.overrides.set("M-001", [{"index": 1, "msg": "MSG_18FF0F19",
+                                       "signal": "S1", "value": 99}])
+        store.invalidate()
+        det2 = store.module_detail("模块M")
+        c = det2["groups"][0]["cases"][0]
+        self.assertTrue(c["overridden"])
+        self.assertEqual(c["steps"][0]["value"], 99)
+        # 生成临时用例集
+        path, n = store.build_selected_yaml(case_ids=["M-001", "M-002"])
+        self.assertEqual(n, 2)
+        self.assertTrue(os.path.isfile(path))
+        self.assertIn("runtime", path)
+        # 通过后自动运行下一条: 从所选用例起, 按模块显示顺序取到模块末尾
+        self.assertEqual(store.remaining_from("M-001"), ["M-001", "M-002"])
+        self.assertEqual(store.remaining_from("M-002"), ["M-002"])
+        self.assertEqual(store.remaining_from("N-001"), ["N-001"])
+        self.assertEqual(store.remaining_from("NO-SUCH"), ["NO-SUCH"])
+
+
+class TestImportThreshold(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_imp_")
+        self.prof = pp.create_project(self.tmp, "pi", "PI")
+        matrix = {"messages": {"AC1": {
+            "msg_id": "0x18FF0F19", "cycle_ms": 100, "dlc": 8,
+            "signals": {"CCU_ExtAmbT": {"start_bit": 24, "length": 12,
+                                        "scale": 0.1, "offset": -40,
+                                        "init": 0}}}},
+            "signal_index": {"CCU_ExtAmbT": "AC1"}}
+        pp.register_matrix(self.prof, "m.json", json.dumps(matrix).encode())
+        self.prof = pp.load_project("pi", self.tmp, refresh=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _make_xlsx(self, path):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果"])
+        ws.append(["T-001", "R1", "N", "温度阈值测试", "", "", "P0",
+                   "1.模拟发送CCU_ExtAmbT = 0xFFF\n2.模拟发送CCU_ExtAmbT ＞ 85℃",
+                   "1.显示--\n2.显示--"])
+        ws.append(["T-002", "R2", "N", "人工用例", "", "", "P0",
+                   "1.按OK键", "1.弹窗消失"])
+        wb.save(path)
+
+    def test_threshold_precheck_and_archive(self):
+        from xlsx_importer import import_xlsx
+        xlsx = os.path.join(self.tmp, "cases.xlsx")
+        self._make_xlsx(xlsx)
+        # 预置两份旧快照, keep_snapshots=1 → 归档
+        for stamp in ("20250101_000001", "20250101_000002"):
+            open(os.path.join(self.prof.cases_dir,
+                              f"imported_{stamp}.yaml"), "w").write("cases: []\n")
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx,
+                        archive_dir=self.prof.archive_dir, keep_snapshots=1,
+                        precheck_dir=self.prof.precheck_dir)
+        self.assertEqual(r["imported"], 2)
+        self.assertTrue(os.path.isfile(r["precheck_path"]))
+        self.assertTrue(r["archived"])
+        import yaml
+        data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+        c1 = [c for c in data["cases"] if c["name"] == "温度阈值测试"][0]
+        vals = [(s["op"], s.get("value")) for s in c1["steps"]]
+        self.assertEqual(vals[0], ("tx", 369.5))
+        self.assertEqual(vals[1][0], "tx")
+        self.assertAlmostEqual(vals[1][1], 85.1, places=6)
+        c2 = [c for c in data["cases"] if c["name"] == "人工用例"][0]
+        self.assertEqual(c2["steps"][0]["op"], "wait")
+        reasons = {it["reason"] for it in r["precheck"]["items"]}
+        self.assertIn("manual_point", reasons)
+        # 历史快照被归档, 只剩最新一份
+        left = [f for f in os.listdir(self.prof.cases_dir)
+                if f.startswith("imported_")]
+        self.assertEqual(len(left), 1)
+        self.assertTrue(os.listdir(self.prof.archive_dir))
+
+
+class FakeProc:
+    """测试用假子进程: 输出完脚本行后阻塞, 直到测试调用 release() 才退出"""
+    def __init__(self, lines):
+        import threading
+        self._lines = list(lines)
+        self.stdin = FakePipe()
+        self.stdout = self
+        self.pid = 0
+        self.returncode = 0
+        self.release = threading.Event()
+
+    def readline(self):
+        if self._lines:
+            return (self._lines.pop(0) + "\n").encode("utf-8")
+        self.release.wait(timeout=5)
+        return b""
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        pass
+
+
+class FakePipe:
+    def __init__(self):
+        self.written = []
+
+    def write(self, b):
+        self.written.append(b.decode())
+
+    def flush(self):
+        pass
+
+
+class TestRunManager(unittest.TestCase):
+    def test_log_buffer_seq_and_reset(self):
+        lb = LogBuffer(maxlen=5)
+        for i in range(3):
+            lb.push(f"L{i}")
+        lines, nxt, reset = lb.snapshot(0)
+        self.assertEqual(lines, ["L0", "L1", "L2"])
+        self.assertEqual(nxt, 3)
+        self.assertFalse(reset)
+        lb.push("L3")
+        lines, nxt, reset = lb.snapshot(nxt)
+        self.assertEqual(lines, ["L3"])
+        self.assertEqual(nxt, 4)
+        for i in range(10):
+            lb.push(f"X{i}")
+        lines, nxt, reset = lb.snapshot(4)        # 已落后于缓冲区
+        self.assertTrue(reset)
+        self.assertEqual(len(lines), 5)
+        self.assertEqual(nxt, lb._seq)
+
+    def test_ownership_queue_and_confirm(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        made = []
+
+        def fake_spawn(req):
+            p = FakeProc(["★ 用例 C-001 名称 — 信号模拟已执行",
+                          "★ 期望: 1.亮",
+                          "★ 判定: p=通过(下一条)  f=失败  r=重试  s=停止",
+                          "===== 结果: 1/1 用例通过 ====="])
+            made.append(p)
+            return p
+
+        rm._spawn = fake_spawn
+        reqA = RunRequest(run_id=rm.new_run_id(), project_id="p", owner_id="A",
+                          owner_label="Alice", label="t1")
+        res = rm.submit(reqA)
+        self.assertEqual(res["status"], "started")
+        # 等待假进程输出到用例级确认(进程保持运行, 阻塞在 release 上)
+        for _ in range(40):
+            if rm.confirm_prompt:
+                break
+            time.sleep(0.05)
+        self.assertEqual(rm.confirm_kind, "case")
+        # 归属: B 不能判定/停止
+        resB = rm.answer("B", "p")
+        self.assertEqual(resB["code"], "NOT_OWNER")
+        self.assertEqual(rm.stop("B")["code"], "NOT_OWNER")
+        # A 可以判定
+        self.assertTrue(rm.answer("A", "p")["ok"])
+        # 排队: 当前仍在运行
+        reqB = RunRequest(run_id=rm.new_run_id(), project_id="p", owner_id="B",
+                          owner_label="Bob", label="t2")
+        resB2 = rm.submit(reqB)
+        self.assertEqual(resB2["status"], "queued")
+        self.assertEqual(resB2["position"], 1)
+        snap = rm.snapshot("B", 0)
+        self.assertEqual(len(snap["queue"]), 1)
+        self.assertTrue(snap["queue"][0]["mine"])
+        self.assertFalse(rm.cancel_queued("A", reqB.run_id)["ok"])  # 非本人不可取消
+        self.assertTrue(rm.cancel_queued("B", reqB.run_id)["ok"])
+        # 放行假进程 → 运行结束
+        made[0].release.set()
+        for _ in range(40):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        self.assertFalse(rm.running)
+        rm.shutdown()
+
+    def test_error_surfacing(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+
+        def fake_spawn(req):
+            p = FakeProc([
+                "10:00:01 WARNING ic_popup.zlg: 通道打开失败(第1次): "
+                "ZCAN_StartCAN失败 channel=0 — 2s后重试",
+                "RuntimeError: ZCAN_StartCAN失败 channel=0 | 已重试6次仍失败",
+            ])
+            p.returncode = 1
+            p.release.set()
+            return p
+
+        rm._spawn = fake_spawn
+        req = RunRequest(run_id=rm.new_run_id(), project_id="p",
+                         owner_id="A", owner_label="Alice")
+        rm.submit(req)
+        for _ in range(40):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        snap = rm.snapshot("A", 0)
+        self.assertIn("ZCAN_StartCAN失败", snap["last_error"])
+        self.assertEqual(snap["exit_code"], 1)
+        self.assertFalse(snap["running"])
+        rm.shutdown()
+
+
+class TestImportTimeout(unittest.TestCase):
+    """报文超时/丢失步骤 → stop_tx 自动模拟:
+    ＜ 阈值 → 停发 0.6×阈值(不触发超时); ≥ 阈值 → 停发 max(阈值, 周期×15)+200ms"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_to_")
+        self.prof = pp.create_project(self.tmp, "pt", "PT")
+        matrix = {"messages": {
+            "AC1": {"msg_id": "0x18FF0F19", "cycle_ms": 100, "dlc": 8,
+                    "signals": {"CCU_ExtAmbT": {"start_bit": 24, "length": 12,
+                                                "scale": 0.1, "offset": -40, "init": 0}}},
+            "BMS": {"msg_id": "0x18FF30F3", "cycle_ms": 100, "dlc": 8,
+                    "signals": {"BMS_BatSOC": {"start_bit": 0, "length": 8,
+                                               "scale": 1, "offset": 0, "init": 0}}}},
+            "signal_index": {"CCU_ExtAmbT": "AC1", "BMS_BatSOC": "BMS"}}
+        pp.register_matrix(self.prof, "m.json", json.dumps(matrix).encode())
+        self.prof = pp.load_project("pt", self.tmp, refresh=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _make_xlsx(self, path, rows):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果"])
+        for r in rows:
+            ws.append(r)
+        wb.save(path)
+
+    def test_timeout_conversion(self):
+        from xlsx_importer import import_xlsx
+        xlsx = os.path.join(self.tmp, "to.xlsx")
+        self._make_xlsx(xlsx, [
+            ["T-1", "R1", "N", "温度信号丢失", "", "1.电压24v\n2.IGN ON\n3.信号定义：CCU_ExtAmbT，0x18FF0F19,周期100ms",
+             "P0",
+             "1.模拟发送CCU_ExtAmbT = 35℃\n2.报文超时＜TMsg_Cyclex10（1000ms）\n"
+             "3.报文超时≥TMsg_Cyclex10（1000ms）\n4.重新发送CCU_ExtAmbT = 35℃",
+             "1.35℃\n2.35℃\n3.--\n4.35℃"],
+            ["T-2", "R2", "N", "SOC毫秒阈值", "", "1.电压24v\n3.信号定义：BMS_BatSOC，0x18FF30F3,周期100ms",
+             "P0", "1.模拟发送BMS_BatSOC =10%\n2.报文超时＜5000ms\n3.报文超时≥ 5000ms",
+             "1.10%\n2.10%\n3.--"],
+            ["T-3", "R3", "N", "无前提ID", "", "1.电压24v", "P0",
+             "1.模拟发送CCU_ExtAmbT = 35℃\n2.报文超时≥ 1000ms", "1.35℃\n2.--"],
+        ])
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx,
+                        precheck_dir=self.prof.precheck_dir)
+        import yaml
+        data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+        by_name = {c["name"]: c for c in data["cases"]}
+        # T-1: ＜ → 600ms; ≥ → max(1000, 100*15)+200 = 1700ms
+        s1 = by_name["温度信号丢失"]["steps"]
+        self.assertEqual([s["op"] for s in s1],
+                         ["tx", "stop_tx", "stop_tx", "resume_tx", "tx"])
+        self.assertEqual(s1[1]["msg"], "MSG_18FF0F19")
+        self.assertEqual(s1[1]["duration_ms"], 600)
+        self.assertEqual(s1[2]["msg"], "MSG_18FF0F19")
+        self.assertEqual(s1[2]["duration_ms"], 1700)
+        self.assertEqual(s1[4]["msg"], "MSG_18FF0F19")
+        # T-2: 5000ms 阈值: ＜ → 3000ms; ≥ → max(5000, 1500)+200 = 5200ms
+        s2 = by_name["SOC毫秒阈值"]["steps"]
+        self.assertEqual([s["op"] for s in s2],
+                         ["tx", "stop_tx", "stop_tx", "resume_tx"])
+        self.assertEqual(s2[1]["msg"], "MSG_18FF30F3")
+        self.assertEqual(s2[1]["duration_ms"], 3000)
+        self.assertEqual(s2[2]["duration_ms"], 5200)
+        # T-3: 前提无ID → 用上一条tx的报文兜底
+        s3 = by_name["无前提ID"]["steps"]
+        self.assertEqual(s3[1]["op"], "stop_tx")
+        self.assertEqual(s3[1]["msg"], "MSG_18FF0F19")
+        self.assertEqual(s3[1]["duration_ms"], 1700)
+        # 不再有"报文未定位"预检项
+        reasons = {it["reason"] for it in r["precheck"]["items"]}
+        self.assertNotIn("message_not_found", reasons)
+
+
+class TestZlgRetry(unittest.TestCase):
+    """ZLG通道打开重试/取消/冷却(不碰硬件: monkeypatch _open_once)"""
+
+    def setUp(self):
+        import zlg_interface as z
+        self.z = z
+        z.clear_cancel()
+        self._old_delays = z.ZlgCanBus.RETRY_DELAYS
+        z.ZlgCanBus.RETRY_DELAYS = (0.01, 0.01, 0.01)
+
+    def tearDown(self):
+        self.z.ZlgCanBus.RETRY_DELAYS = self._old_delays
+        self.z.clear_cancel()
+
+    def test_retry_then_success(self):
+        bus = self.z.ZlgCanBus(cooldown_s=0)
+        calls = {"n": 0}
+
+        def fake_open():
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise RuntimeError("ZCAN_StartCAN失败")
+
+        bus._open_once = fake_open
+        bus.open(retries=3)
+        self.assertEqual(calls["n"], 3)
+
+    def test_retry_exhausted_message(self):
+        bus = self.z.ZlgCanBus(cooldown_s=0)
+
+        def fake_open():
+            raise RuntimeError("ZCAN_StartCAN失败")
+
+        bus._open_once = fake_open
+        with self.assertRaises(RuntimeError) as cm:
+            bus.open(retries=2)
+        msg = str(cm.exception)
+        self.assertIn("已重试2次", msg)
+        self.assertIn("virtual", msg)
+
+    def test_cancel_interrupts_retry(self):
+        bus = self.z.ZlgCanBus(cooldown_s=0)
+
+        def fake_open():
+            raise RuntimeError("ZCAN_StartCAN失败")
+
+        bus._open_once = fake_open
+        self.z.ZlgCanBus.RETRY_DELAYS = (30.0, 30.0)
+        self.z.request_cancel()
+        t0 = time.time()
+        with self.assertRaises(self.z.ZlgCancelled) as cm:
+            bus.open(retries=2)
+        self.assertLess(time.time() - t0, 2.0)
+        self.assertIn("取消", str(cm.exception))
+
+    def test_cooldown_wait_is_cancellable(self):
+        self.z._write_last_close(time.time())
+        bus = self.z.ZlgCanBus(cooldown_s=30.0)
+        self.z.request_cancel()
+        t0 = time.time()
+        with self.assertRaises(self.z.ZlgCancelled):
+            bus.open(retries=1)
+        self.assertLess(time.time() - t0, 2.0)
+
+    def test_custom_retry_delays(self):
+        bus = self.z.ZlgCanBus(cooldown_s=0, retry_delays=(0.01, 0.01))
+        self.assertEqual(bus.retry_delays, (0.01, 0.01))
+        calls = {"n": 0}
+
+        def fake_open():
+            calls["n"] += 1
+            if calls["n"] < 2:
+                raise RuntimeError("ZCAN_StartCAN失败")
+
+        bus._open_once = fake_open
+        bus.open()
+        self.assertEqual(calls["n"], 2)
+
+    def test_owner_file(self):
+        self.z._write_owner()
+        try:
+            with open(self.z._OWNER_FILE) as f:
+                parts = f.read().split()
+            self.assertEqual(int(parts[0]), os.getpid())
+            self.assertEqual(self.z._other_owner(), "")   # 自己不算"其他进程"
+        finally:
+            self.z._clear_owner()
+        self.assertFalse(os.path.exists(self.z._OWNER_FILE))
+
+
+class TestRunManagerRetry(unittest.TestCase):
+    def test_retry_last(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+
+        def fake_spawn(req):
+            p = FakeProc(["===== 结果: 1/1 用例通过 ====="])
+            p.release.set()
+            return p
+
+        rm._spawn = fake_spawn
+        req = RunRequest(run_id=rm.new_run_id(), project_id="p",
+                         owner_id="A", owner_label="Alice",
+                         case_filter="imported", interface="virtual",
+                         label="filter=imported")
+        rm.submit(req)
+        for _ in range(40):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        self.assertTrue(rm.snapshot("B", 0)["can_retry"])
+        res = rm.retry_last("B", "Bob")
+        self.assertEqual(res["status"], "started")
+        self.assertNotEqual(res["run_id"], req.run_id)
+        self.assertEqual(res["owner"], "B")
+        last = rm.last_request
+        self.assertEqual(last.case_filter, "imported")
+        self.assertEqual(last.interface, "virtual")
+        for _ in range(40):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        rm.shutdown()
+
+
+class TestRunManagerRetrying(unittest.TestCase):
+    def test_retrying_flag(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+
+        def fake_spawn(req):
+            return FakeProc([
+                "10:00:01 WARNING ic_popup.zlg: 通道打开失败(第1/4次): "
+                "ZCAN_StartCAN失败 — 1.5s后重试"])
+
+        rm._spawn = fake_spawn
+        req = RunRequest(run_id=rm.new_run_id(), project_id="p",
+                         owner_id="A", owner_label="Alice")
+        rm.submit(req)
+        s = rm.snapshot("A", 0)
+        for _ in range(40):
+            s = rm.snapshot("A", 0)
+            if s["last_error"]:
+                break
+            time.sleep(0.05)
+        self.assertTrue(s["retrying"])
+        self.assertIn("通道打开失败", s["last_error"])
+        rm.proc.release.set()
+        for _ in range(40):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        s = rm.snapshot("A", 0)
+        self.assertFalse(s["retrying"])
+        rm.shutdown()
+
+
+class TestBackgroundTx(unittest.TestCase):
+    """伴随持续发送报文: IC常显 充电界面用例全程同时发送网关NM报文 0x18FFA0D0"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_bg_")
+        self.prof = pp.create_project(self.tmp, "pbg", "PBG")
+        matrix = {"messages": {
+            "CCU_NM": {"msg_id": "0x18FFA0D0", "cycle_ms": 500, "dlc": 8,
+                       "signals": {"CCU_SourceNID": {"start_bit": 0, "length": 8,
+                                                     "scale": 1, "offset": 0, "init": 0}}},
+            "BMS": {"msg_id": "0x18FF06F3", "cycle_ms": 100, "dlc": 8,
+                    "signals": {"BMS_ChgSts": {"start_bit": 0, "length": 4,
+                                               "scale": 1, "offset": 0, "init": 0}}}},
+            "signal_index": {"CCU_SourceNID": "CCU_NM", "BMS_ChgSts": "BMS"}}
+        pp.register_matrix(self.prof, "m.json", json.dumps(matrix).encode())
+        # 写入 background_tx 规则
+        p = self.prof.project_yaml_path
+        import yaml
+        d = yaml.safe_load(open(p, encoding="utf-8"))
+        d["background_tx"] = [{"match": {"module": "IC常显",
+                                         "name_contains": "充电界面"},
+                               "msgs": ["MSG_18FFA0D0"]}]
+        with open(p, "w", encoding="utf-8") as f:
+            yaml.safe_dump(d, f, allow_unicode=True, sort_keys=False)
+        self.prof = pp.load_project("pbg", self.tmp, refresh=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_match_rules(self):
+        rules = pp.load_background_rules(self.prof)
+        self.assertEqual(pp.match_background_msgs(rules, "IC常显", "充电界面--充电状态"),
+                         ["MSG_18FFA0D0"])
+        self.assertEqual(pp.match_background_msgs(rules, "IC常显", "车外温度信号丢失"), [])
+        self.assertEqual(pp.match_background_msgs(rules, "IC量表", "充电界面--xx"), [])
+        # legacy 默认档案自带该规则
+        legacy_rules = [dict(r) for r in pp.DEFAULT_BACKGROUND_TX]
+        self.assertEqual(pp.match_background_msgs(legacy_rules, "IC常显", "充电界面--电量SOC"),
+                         ["MSG_18FFA0D0"])
+
+    def test_import_attaches_bg_msgs(self):
+        from xlsx_importer import import_xlsx
+        import openpyxl
+        import yaml
+        xlsx = os.path.join(self.tmp, "bg.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC常显"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果"])
+        ws.append(["A1", "R1", "N", "充电界面--充电状态", "", "", "P0",
+                   "1.模拟发送BMS_ChgSts = 2", "1.显示充电中"])
+        ws.append(["A2", "R2", "N", "车外温度信号丢失", "", "", "P0",
+                   "1.模拟发送BMS_ChgSts = 1", "1.显示温度"])
+        wb.save(xlsx)
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx)
+        data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+        by_name = {c["name"]: c for c in data["cases"]}
+        self.assertEqual(by_name["充电界面--充电状态"].get("bg_msgs"), ["MSG_18FFA0D0"])
+        self.assertNotIn("bg_msgs", by_name["车外温度信号丢失"])
+        # 伴随报文定义写入 yaml messages 段
+        msg_names = {m["name"] for m in (data.get("messages") or [])}
+        self.assertIn("MSG_18FFA0D0", msg_names)
+
+    def test_runner_enables_bg_msgs(self):
+        from runner import PopupTestRunner, CaseResult
+
+        class FakeCan:
+            def __init__(self):
+                self.enabled = []
+            def enable_only(self, names, reset=True):
+                self.enabled = list(names)
+            def tx_signal(self, msg, sig, val):
+                pass
+            def stop_tx(self, msg):
+                pass
+            def resume_tx(self, msg):
+                pass
+            def clear_signals(self, msg):
+                pass
+            def resume_all(self):
+                pass
+            registered = []
+
+        can = FakeCan()
+        runner = PopupTestRunner(can, None, {"step_interval_ms": 0}, manual=True)
+        cr = CaseResult(case_id="IC常显-061", name="充电界面--充电状态",
+                        case_type="N", level="P0")
+        steps = [{"op": "tx", "action": "1.发送", "msg": "MSG_18FF06F3",
+                  "signal": "BMS_ChgSts", "value": 2, "expect": "1.充电中"},
+                 {"op": "wait", "action": "2.等待", "duration_ms": 1, "expect": ""}]
+        runner.run_case(cr, steps, extra_msgs=["MSG_18FFA0D0"])
+        self.assertIn("MSG_18FF06F3", runner._case_msgs)
+        self.assertIn("MSG_18FFA0D0", runner._case_msgs)
+        self.assertIn("MSG_18FFA0D0", can.enabled)   # 用例结束恢复时仍包含伴随报文
+        self.assertTrue(cr.passed)
+
+
+class TestStopRelease(unittest.TestCase):
+    """停止测试 = 断开CAN连接/释放接口(含空闲时清理残留进程)"""
+
+    def test_stop_when_idle_releases(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        res = rm.stop("A")
+        self.assertTrue(res["ok"])
+        self.assertTrue(res.get("released"))
+        self.assertIn("断开CAN连接", res.get("message", ""))
+        rm.shutdown()
+
+    def test_cleanup_orphan_process(self):
+        import subprocess
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        p = subprocess.Popen([sys.executable, "-c",
+                              "import time; time.sleep(60)"])
+        try:
+            rm._register_pid(p.pid, "orphan")
+            res = rm.stop("A")            # 空闲点停止 → 清理残留进程, 释放接口
+            self.assertTrue(res["ok"])
+            self.assertIn(p.pid, res.get("killed") or [])
+            p.wait(timeout=8)
+            self.assertFalse(os.path.exists(rm._pid_file(p.pid)))
+        finally:
+            if p.poll() is None:
+                p.kill()
+        rm.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()

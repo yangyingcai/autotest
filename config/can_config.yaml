@@ -14,8 +14,9 @@ can:
   #   socketcan - Linux SocketCAN                 channel=can0
   interface: virtual
   channel: PCAN_USBBUS1
-  bitrate: 500000            # CAN 波特率 500k（用户要求）
-  fd: false                  # 经典CAN
+  bitrate: 500000            # CAN/CANFD仲裁段波特率 500k（用户要求）
+  fd: false                  # false=经典CAN; true=CANFD(启用数据段波特率dbitrate)
+  dbitrate: 2000000          # CANFD数据段波特率(bps): 1M/2M/4M/5M (USBCANFD-200U最高5M)
   # 扩展帧标志: 报文ID ≥ 0x80000000 视为29位扩展帧（0x18F345D0为29位扩展帧）
   extended_default: true
   dlc: 8
@@ -27,6 +28,10 @@ can:
   #     dll_path: ""              # 留空自动找 E:\ZXDoc\zlgcan.dll → E:\ZCANPRO\zlgcan.dll
   zlg:
     dll_path: ""
+    cooldown_s: 3              # 关闭后冷却秒数(刚关闭立刻重开易 StartCAN=0)
+    # 通道打开失败退避重试(秒): 默认约20秒快速失败; 设备自愈约1~2分钟,
+    # 想自动等自愈可加长, 如 [2, 4, 8, 16, 30, 30]
+    retry_delays: [1.5, 3, 6, 10]
 
   # TX报文周期发送引擎
   tx:
@@ -117,6 +122,7 @@ timing:
   # 注: OK键消除逻辑已按需求移除(2026-09-07), 弹窗消除仅由信号/时长驱动
   recover_window_ms: 500     # 信号恢复后弹窗重现窗口
   bus_off_recover_ms: 150    # 总线off后恢复发送的等待
+  step_interval_ms: 2500     # 用例步骤间等待(2~3s, 给实机仪表响应/测试员观察每步效果)
 
 # ---------------- CAN超时阈值（模板A/B: CAN超时策略） ----------------
 timeout_policy:

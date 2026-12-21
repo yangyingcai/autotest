@@ -1,0 +1,50 @@
+# 徐工 E20(默认项目) - 引用既有根目录数据
+schema_version: 1
+id: xcmg_e20
+name: 徐工新能源 E20 座舱域
+storage_mode: legacy
+legacy:
+  cases_dir: cases
+  reports_dir: reports
+  overrides: config/signal_overrides.yaml
+  uploads_dir: reports/uploads
+sources:
+  use_builtin_aliases: true
+  use_builtin_matrix: true
+  use_builtin_popup_db: true
+modules:
+  whitelist:
+  - IC指示灯及报警灯
+  - IC报警弹窗
+  - IC报警音
+  - IC菜单设置
+  - IC常显
+  - 电源管理
+  - IC智能驾驶
+  - IC自检和开机动画
+  - IC量表
+  - IC多屏互动
+  order:
+  - IC指示灯及报警灯
+  - IC报警弹窗
+  - IC报警音
+  - IC菜单设置
+  - IC常显
+  - 电源管理
+  - IC智能驾驶
+  - IC自检和开机动画
+  - IC量表
+  - IC多屏互动
+background_tx:
+- match:
+    module: IC常显
+    name_contains: 充电界面
+  msgs:
+  - MSG_18FFA0D0
+report:
+  retention:
+    keep_last: 0
+    max_total_mb: 0
+import:
+  only_simulatable: true
+  keep_snapshots: 0

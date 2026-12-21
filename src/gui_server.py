@@ -1,1055 +1,802 @@
 # -*- coding: utf-8 -*-
 """
-IC自动化测试平台 - Web GUI
+IC自动化测试平台 - Web GUI 服务
 ==================================
-零依赖(标准库http.server)的本地控制界面, 测试员浏览器点按钮即可跑测试:
+零依赖(标准库http.server)的本地控制界面, 支持多项目档案与多人共享台架:
 
-    python src/gui_server.py            # 打开 http://localhost:8600
+    python src/gui_server.py [--host 0.0.0.0] [--port 8600] [--data-dir D]
+                             [--project ID] [--admin-token T] [--no-browser]
 
-功能:
-  · 用例浏览(内置222条 + 导入的xlsx用例)
-  · **xlsx用例导入**: 上传《IC报警弹窗测试用例》xlsx → 自动解析各模块 →
-    过滤可模拟用例 → 生成cases/imported_*.yaml → 直接执行
-  · 一键启动测试: 全量/按文件过滤/单用例, 三种模式(半自动manual/全自动simulator/真机ocr)
-  · 实时日志流(执行进度、人工确认提示同步显示)
-  · 步骤级人工确认: 页面点 符合/不符合/跳过
-  · **用例级确认(通过/重试/停止)**: 每条用例CAN信号模拟执行完后暂停,
-    通过→下一条 / 重试→重跑本条 / 停止→结束
-  · 报告列表: 每次运行的MD/HTML/JSON链接
+配置优先级: CLI > 环境变量(IC_AUTOTEST_HOST/PORT/DATA_DIR/PROJECT/ADMIN_TOKEN)
+            > <data_root>/config/server.yaml > 仓库 config/server.yaml
+
+模块划分:
+  project_profile.py  项目档案(多项目: DBC/矩阵/别名/弹窗规则/用例/报告)
+  case_store.py       用例索引内存缓存(接口热调用 <50ms)
+  run_manager.py      运行归属/排队/日志序号/优雅停止
+  xlsx_importer.py    灵活转换(阈值换算/预检报告/归档)
 """
 from __future__ import annotations
 
-import glob
+import argparse
 import json
 import logging
 import os
-import queue
 import re
-import subprocess
 import sys
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PORT = 8600
+import runtime as rt                                             # noqa: E402
+import project_profile as pp                                     # noqa: E402
+from case_store import ProjectStore                              # noqa: E402
+from conversion import ConversionContext                         # noqa: E402
+from run_manager import RunManager, RunRequest                   # noqa: E402
+from signal_overrides import OverridesStore, normalize_value    # noqa: E402
+from xlsx_importer import import_xlsx                            # noqa: E402
+
+BASE = rt.CODE_ROOT
+WEB_DIR = rt.resource_path("src", "web")
 log = logging.getLogger("ic_popup.gui")
 
-# ---------------------------------------------------------------- 全局状态
-
-STATE = {
-    "running": False,
-    "case_filter": "",
-    "mode": "manual",
-    "interface": "zlg",
-    "channel": "0",
-    "proc": None,          # 测试子进程
-    "proc_pipe": None,     # stdin管道(喂人工确认y/n)
-    "started_at": "",
-    "last_report": "",
-    "result_line": "",
-    "confirm_prompt": "",  # 当前人工确认提示(空=无等待中的确认)
-    "confirm_kind": "",    # confirm类型: step(步骤级y/n) / case(用例级p/r/s)
-    "last_import": {},     # 最近一次xlsx导入结果
-}
-LOCK = threading.Lock()
-LOG_LINES: list = []       # 日志环形缓冲
-LOG_MAX = 3000
+APP: "AppState" = None
 
 
-def push_log(line: str) -> None:
-    with LOCK:
-        LOG_LINES.append(line)
-        if len(LOG_LINES) > LOG_MAX:
-            del LOG_LINES[:len(LOG_LINES) - LOG_MAX]
+# ---------------------------------------------------------------- app state
 
+class AppState:
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.data_root = cfg["data_root"]
+        self.lock = threading.RLock()
+        self.pinned_project = cfg.get("project") or ""
+        self.runs = RunManager(rt.CODE_ROOT, self.data_root,
+                               queue_enabled=cfg["queue"]["enabled"],
+                               queue_max=cfg["queue"]["max_len"])
+        self.profile = None
+        self.store = None
+        self.last_precheck: dict = {}
+        self.load_project(self.pinned_project or None)
 
-def set_confirm(prompt: str) -> None:
-    with LOCK:
-        STATE["confirm_prompt"] = prompt
-        STATE["confirm_kind"] = "step"
-    if prompt:
-        push_log("\n=== 【人工确认】" + prompt + " → 请在页面上点击判定 ===")
-
-
-def set_case_confirm(case_id: str, name: str, verdict: str, expects: list) -> None:
-    with LOCK:
-        STATE["confirm_prompt"] = (
-            f"用例 {case_id} {name} — 信号模拟已执行, 请观察实机仪表屏。"
-            + (" | ".join(f"期望: {e}" for e in expects[:4])))
-        STATE["confirm_kind"] = "case"
-    push_log("\n=== 【用例级确认】等待判定: 通过/重试/停止 ===")
-
-
-def answer_case_confirm(ans: str) -> None:
-    """用例级确认: GUI向子进程stdin注入 p/r/s (控制台_case_confirm的input读取)"""
-    with LOCK:
-        pipe = STATE.get("proc_pipe")
-        STATE["confirm_prompt"] = ""
-        STATE["confirm_kind"] = ""
-    if pipe is not None:
+    def load_project(self, project_id=None):
+        prof = pp.load_project(project_id or None, self.data_root, refresh=True)
+        store = ProjectStore(prof, OverridesStore(prof.overrides_path))
+        with self.lock:
+            self.profile = prof
+            self.store = store
+        # 启动时按项目保留策略清理一次旧报告
         try:
-            pipe.write((ans + "\n").encode())
-            pipe.flush()
-            push_log(f"(用例级判定已提交: {ans})")
+            ret = prof.retention
+            if ret["keep_last"] or ret["max_total_mb"]:
+                rt.prune_reports(prof.reports_dir, ret["keep_last"],
+                                 ret["max_total_mb"])
         except Exception as e:                    # noqa: BLE001
-            push_log(f"(判定提交失败: {e})")
+            log.warning("报告清理失败(忽略): %s", e)
+        return prof
 
+    def current(self):
+        with self.lock:
+            return self.profile, self.store
 
-def import_xlsx_file(filename: str) -> dict:
-    """导入上传的xlsx(已在reports/uploads/) → cases/imported_*.yaml
-    若已上传DBC, 同步做用例-DBC交叉验证"""
-    from xlsx_importer import import_xlsx
-    up = os.path.join(BASE, "reports", "uploads", filename)
-    r = import_xlsx(up, dbc_path=STATE.get("dbc_path"))
-    # DBC交叉验证(已上传DBC时)
-    dbc_path = STATE.get("dbc_path")
-    if dbc_path:
-        try:
-            from dbc_importer import parse_dbc, verify_cases
-            dbc = parse_dbc(dbc_path)
-            import yaml as _yaml
-            data = _yaml.safe_load(open(r["yaml"], encoding="utf-8")) or {}
-            vrs = verify_cases(dbc, data.get("cases", []))
-            n_ok = sum(1 for v in vrs if v.status == "OK")
-            n_w = sum(1 for v in vrs if v.status == "WARN")
-            n_f = sum(1 for v in vrs if v.status == "FAIL")
-            r["dbc_verify"] = {"dbc": os.path.basename(dbc_path),
-                               "ok": n_ok, "warn": n_w, "fail": n_f,
-                               "fails": [{"case_id": v.case_id,
-                                          "details": [d["detail"] for d in v.details[:2]]}
-                                         for v in vrs if v.status == "FAIL"][:20]}
-            push_log(f"=== DBC交叉验证: OK {n_ok} / WARN {n_w} / FAIL {n_f} "
-                     f"(FAIL=报文或信号不在DBC, 详见导入结果) ===")
-        except Exception as e:                    # noqa: BLE001
-            push_log(f"DBC交叉验证失败: {e}")
-    with LOCK:
-        STATE["last_import"] = r
-    mods = r.get("modules", {})
-    push_log(f"\n=== xlsx导入完成: {os.path.basename(filename)} → "
-             f"{r['imported']}条用例 (跳过{len(r['skipped'])}), "
-             f"自动操作{r['total_auto_ops']}个, 人工点{r['total_manual_points']}个 ===")
-    push_log("模块分布: " + ", ".join(f"{k}({v})" for k, v in mods.items()))
-    push_log(f"导入文件: {os.path.basename(r['yaml'])} — 过滤框输入 imported 即可执行")
-    return r
-
-
-def upload_dbc_file(filename: str) -> dict:
-    """解析上传的DBC, 存STATE供用例交叉验证; 返回统计"""
-    from dbc_importer import parse_dbc
-    p = os.path.join(BASE, "reports", "uploads", filename)
-    dbc = parse_dbc(p)
-    with LOCK:
-        STATE["dbc_path"] = p
-        STATE["dbc_stats"] = {"messages": dbc.message_count,
-                              "signals": dbc.signal_count,
-                              "name": filename}
-    push_log(f"\n=== DBC导入解析完成: {filename} → "
-             f"{dbc.message_count}报文 / {dbc.signal_count}信号 ===")
-    return {"messages": dbc.message_count, "signals": dbc.signal_count}
-
-
-def _latest_case_paths() -> list:
-    """当前有效用例来源: 最新一份导入xlsx; 未导入时回退全部cases/*.yaml"""
-    yamls = sorted(glob.glob(os.path.join(BASE, "cases", "imported_*.yaml")))
-    if yamls:
-        return yamls[-1:]
-    return sorted(glob.glob(os.path.join(BASE, "cases", "*.yaml")))
-
-
-# 仪表模块白名单(只保留这些模块, 其余不展示)
-INSTRUMENT_MODULES = [
-    "IC指示灯及报警灯", "IC报警弹窗", "IC报警音", "IC菜单设置", "IC常显",
-    "电源管理", "IC智能驾驶", "IC自检和开机动画", "IC量表", "IC多屏互动",
-]
-
-
-def _instrument_order(module: str) -> int:
-    for i, m in enumerate(INSTRUMENT_MODULES):
-        if module == m or module.startswith(m):
-            return i
-    return len(INSTRUMENT_MODULES)
-
-
-def list_modules() -> list:
-    """从最新一份导入的xlsx用例统计仪表模块列表(含各模块功能数, 仅白名单模块)"""
-    mods = {}
-    funcs = {}
-    for path in _latest_case_paths():
-        try:
-            import yaml
-            data = yaml.safe_load(open(path, encoding="utf-8")) or {}
-            for c in data.get("cases", []):
-                m = c.get("module", "其他/通用")
-                if _instrument_order(m) >= len(INSTRUMENT_MODULES):
-                    continue
-                mods[m] = mods.get(m, 0) + 1
-                base = (c.get("name", "") or "").split("--")[0].strip()
-                funcs.setdefault(m, set()).add(base)
-        except Exception:                         # noqa: BLE001
-            pass
-    return [{"module": k, "count": v, "funcs": len(funcs.get(k, ()))}
-            for k, v in sorted(mods.items(),
-                               key=lambda kv: (_instrument_order(kv[0]), -kv[1]))]
-
-
-def _popup_texts_for_case(c: dict) -> list:
-    """从popup_db规则反查该用例步骤触发的弹窗文案(仅展示用)"""
-    try:
-        from popup_db import POPUP_RULES
-    except Exception:                             # noqa: BLE001
-        return []
-    out = []
-    for st in c.get("steps", []):
-        msg, sig = st.get("msg"), st.get("signal")
-        if not msg or not sig:
-            continue
-        val = st.get("value")
-        rule = POPUP_RULES.get(f"{msg}.{sig}@{val}") if val is not None else None
-        if rule is None:
-            rule = POPUP_RULES.get(f"{msg}.{sig}")
-        if rule and (rule.get("trigger") is None or val is None
-                     or rule.get("trigger") == val):
-            text = rule.get("text")
-            if text and text not in out:
-                out.append(text)
-    return out
-
-
-def list_module_detail(module: str) -> dict:
-    """某模块下按"指示灯/弹窗功能"分组列出全部用例
-    用例名形如 "安全带未系指示灯--IGN", 以 -- 前的名称作为分组名"""
-    import yaml as _yaml
-    groups = {}
-    order = []
-    total = 0
-    for path in _latest_case_paths():
-        try:
-            data = _yaml.safe_load(open(path, encoding="utf-8")) or {}
-        except Exception:                         # noqa: BLE001
-            continue
-        for c in data.get("cases", []):
-            if c.get("module") != module:
-                continue
-            name = c.get("name", "")
-            base, _, variant = name.partition("--")
-            base = base.strip() or name
-            variant = variant.strip()
-            if base not in groups:
-                groups[base] = {"name": base, "cases": []}
-                order.append(base)
-            stats = c.get("_stats", {})
-            sigs = []
-            for st in c.get("steps", []):
-                s = st.get("signal")
-                if s and s not in sigs:
-                    sigs.append(s)
-            groups[base]["cases"].append({
-                "case_id": c.get("case_id", ""),
-                "name": name,
-                "variant": variant,
-                "type": c.get("type", "N"),
-                "level": c.get("level", "P0"),
-                "steps": len(c.get("steps", [])),
-                "auto_ops": stats.get("auto_ops", 0),
-                "manual_points": stats.get("manual_points", 0),
-                "signals": sigs,
-                "popups": _popup_texts_for_case(c),
-                "file": os.path.basename(path),
-            })
-            total += 1
-    out = [groups[k] for k in order]
-    for g in out:
-        g["count"] = len(g["cases"])
-    return {"module": module, "total": total, "groups": out}
-
-
-def _write_selected_cases(picked: list) -> str:
-    """把选中的用例写成 cases/selected_<时间>.yaml(清理旧selected), 返回文件名"""
-    import yaml as _yaml
-    from datetime import datetime
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    sel_path = os.path.join(BASE, "cases", f"selected_{stamp}.yaml")
-    with open(sel_path, "w", encoding="utf-8") as f:
-        _yaml.safe_dump({"cases": picked}, f, allow_unicode=True, sort_keys=False)
-    for old in glob.glob(os.path.join(BASE, "cases", "selected_*.yaml")):
-        if os.path.abspath(old) != os.path.abspath(sel_path):
+    def switch_project(self, project_id: str):
+        with self.lock:
+            if self.pinned_project:
+                return False, "PROJECT_PINNED", "该实例已固定项目(--project), 不可切换"
+            if self.runs.busy():
+                return False, "BUSY", "运行/排队中不可切换项目"
             try:
-                os.remove(old)
-            except OSError:
-                pass
-    return os.path.basename(sel_path).replace(".yaml", "")
+                pp.set_active_project(self.data_root, project_id)
+            except Exception as e:                # noqa: BLE001
+                return False, "NOT_FOUND", str(e)
+            prof = self.load_project(project_id)
+        self.runs.log.push(f"(已切换当前项目: {prof.name})")
+        return True, "", ""
+
+    def create_project(self, project_id: str, name: str):
+        with self.lock:
+            if self.pinned_project:
+                return False, "PROJECT_PINNED", "该实例已固定项目(--project), 不可新建"
+            if self.runs.busy():
+                return False, "BUSY", "运行/排队中不可新建项目"
+            try:
+                prof = pp.create_project(self.data_root, project_id, name)
+            except Exception as e:                # noqa: BLE001
+                return False, "BAD_REQUEST", str(e)
+        return True, "", prof
 
 
-def start_test_by_modules(selected_modules: list, mode: str,
-                          interface: str, channel: str) -> bool:
-    """按勾选模块生成临时用例集并启动"""
-    import yaml as _yaml
-    picked = []
-    for path in _latest_case_paths():
-        try:
-            data = _yaml.safe_load(open(path, encoding="utf-8")) or {}
-        except Exception:                         # noqa: BLE001
-            continue
-        for c in data.get("cases", []):
-            if c.get("module") in selected_modules:
-                picked.append(c)
-    if not picked:
-        return False
-    note = f"按模块生成用例集: {len(picked)}条 ← 模块: {', '.join(selected_modules)}"
-    return start_test("", mode, interface, channel, picked=picked, note=note)
+# ---------------------------------------------------------------- helpers
+
+_REPORTS_CACHE = {"sig": None, "data": []}
 
 
-def start_test_by_case_ids(case_ids: list, mode: str,
-                           interface: str, channel: str) -> bool:
-    """按用例ID(可来自多个指示灯/弹窗分组)生成临时用例集并启动"""
-    import yaml as _yaml
-    idset = set(case_ids)
-    picked = []
-    for path in _latest_case_paths():
-        try:
-            data = _yaml.safe_load(open(path, encoding="utf-8")) or {}
-        except Exception:                         # noqa: BLE001
-            continue
-        for c in data.get("cases", []):
-            if c.get("case_id") in idset:
-                picked.append(c)
-    if not picked:
-        return False
-    note = (f"按分组生成用例集: {len(picked)}条 ← 用例ID: {', '.join(case_ids[:6])}"
-            + (" ..." if len(case_ids) > 6 else ""))
-    return start_test("", mode, interface, channel, picked=picked, note=note)
-
-
-def answer_confirm(ans: str) -> None:
-    # 先清提示再写管道: 写可能阻塞(stdin缓冲), 不能持锁做IO
-    with LOCK:
-        pipe = STATE.get("proc_pipe")
-        STATE["confirm_prompt"] = ""
-    if pipe is not None:
-        try:
-            pipe.write((ans + "\n").encode())
-            pipe.flush()
-            push_log(f"(已提交判定: {ans})")
-        except Exception as e:                    # noqa: BLE001
-            push_log(f"(判定提交失败: {e})")
-    with LOCK:
-        STATE["confirm_prompt"] = ""
-
-
-# ---------------------------------------------------------------- 用例清单
-
-def list_cases() -> list:
-    items = []
-    for path in sorted(glob.glob(os.path.join(BASE, "cases", "*.yaml"))):
-        try:
-            import yaml
-            data = yaml.safe_load(open(path, encoding="utf-8")) or {}
-            for c in data.get("cases", []):
-                items.append({
-                    "file": os.path.basename(path),
-                    "case_id": c.get("case_id", ""),
-                    "name": c.get("name", ""),
-                    "type": c.get("type", "N"),
-                    "level": c.get("level", "P0"),
-                    "steps": len(c.get("steps", [])),
-                })
-        except Exception:                         # noqa: BLE001
-            pass
-    return items
-
-
-def list_reports() -> list:
+def list_reports(reports_dir: str) -> list:
+    try:
+        names = sorted(os.listdir(reports_dir), reverse=True)
+    except OSError:
+        return []
+    jsons = [n for n in names if n.startswith("report_") and n.endswith(".json")][:30]
+    sig = (reports_dir, tuple(
+        (n, (os.stat(os.path.join(reports_dir, n)).st_mtime_ns
+             if os.path.isfile(os.path.join(reports_dir, n)) else 0))
+        for n in jsons))
+    if _REPORTS_CACHE["sig"] == sig:
+        return _REPORTS_CACHE["data"]
     out = []
-    for p in sorted(glob.glob(os.path.join(BASE, "reports", "report_*.json")),
-                    reverse=True)[:30]:
+    for n in jsons:
         try:
-            rep = json.load(open(p, encoding="utf-8"))
+            rep = json.load(open(os.path.join(reports_dir, n), encoding="utf-8"))
             s = rep.get("summary", {})
             meta = rep.get("meta", {})
             out.append({
-                "file": os.path.basename(p),
-                "time": os.path.basename(p).replace("report_", "").replace(".json", ""),
+                "file": n,
+                "time": n.replace("report_", "").replace(".json", ""),
                 "cases": s.get("cases", 0), "passed": s.get("passed", 0),
                 "mode": meta.get("ui_mode", ""), "iface": meta.get("interface", ""),
             })
         except Exception:                         # noqa: BLE001
             pass
+    _REPORTS_CACHE["sig"] = sig
+    _REPORTS_CACHE["data"] = out
     return out
 
 
-# ---------------------------------------------------------------- 测试执行
-
-def run_test(case_filter: str, mode: str, interface: str, channel: str) -> None:
-    """后台线程: 拉起main.py子进程, 流式读日志, 解析人工确认提示"""
-    cmd = [sys.executable, "-X", "utf8", os.path.join(BASE, "src", "main.py")]
-    if case_filter:
-        cmd += ["--case", case_filter]
-    if interface:
-        cmd += ["--interface", interface, "--channel", channel or "0"]
-    if mode == "manual":
-        # 半自动模式GUI下自动启用用例级确认(通过/重试/停止三按钮)
-        cmd += ["--manual", "--case-confirm"]
-    elif mode == "ocr":
-        cmd += ["--ui", "ocr"]
-    # simulator模式不加参数(默认virtual+simulator闭环)
-
-    push_log(f"$ {' '.join(cmd)}")
+def _latest_precheck(prof) -> dict:
+    pc = APP.last_precheck.get(prof.id)
+    if pc:
+        return pc
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT,
-                                stdin=subprocess.PIPE,
-                                cwd=BASE, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    except Exception as e:                        # noqa: BLE001
-        push_log(f"启动失败: {e}")
-        with LOCK:
-            STATE["running"] = False
-        return
-    with LOCK:
-        STATE["proc"] = proc
-        STATE["proc_pipe"] = proc.stdin
-
-    confirm_re = re.compile(
-        r"【人工确认】.*|符合=y / 不符合=n.*|期望结果:.*|请观察实机仪表屏.*")
-    result_re = re.compile(r"===== 结果.*|报告:.*")
-    expect_re = re.compile(r"★\s+期望: (.+)")
-    banner_re = re.compile(r"★ 用例 (\S+) (.+?) — 信号模拟已执行")
-    pending_expects: list = []
-    for raw in iter(proc.stdout.readline, b""):
-        try:
-            line = raw.decode("utf-8", errors="replace").rstrip()
-        except Exception:                         # noqa: BLE001
-            continue
-        push_log(line)
-        if "符合=y" in line:
-            # 上一条【人工确认】行即提示——重找
-            with LOCK:
-                prompt = ""
-                for l in reversed(LOG_LINES[:-1]):
-                    if "【人工确认】" in l:
-                        prompt = l.split("【人工确认】", 1)[1].strip()
-                        break
-            set_confirm(prompt or "请判定")
-        m_banner = banner_re.search(line)
-        if m_banner:
-            pending_expects = []
-        m_expect = expect_re.search(line)
-        if m_expect:
-            pending_expects.append(m_expect.group(1))
-        if "判定: p=通过" in line:
-            # 用例级确认(GUI注入 p/r/s 到子进程stdin)
-            m_case = None
-            with LOCK:
-                for l in reversed(LOG_LINES[:-1]):
-                    m2 = banner_re.search(l)
-                    if m2:
-                        m_case = m2
-                        break
-            if m_case:
-                set_case_confirm(m_case.group(1), m_case.group(2),
-                                 "", pending_expects)
-        m = result_re.match(line)
-        if m:
-            with LOCK:
-                if line.startswith("====="):
-                    STATE["result_line"] = line
-                else:
-                    STATE["last_report"] = line.replace("报告: ", "").strip()
-    proc.wait()
-    with LOCK:
-        if STATE.get("proc") is proc:             # 防止旧线程清掉新启动的运行状态
-            STATE["running"] = False
-            STATE["confirm_prompt"] = ""
-            STATE["proc"] = None
-            STATE["proc_pipe"] = None
-    push_log(f"(进程结束, 退出码 {proc.returncode})")
+        import glob
+        files = sorted(glob.glob(os.path.join(prof.precheck_dir, "precheck_*.json")))
+        if files:
+            return json.load(open(files[-1], encoding="utf-8"))
+    except Exception:                             # noqa: BLE001
+        pass
+    return {}
 
 
-def start_test(case_filter: str, mode: str, interface: str, channel: str,
-               picked: list | None = None, note: str = "") -> bool:
-    with LOCK:
-        if STATE["running"]:
-            return False
-        STATE["running"] = True
-        STATE["case_filter"] = case_filter
-        STATE["mode"] = mode
-        STATE["result_line"] = ""
-        STATE["last_report"] = ""
-        STATE["started_at"] = time.strftime("%H:%M:%S")
-    if picked is not None:
-        try:
-            case_filter = _write_selected_cases(picked)
-            if note:
-                push_log(note)
-        except Exception as e:                    # noqa: BLE001
-            push_log(f"生成用例集失败: {e}")
-            with LOCK:
-                STATE["running"] = False
-            return False
-    threading.Thread(target=run_test,
-                     args=(case_filter, mode, interface, channel),
-                     daemon=True).start()
-    return True
+_STATIC_CACHE: dict = {}
 
 
-def stop_test() -> None:
-    with LOCK:
-        proc = STATE.get("proc")
-    if proc is not None:
-        try:
-            proc.kill()
-            push_log("(已强制停止)")
-            try:
-                proc.wait(timeout=5)
-            except Exception:                     # noqa: BLE001
-                pass
-        except Exception:                         # noqa: BLE001
-            pass
-        # 立即释放运行状态, 保证停止后可马上重新启动
-        with LOCK:
-            if STATE.get("proc") is proc:
-                STATE["running"] = False
-                STATE["proc"] = None
-                STATE["proc_pipe"] = None
-                STATE["confirm_prompt"] = ""
-                STATE["confirm_kind"] = ""
+def _read_static(name: str):
+    p = os.path.join(WEB_DIR, name)
+    try:
+        st = os.stat(p)
+    except OSError:
+        return None, ""
+    key = (p, st.st_mtime_ns, st.st_size)
+    hit = _STATIC_CACHE.get(p)
+    if hit and hit[0] == key:
+        return hit[1], hit[2]
+    with open(p, "rb") as f:
+        data = f.read()
+    ctype = {".html": "text/html; charset=utf-8",
+             ".js": "application/javascript; charset=utf-8",
+             ".css": "text/css; charset=utf-8"}.get(os.path.splitext(name)[1],
+                                                   "application/octet-stream")
+    _STATIC_CACHE[p] = (key, data, ctype)
+    return data, ctype
 
 
-# ---------------------------------------------------------------- http
-
-PAGE = """<!DOCTYPE html>
-<html lang="zh"><head><meta charset="utf-8">
-<title>IC_AUTOTEST 自动化测试平台</title>
-<style>
- body{font-family:"Microsoft YaHei",sans-serif;margin:0;background:#14161c;color:#e6e8ee}
- header{background:#1b1f2a;padding:14px 24px;font-size:18px;font-weight:bold;
-        border-bottom:2px solid #f5a623;display:flex;justify-content:space-between}
- header small{color:#8a8fa3;font-weight:normal;font-size:12px}
- main{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px;
-      padding:14px 24px;max-width:1280px;margin:0 auto;align-items:start}
- .panel{background:#1b1f2a;border-radius:10px;padding:16px}
- .panel h3{margin:0 0 12px;font-size:14px;color:#f5a623}
- select,input{width:100%;padding:7px;background:#0f1117;color:#e6e8ee;
-              border:1px solid #333a4d;border-radius:6px;box-sizing:border-box;font-size:13px}
- .row{display:flex;gap:8px;margin-bottom:10px}
- button{padding:9px 16px;border:0;border-radius:7px;cursor:pointer;font-size:14px;font-weight:bold}
- .btn-run{background:#2ecc71;color:#fff;width:100%}
- .btn-stop{background:#e74c3c;color:#fff;width:100%}
- .btn-c{background:#2b3245;color:#fff;flex:1}
- .btn-c.y{background:#2ecc71}.btn-c.n{background:#e74c3c}.btn-c.s{background:#7f8c9b}
- .btn-c.r{background:#f5a623;color:#14161c}
- button:disabled{opacity:.4;cursor:not-allowed}
- #confirm{background:#2d2416;border:1px solid #f5a623;border-radius:8px;padding:12px;margin-bottom:10px;display:none}
- #confirm .q{font-size:14px;margin-bottom:10px;line-height:1.5}
- #confirm .tag{font-size:11px;color:#f5a623;margin-bottom:6px}
- #log{background:#0d0f14;border-radius:8px;padding:10px;height:56vh;overflow-y:auto;
-      font-family:Consolas,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all}
- .ok{color:#2ecc71}.bad{color:#e74c3c}.warn{color:#f5a623}
- table{width:100%;border-collapse:collapse;font-size:12px}
- td,th{padding:4px 6px;border-bottom:1px solid #262c3d;text-align:left}
- th{color:#8a8fa3}tr:hover{background:#20263a}
- .cases{max-height:22vh;overflow-y:auto}
- .badge{display:inline-block;padding:1px 7px;border-radius:8px;font-size:11px;background:#2b3245;margin-left:6px}
- #state{font-size:12px;color:#8a8fa3}
- #impmsg{font-size:12px;line-height:1.6;margin-top:8px;color:#9fd49f;max-height:80px;overflow-y:auto}
- header nav{display:flex;gap:8px;align-items:center}
- .nav-btn{background:#2b3245;color:#e6e8ee;padding:6px 12px;border-radius:7px;font-size:13px;
-          font-weight:normal;text-decoration:none;cursor:pointer}
- .nav-btn:hover{background:#f5a623;color:#14161c}
- .modlink{color:#e6e8ee;text-decoration:none;border-bottom:1px dashed #4a5370;cursor:pointer}
- .modlink:hover{color:#f5a623;border-bottom-color:#f5a623}
- #modview{display:none;position:fixed;inset:0;background:#14161c;z-index:100;overflow-y:auto;
-          padding:0 24px 30px}
- .mv-head{position:sticky;top:0;background:#14161c;padding:14px 0;display:flex;gap:12px;
-          align-items:center;border-bottom:2px solid #f5a623;z-index:2}
- .mv-head .mv-title{flex:1;font-size:16px;font-weight:bold}
- .mv-head input{width:260px}
- .mv-head .btn-run{width:auto}
- .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(430px,1fr));gap:12px;margin-top:14px}
- .card{background:#1b1f2a;border-radius:10px;padding:12px 14px}
- .card h4{margin:0 0 8px;font-size:14px;color:#f5a623;display:flex;justify-content:space-between;
-          align-items:center;gap:8px}
- .card h4 button{padding:3px 10px;font-size:12px}
- .case-row{font-size:12px;padding:4px 0;border-bottom:1px solid #262c3d;display:flex;
-           gap:6px;align-items:flex-start}
- .case-row:last-child{border-bottom:0}
- .case-row .cid{color:#e6e8ee}
- .case-row .var{color:#8a8fa3}
- .case-row .meta{color:#8a8fa3;font-size:11px;margin-top:2px;word-break:break-all}
- .case-row button{padding:2px 8px;font-size:11px;background:#2ecc71;color:#fff;flex:none}
- .mv-empty{padding:30px;text-align:center;color:#8a8fa3}
- #logview{display:none;position:fixed;inset:0;background:#14161c;z-index:100;overflow-y:auto;
-          padding:0 24px 30px}
- #logview h3{margin:18px 0 10px;font-size:14px;color:#f5a623}
- #logview .cases{max-height:30vh;overflow-y:auto}
- .mlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin-top:14px}
- .mlink-card{background:#1b1f2a;border-radius:9px;padding:12px 14px;color:#e6e8ee;text-decoration:none;
-             display:flex;justify-content:space-between;align-items:center;font-size:13px;cursor:pointer}
- .mlink-card:hover{background:#2b3245;color:#f5a623}
- .funcnav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 24px;
-          background:#161922;border-bottom:1px solid #262c3d}
- .funcnav .lbl{color:#8a8fa3;font-size:12px;padding:2px 6px}
- .funcnav .nav-btn{padding:4px 10px;font-size:12px}
-</style></head><body>
-<header>IC_AUTOTEST 自动化测试平台 <span id="state">-</span>
- <nav>
-  <a class="nav-btn" href="javascript:void(0)" onclick="openMod('IC指示灯及报警灯')">🔆 指示灯</a>
-  <a class="nav-btn" href="javascript:void(0)" onclick="openMod('IC报警弹窗')">🔔 报警弹窗</a>
-  <a class="nav-btn" href="javascript:void(0)" onclick="openMod('IC报警音')">🔊 报警音</a>
-  <a class="nav-btn" href="javascript:void(0)" onclick="openModList()">📋 全部功能 <span id="nmod"></span></a>
-  <a class="nav-btn" href="javascript:void(0)" onclick="openLog()">📜 运行日志</a>
- </nav>
- <small>徐工座舱IC · ZLG CAN · 信号模拟 + 人工判定</small></header>
-<div class="funcnav" id="funcnav"><span class="lbl">仪表功能:</span>
- <span class="lbl" id="funcnav-tip">加载中...</span></div>
-<main>
- <div class="panel">
-  <h3>DBC / xlsx 导入</h3>
-  <div class="row"><input type="file" id="dbc" accept=".dbc"></div>
-  <div class="row"><button class="btn-c" style="width:100%" onclick="doDbc()">📄 上传DBC(信号比对基准)</button></div>
-  <div id="dbcmsg" style="font-size:12px;color:#9fd49f;margin:4px 0 10px">未上传DBC — 导入xlsx后自动做信号交叉验证</div>
-  <div class="row"><input type="file" id="xlsx" accept=".xlsx"></div>
-  <div class="row"><button class="btn-c r" id="impbtn" style="width:100%" onclick="doImport()">📂 导入xlsx用例</button></div>
-  <div id="impmsg">导入后自动解析模块并生成 cases/imported_*.yaml</div>
- </div>
- <div class="panel">
-  <h3>运行配置</h3>
-  <div class="row"><div style="flex:1">CAN接口
-    <select id="iface"><option value="zlg">zlg (USBCANFD-200U)</option>
-    <option value="virtual">virtual (无硬件)</option></select></div>
-   <div style="width:80px">通道<input id="ch" value="0"></div></div>
-  <div class="row"><div style="flex:1">模式
-   <select id="mode"><option value="manual">半自动(信号模拟+人工判定)</option>
-    <option value="simulator">全自动-模拟闭环</option>
-    <option value="ocr">全自动-OCR真机</option></select></div></div>
-  <div class="row"><div style="flex:1">用例过滤(文件名/子串, 空=全部)
-    <input id="filter" placeholder="如 imported / auto_3_1 / smoke_real"></div></div>
-  <div class="row"><button class="btn-run" id="run" onclick="doRun()">▶ 开始测试</button>
-   <button class="btn-stop" id="stop" onclick="doStop()">■ 停止</button></div>
-  <div id="confirm">
-    <div class="tag" id="ctag"></div>
-    <div class="q" id="q">?</div>
-    <div class="row" id="btns-step"><button class="btn-c y" onclick="doAns('y')">✓ 符合</button>
-     <button class="btn-c n" onclick="doAns('n')">✗ 不符合</button>
-     <button class="btn-c s" onclick="doAns('s')">→ 跳过</button></div>
-    <div class="row" id="btns-case" style="display:none">
-     <button class="btn-c y" onclick="doAns('p')">✓ 通过(下一条)</button>
-     <button class="btn-c r" onclick="doAns('r')">↻ 重试本条</button>
-     <button class="btn-c n" onclick="doAns('s')">■ 停止测试</button></div>
-  </div>
- </div>
-</main>
-<div id="modview">
- <div class="mv-head">
-  <button class="btn-c" style="flex:none" onclick="closeMod()">← 返回</button>
-  <div class="mv-title" id="mvtitle">-</div>
-  <input id="mvsearch" placeholder="搜索指示灯/弹窗名称、信号、文案..." oninput="renderMod()">
-  <button class="btn-run" id="mvrunall" onclick="runModAll()">▶ 运行该模块全部</button>
- </div>
- <div id="mvbody"></div>
-</div>
-<div id="logview">
- <div class="mv-head">
-  <button class="btn-c" style="flex:none" onclick="closeLog()">← 返回</button>
-  <div class="mv-title">📜 运行日志与历史报告</div>
- </div>
- <h3>实时日志</h3>
- <div id="log">等待启动...</div>
- <h3>历史报告</h3>
- <div class="cases"><table id="reports"><thead><tr>
-  <th>时间</th><th>通过</th><th>模式</th><th>接口</th></tr></thead><tbody></tbody></table></div>
-</div>
-<script>
-function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-let curMod=null, curModData=null, shownGroups=[];
-async function openMod(name){
- curMod=name;
- document.getElementById('modview').style.display='block';
- document.body.style.overflow='hidden';
- document.getElementById('mvsearch').style.display='';
- document.getElementById('mvrunall').style.display='';
- document.getElementById('mvtitle').textContent=name+' 加载中...';
- document.getElementById('mvbody').innerHTML='<div class="mv-empty">加载中...</div>';
- document.getElementById('mvsearch').value='';
- try{
-  const j=await(await fetch('/api/module-detail?module='+encodeURIComponent(name))).json();
-  if(!j.ok){document.getElementById('mvbody').innerHTML='<div class="mv-empty bad">'+esc(j.error||'加载失败')+'</div>';return;}
-  curModData=j; renderMod();
- }catch(e){
-  document.getElementById('mvbody').innerHTML='<div class="mv-empty bad">加载失败: '+esc(e)+'</div>';
- }
-}
-function closeMod(){
- document.getElementById('modview').style.display='none';
- document.body.style.overflow='';
-}
-async function openModList(){
- curMod=null; curModData=null;
- document.getElementById('modview').style.display='block';
- document.body.style.overflow='hidden';
- document.getElementById('mvsearch').style.display='none';
- document.getElementById('mvrunall').style.display='none';
- document.getElementById('mvtitle').textContent='📋 全部模块 / 仪表功能';
- const el=document.getElementById('mvbody');
- el.innerHTML='<div class="mv-empty">加载中...</div>';
- try{
-  const j=await(await fetch('/api/modules')).json();
-  if(!j.length){el.innerHTML='<div class="mv-empty">暂无用例, 请先在首页导入xlsx用例</div>';return;}
-  el.innerHTML='<div class="mlist">'+j.map(m=>
-   `<a class="mlink-card" href="javascript:void(0)" onclick="openMod(this.dataset.mod)" data-mod="${esc(m.module)}">
-     <span>${esc(m.module)}</span><span class="badge">${m.funcs||m.count}个功能 / ${m.count}条</span></a>`).join('')+'</div>';
- }catch(e){el.innerHTML='<div class="mv-empty bad">加载失败: '+esc(e)+'</div>';}
-}
-function openLog(){
- document.getElementById('logview').style.display='block';
- document.body.style.overflow='hidden';
- loadReports();
-}
-function closeLog(){
- document.getElementById('logview').style.display='none';
- document.body.style.overflow='';
-}
-function renderMod(){
- if(!curModData) return;
- const j=curModData;
- const kw=(document.getElementById('mvsearch').value||'').trim().toLowerCase();
- shownGroups=j.groups.filter(g=>{
-  if(!kw) return true;
-  const hay=(g.name+' '+g.cases.map(c=>c.case_id+' '+c.name+' '+c.signals.join(' ')+' '+c.popups.join(' ')).join(' ')).toLowerCase();
-  return hay.includes(kw);
- });
- document.getElementById('mvtitle').innerHTML=esc(j.module)+' — <span class="ok">'+shownGroups.length+
-  '</span> 个功能 / '+j.total+' 条用例';
- const el=document.getElementById('mvbody');
- if(!shownGroups.length){el.innerHTML='<div class="mv-empty">'+(kw?'无匹配结果':'该模块下暂无用例, 请先导入xlsx')+'</div>';return;}
- el.innerHTML='<div class="cards">'+shownGroups.map((g,gi)=>{
-  const rows=g.cases.map(c=>{
-   let meta='';
-   if(c.signals.length) meta+='<div class="meta">信号: '+esc(c.signals.join(', '))+'</div>';
-   if(c.popups.length) meta+='<div class="meta">弹窗: “'+esc(c.popups.join('”、“'))+'”</div>';
-   if(c.manual_points) meta+='<div class="meta warn">含 '+c.manual_points+' 个人工验证点</div>';
-   return `<div class="case-row">
-    <span style="flex:1"><span class="cid">${esc(c.case_id)}</span>
-     ${c.variant?'<span class="var">['+esc(c.variant)+']</span>':''}
-     <span class="badge">${esc(c.level)}</span><span class="badge">${esc(c.type)}</span>
-     <span class="badge">${c.steps}步</span>${meta}</span>
-    <button onclick="runCaseIds(['${esc(c.case_id).replace(/'/g,"\\'")}'])">▶</button></div>`;
-  }).join('');
-  return `<div class="card">
-   <h4><span>${esc(g.name)} <span class="badge">${g.count}</span></span>
-    <button class="btn-c y" onclick="runGroup(${gi})">▶ 运行</button></h4>${rows}</div>`;
- }).join('')+'</div>';
-}
-function runGroup(gi){
- const g=shownGroups[gi]; if(!g) return;
- runCaseIds(g.cases.map(c=>c.case_id));
-}
-function runModAll(){
- if(!curModData||!curModData.groups.length){alert('该模块下无用例');return;}
- runCaseIds(curModData.groups.flatMap(g=>g.cases.map(c=>c.case_id)));
-}
-async function runCaseIds(ids){
- if(!ids||!ids.length){alert('没有可运行的用例');return;}
- const r=await fetch('/api/run-cases',{method:'POST',body:JSON.stringify({
-  case_ids:ids, mode:document.getElementById('mode').value,
-  iface:document.getElementById('iface').value,
-  ch:document.getElementById('ch').value})});
- const j=await r.json();
- if(!j.ok){alert('启动失败: 可能正在运行中, 请先停止当前测试');return;}
- closeMod();
- document.getElementById('log').innerHTML=''; off=0;
-}
-let off=0, curCases=[];
-async function poll(){
- try{
-  const r=await fetch('/api/state?off='+off);
-  const j=await r.json();
-  document.getElementById('state').textContent =
-    (j.running? '● 运行中 '+j.started_at : '○ 空闲') +
-    (j.result_line? ' | '+j.result_line : '');
-  if(j.log_new.length){
-    const el=document.getElementById('log');
-    for(const l of j.log_new){
-      const cls=/失败|ERROR|❌/.test(l)?'bad':/通过|✅|PASS/.test(l)?'ok':/警告|人工|确认|导入/.test(l)?'warn':'';
-      el.innerHTML+=`<div class="${cls}">${l.replace(/</g,'&lt;')}</div>`;
-    }
-    off+=j.log_new.length; el.scrollTop=el.scrollHeight;
-  }
-  const c=document.getElementById('confirm');
-  c.style.display=j.confirm_prompt?'block':'none';
-  if(j.confirm_prompt)document.getElementById('q').textContent=j.confirm_prompt;
-  const isCase=j.confirm_kind==='case';
-  document.getElementById('ctag').textContent=isCase?'【用例级判定】':'【步骤级判定】';
-  document.getElementById('btns-step').style.display=isCase?'none':'flex';
-  document.getElementById('btns-case').style.display=isCase?'flex':'none';
-  document.getElementById('run').disabled=j.running;
-  document.getElementById('stop').disabled=!j.running;
- }catch(e){}
-}
-async function loadReports(){
- try{
-  const jr=await(await fetch('/api/reports')).json();
-  document.querySelector('#reports tbody').innerHTML=jr.map(r=>{
-   const md=r.file.replace('.json','.html');
-   return `<tr onclick="window.open('/reports/${md}')">
-    <td>${r.time.slice(9)}</td><td>${r.passed}/${r.cases}</td>
-    <td>${r.mode}</td><td>${r.iface}</td></tr>`}).join('');
- }catch(e){}
-}
-function pick(f){document.getElementById('filter').value=f.replace('.yaml','');}
-function doRun(){
- fetch('/api/run',{method:'POST',body:JSON.stringify({
-  filter:document.getElementById('filter').value,
-  mode:document.getElementById('mode').value,
-  iface:document.getElementById('iface').value,
-  ch:document.getElementById('ch').value})});
- document.getElementById('log').innerHTML='';
- off=0;
-}
-function doStop(){fetch('/api/stop',{method:'POST'});}
-function doAns(a){fetch('/api/answer',{method:'POST',body:JSON.stringify({ans:a})});}
-async function doDbc(){
- const f=document.getElementById('dbc').files[0];
- if(!f){alert('请先选择DBC文件');return;}
- const msg=document.getElementById('dbcmsg');
- msg.textContent='解析中...';
- const fd=new FormData(); fd.append('file',f);
- try{
-  const r=await fetch('/api/import-dbc',{method:'POST',body:fd});
-  const j=await r.json();
-  msg.textContent = j.ok ?
-   `✅ DBC解析成功: ${j.messages}报文 / ${j.signals}信号 — 导入xlsx时自动做信号比对` :
-   '❌ '+j.error;
- }catch(e){msg.textContent='❌ '+e;}
-}
-async function doImport(){
- const f=document.getElementById('xlsx').files[0];
- if(!f){alert('请先选择xlsx文件');return;}
- const msg=document.getElementById('impmsg');
- msg.textContent='导入中... 大文件约需10-30秒, 请勿重复点击或关闭页面';
- const btn=document.getElementById('impbtn');
- if(btn) btn.disabled=true;
- const fd=new FormData(); fd.append('file',f);
- try{
-  const r=await fetch('/api/import',{method:'POST',body:fd});
-  const j=await r.json();
-  if(j.ok){
-   let v='';
-   if(j.dbc_verify) v=`<br>DBC比对: <span class="ok">OK ${j.dbc_verify.ok}</span> /`+
-    ` <span class="warn">WARN ${j.dbc_verify.warn}</span> /`+
-    ` <span class="bad">FAIL ${j.dbc_verify.fail}</span>`;
-   const mods=await(await fetch('/api/modules')).json();
-   const modList=mods.slice(0,6).map(m=>`${m.module}(${m.count})`).join('、');
-   msg.innerHTML=`✅ 导入${j.imported}条 (跳过${j.skipped.length}) |`+
-    ` 自动操作<b>${j.total_auto_ops}</b>${v}<br>`+
-    ` 已解析<b>${mods.length}</b>个模块: ${modList} ...→ 点击顶部"指示灯/报警弹窗/全部模块"查看并运行`;
-   document.getElementById('filter').value='imported';
-   loadReports(); loadModules();
-  }else{
-   msg.innerHTML='❌ '+j.error;
-  }
- }catch(e){
-  msg.innerHTML='❌ 导入请求失败: '+e+
-   '<br>若提示Failed to fetch: GUI服务可能已停止, 请重新运行 <b>python src/gui_server.py</b> 并刷新页面';
- }finally{
-  if(btn) btn.disabled=false;
- }
-}
-let modSig='';
-async function loadModules(){
- try{
-  const j=await(await fetch('/api/modules')).json();
-  const el=document.getElementById('nmod');
-  if(el) el.textContent=j.length?('('+j.length+')'):'';
-  const fn=document.getElementById('funcnav');
-  if(!fn) return;
-  const sig=j.map(m=>m.module+':'+m.count+':'+m.funcs).join('|');
-  if(sig===modSig) return;
-  modSig=sig;
-  if(!j.length){fn.innerHTML='<span class="lbl">仪表功能: 暂无用例, 请先在首页导入xlsx用例</span>';return;}
-  fn.innerHTML='<span class="lbl">仪表功能:</span>'+j.map(m=>
-   `<a class="nav-btn" href="javascript:void(0)" title="${esc(m.module)} — ${m.funcs}个功能 / ${m.count}条用例"
-      onclick="openMod(this.dataset.mod)" data-mod="${esc(m.module)}">${esc(m.module)} <span style="color:#8a8fa3">(${m.funcs})</span></a>`).join('');
- }catch(e){}
-}
-setInterval(poll,1000);setInterval(loadReports,15000);
-setInterval(loadModules,10000);poll();loadReports();loadModules();
-</script></body></html>"""
-
+# ---------------------------------------------------------------- handler
 
 class Handler(BaseHTTPRequestHandler):
+    server_version = "IC_AUTOTEST/2.0"
+
     def log_message(self, fmt, *args):            # 静默http访问日志
         pass
 
-    def _json(self, obj, code=200):
+    def end_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers",
+                         "Content-Type, X-Client-Id, X-Client-Name, X-Admin-Token")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # ---- request helpers ----
+    def _client_id(self) -> str:
+        v = (self.headers.get("X-Client-Id") or "").strip()
+        return v[:80] or "anon"
+
+    def _client_label(self) -> str:
+        v = unquote(self.headers.get("X-Client-Name") or "").strip()
+        return (v or "访客")[:40]
+
+    def _is_admin(self) -> bool:
+        tok = APP.cfg.get("admin_token") or ""
+        return bool(tok) and (self.headers.get("X-Admin-Token") or "") == tok
+
+    def _json(self, obj, code: int = 200):
         b = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
 
+    def _err(self, code: int, err_code: str, msg: str, **extra):
+        self._json({"ok": False, "code": err_code, "error": msg, **extra}, code)
+
+    def _read_json(self) -> dict:
+        try:
+            n = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            n = 0
+        if n <= 0:
+            return {}
+        raw = self.rfile.read(n)
+        try:
+            return json.loads(raw.decode("utf-8") or "{}")
+        except Exception:                         # noqa: BLE001
+            return {}
+
+    def _read_upload(self):
+        """读取上传(multipart 或裸二进制) → (文件名, payload bytes)
+        有大小上限; 文件名做清洗"""
+        max_mb = float(APP.cfg.get("upload_max_mb", 50) or 50)
+        max_bytes = int(max_mb * 1024 * 1024)
+        try:
+            cl = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            cl = 0
+        if cl > max_bytes:
+            raise ValueError(f"文件过大({cl / 1048576:.1f}MB > {max_mb:g}MB上限)")
+        raw = self.rfile.read(cl) if cl > 0 else b""
+        ctype = self.headers.get("Content-Type", "")
+        fname, payload = "", raw
+        if "multipart/form-data" in ctype:
+            m_b = re.search(r'boundary=("?)([^";]+)\1', ctype)
+            if not m_b:
+                raise ValueError("multipart 缺少 boundary")
+            delim = b"--" + m_b.group(2).encode()
+            for part in raw.split(delim)[1:]:
+                if part.startswith(b"--"):
+                    break
+                part = part.lstrip(b"\r\n")
+                if b"\r\n\r\n" not in part:
+                    continue
+                head, body = part.split(b"\r\n\r\n", 1)
+                m_f = re.search(rb'filename="([^"]*)"', head)
+                if not m_f:
+                    continue
+                fname = m_f.group(1).decode("utf-8", errors="replace")
+                if body.endswith(b"\r\n"):
+                    body = body[:-2]
+                payload = body
+                break
+            if not fname:
+                raise ValueError("上传内容缺少文件")
+        else:
+            q = parse_qs(urlsplit(self.path).query)
+            fname = (q.get("name") or [""])[0] or self.headers.get("X-Filename", "")
+        fname = rt.sanitize_upload_name(fname)
+        return fname, payload
+
+    # ---- GET ----
     def do_GET(self):
-        if self.path.startswith("/api/state"):
-            t_wait = time.time()
-            acquired = LOCK.acquire(timeout=5)
-            t_lock = time.time() - t_wait
-            if not acquired:
-                self._json({"error": "LOCK_TIMEOUT", "wait_s": round(t_lock, 1)})
+        path = urlsplit(self.path).path
+        prof, store = APP.current()
+        if path == "/":
+            data, ctype = _read_static("index.html")
+            if data is None:
+                self._err(500, "NO_UI", "缺少 src/web/index.html")
                 return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path in ("/app.js", "/app.css"):
+            data, ctype = _read_static(path.lstrip("/"))
+            if data is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/api/state":
+            q = parse_qs(urlsplit(self.path).query)
             try:
-                off = int(self.path.split("off=")[-1]) if "off=" in self.path else 0
-                new_lines = LOG_LINES[off:]
-                body = {**{k: STATE[k] for k in
-                           ("running", "confirm_prompt", "confirm_kind",
-                            "result_line", "started_at", "last_report",
-                            "last_import")},
-                        "log_new": new_lines}
-            finally:
-                LOCK.release()
+                off = int((q.get("off") or ["0"])[0])
+            except ValueError:
+                off = 0
+            body = APP.runs.snapshot(self._client_id(), off)
+            body["project"] = prof.to_dict()
+            body["projects"] = pp.list_projects(APP.data_root)
+            body["pinned"] = bool(APP.pinned_project)
+            body["admin"] = self._is_admin()
             self._json(body)
-        elif self.path.startswith("/api/cases"):
-            self._json(list_cases())
-        elif self.path.startswith("/api/reports"):
-            self._json(list_reports())
-        elif self.path.startswith("/api/modules"):
-            self._json(list_modules())
-        elif self.path.startswith("/api/module-detail"):
-            from urllib.parse import parse_qs, urlsplit
+            return
+        if path == "/api/projects":
+            self._json({"projects": pp.list_projects(APP.data_root),
+                        "active": prof.id, "pinned": bool(APP.pinned_project)})
+            return
+        if path == "/api/cases":
+            self._json(store.cases())
+            return
+        if path == "/api/modules":
+            self._json(store.modules())
+            return
+        if path == "/api/module-detail":
             q = parse_qs(urlsplit(self.path).query)
             module = (q.get("module") or [""])[0]
             if not module:
                 self._json({"ok": False, "error": "缺少module参数"})
             else:
-                self._json({"ok": True, **list_module_detail(module)})
-        elif self.path.startswith("/api/dbc"):
-            with LOCK:
-                st = STATE.get("dbc_stats") or {}
-            self._json(st)
-        elif self.path.startswith("/reports/"):
-            name = os.path.basename(self.path.split("?")[0])
-            p = os.path.join(BASE, "reports", name)
+                self._json({"ok": True, **store.module_detail(module)})
+            return
+        if path == "/api/reports":
+            self._json(list_reports(prof.reports_dir))
+            return
+        if path == "/api/dbc":
+            self._json({"dbc": prof.sources.get("dbc", ""),
+                        "dbc_info": prof.raw.get("dbc_info") or {},
+                        "matrix_info": prof.raw.get("matrix_info") or {}})
+            return
+        if path == "/api/import-precheck":
+            self._json({"ok": True, "precheck": _latest_precheck(prof)})
+            return
+        if path.startswith("/reports/"):
+            name = os.path.basename(path)
+            p = os.path.join(prof.reports_dir, name)
             if os.path.isfile(p) and name.startswith("report_"):
-                b = open(p, "rb").read()
+                with open(p, "rb") as f:
+                    b = f.read()
                 ctype = ("text/html" if name.endswith((".html", ".md"))
                          else "application/json")
                 self.send_response(200)
-                self.send_header("Content-Type",
-                                 ctype + "; charset=utf-8")
+                self.send_header("Content-Type", ctype + "; charset=utf-8")
                 self.send_header("Content-Length", str(len(b)))
                 self.end_headers()
                 self.wfile.write(b)
             else:
                 self.send_error(404)
-        else:
-            b = PAGE.encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
-            self.send_header("Pragma", "no-cache")
-            self.send_header("Content-Length", str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
+            return
+        self.send_error(404)
 
+    # ---- POST ----
     def do_POST(self):
-        path_only = self.path.split("?")[0]
-        if path_only == "/api/import-dbc":
-            try:
-                fname, payload = self._read_upload()
-                if not fname.lower().endswith(".dbc"):
-                    self._json({"ok": False, "error": "仅支持.dbc"})
-                    return
-                r = upload_dbc_file(fname)
-                self._json({"ok": True, **r})
-            except Exception as e:                    # noqa: BLE001
-                self._json({"ok": False, "error": str(e)})
+        path = urlsplit(self.path).path
+        prof, store = APP.current()
+        cid = self._client_id()
+        admin = self._is_admin()
+        try:
+            if path == "/api/import":
+                self._handle_import(prof, store)
+                return
+            if path == "/api/import-dbc":
+                self._handle_import_dbc(prof, store)
+                return
+            if path == "/api/import-matrix":
+                self._handle_import_matrix(prof, store)
+                return
+        except ValueError as e:
+            self._err(400, "BAD_UPLOAD", str(e))
             return
-        if path_only == "/api/import":
-            # xlsx上传: multipart/form-data 或裸二进制(?name=)
-            try:
-                fname, _payload = self._read_upload()
-                if not fname.lower().endswith(".xlsx"):
-                    self._json({"ok": False, "error": "仅支持.xlsx"})
-                    return
-                r = import_xlsx_file(fname)
-                self._json({"ok": True, **{k: v for k, v in r.items()
-                                           if k != "cases"},
-                            "cases": r["cases"][:50]})
-            except Exception as e:                    # noqa: BLE001
-                self._json({"ok": False, "error": str(e)})
+        except Exception as e:                    # noqa: BLE001
+            self._err(500, "ERROR", str(e))
             return
-        n = int(self.headers.get("Content-Length", 0))
-        body = json.loads(self.rfile.read(n) or b"{}")
-        if self.path == "/api/run":
-            ok = start_test(body.get("filter", ""), body.get("mode", "manual"),
-                            body.get("iface", "zlg"), body.get("ch", "0"))
-            self._json({"ok": ok})
-        elif self.path == "/api/stop":
-            stop_test()
-            self._json({"ok": True})
-        elif self.path == "/api/answer":
-            if STATE.get("confirm_kind") == "case":
-                answer_case_confirm(str(body.get("ans", "p")))
+
+        body = self._read_json()
+        if path in ("/api/run", "/api/run-modules", "/api/run-cases"):
+            self._handle_run(path, body, prof, store)
+        elif path == "/api/stop":
+            res = APP.runs.stop(cid, admin)
+            self._json(res, 200 if res.get("ok") else 409)
+        elif path == "/api/answer":
+            res = APP.runs.answer(cid, str(body.get("ans", "n")), admin)
+            self._json(res, 200 if res.get("ok") else 409)
+        elif path == "/api/queue/cancel":
+            res = APP.runs.cancel_queued(cid, str(body.get("run_id", "")), admin)
+            self._json(res, 200 if res.get("ok") else 404)
+        elif path == "/api/retry-last":
+            res = APP.runs.retry_last(cid, self._client_label())
+            res.setdefault("ok", res.get("status") in ("started", "queued"))
+            self._json(res, 200 if res.get("ok") else 409)
+        elif path == "/api/override":
+            self._handle_override(body, prof, store)
+        elif path == "/api/project/switch":
+            if APP.runs.busy():
+                self._err(409, "BUSY", "运行/排队中不可切换项目")
+                return
+            ok, code, msg = APP.switch_project(str(body.get("id", "")).strip())
+            if not ok:
+                self._err(403 if code == "PROJECT_PINNED" else 400, code, msg)
             else:
-                answer_confirm(str(body.get("ans", "n")))
-            self._json({"ok": True})
-        elif self.path == "/api/run-modules":
-            ok = start_test_by_modules(body.get("modules", []),
-                                       body.get("mode", "manual"),
-                                       body.get("iface", "zlg"),
-                                       body.get("ch", "0"))
-            self._json({"ok": ok})
-        elif self.path == "/api/run-cases":
-            ok = start_test_by_case_ids(body.get("case_ids", []),
-                                        body.get("mode", "manual"),
-                                        body.get("iface", "zlg"),
-                                        body.get("ch", "0"))
-            self._json({"ok": ok})
-
-    def _read_upload(self):
-        """读取上传的裸二进制或multipart → (文件名, payload bytes)"""
-        ctype = self.headers.get("Content-Type", "")
-        cl = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(cl)
-        if "multipart/form-data" in ctype:
-            m = re.search(rb'filename="([^"]+)"', raw)
-            fname = m.group(1).decode(errors="replace") if m else "upload.bin"
-            bstart = raw.find(b"\r\n\r\n")
-            payload = raw[bstart+4:]
-            payload = payload[:payload.rfind(b"\r\n--")] if b"\r\n--" in payload else payload
+                p2, _s = APP.current()
+                self._json({"ok": True, "project": p2.to_dict()})
+        elif path == "/api/project/create":
+            ok, code, res = APP.create_project(str(body.get("id", "")).strip(),
+                                               str(body.get("name", "")).strip())
+            if not ok:
+                self._err(409 if code == "BUSY" else 400, code, res)
+            else:
+                self._json({"ok": True, "project": res.to_dict()})
         else:
-            m = re.search(r"name=([^&]+)", self.path)
-            from urllib.parse import unquote
-            fname = unquote(m.group(1)) if m else "upload.bin"
-            payload = raw
-        fname = os.path.basename(fname)
-        updir = os.path.join(BASE, "reports", "uploads")
-        os.makedirs(updir, exist_ok=True)
-        dst = os.path.join(updir, fname)
-        with open(dst, "wb") as f:
-            f.write(payload)
-        return fname, payload
+            self._err(404, "NOT_FOUND", "未知接口")
+
+    # ---- handlers ----
+    def _handle_run(self, path: str, body: dict, prof, store):
+        mode = body.get("mode", "manual")
+        iface = body.get("iface", "zlg")
+        ch = str(body.get("ch", "0"))
+        bitrate = str(body.get("bitrate", "500000"))
+        dbitrate = str(body.get("dbitrate", "") or "")
+        cases_file, note, label, flt = "", "", "", ""
+        if path == "/api/run":
+            flt = body.get("filter", "")
+            note = f"开始测试: filter={flt or '全部'} mode={mode} iface={iface}"
+            label = ("filter=" + flt) if flt else "全部用例"
+        elif path == "/api/run-modules":
+            modules = body.get("modules", []) or []
+            cases_file, n = store.build_selected_yaml(modules=modules)
+            if not n:
+                self._json({"ok": False, "code": "NO_CASES",
+                            "error": "没有可运行的用例"})
+                return
+            note = f"按模块生成用例集: {n}条 ← 模块: {', '.join(modules)}"
+            label = "模块: " + ",".join(modules)[:40]
+        else:
+            ids = body.get("case_ids", []) or []
+            auto_next = bool(body.get("auto_next"))
+            if auto_next and ids:
+                # 通过后自动运行下一条: 从所选用例开始, 按模块显示顺序
+                # 把后续用例一并放入本次运行(用例级确认点"通过"后 main.py 自然续跑)
+                rest = store.remaining_from(str(ids[0]))
+                if rest:
+                    ids = rest
+            cases_file, n = store.build_selected_yaml(case_ids=ids)
+            if not n:
+                self._json({"ok": False, "code": "NO_CASES",
+                            "error": "没有可运行的用例"})
+                return
+            note = (f"按分组生成用例集: {n}条 ← 用例ID: {', '.join(ids[:6])}"
+                    + (" ..." if len(ids) > 6 else "")
+                    + (" [连续运行: 通过后自动下一条]" if auto_next else ""))
+            label = (f"连续运行 {n}条(通过→下一条)" if auto_next
+                     else f"{n}条用例")
+        req = RunRequest(
+            run_id=APP.runs.new_run_id(), project_id=prof.id,
+            owner_id=self._client_id(), owner_label=self._client_label(),
+            mode=mode, interface=iface, channel=ch, bitrate=bitrate,
+            dbitrate=dbitrate, case_filter=flt, cases_file=cases_file,
+            note=note, label=label)
+        res = APP.runs.submit(req)
+        res.setdefault("ok", res.get("status") in ("started", "queued"))
+        self._json(res, 200 if res.get("ok") else 409)
+
+    def _handle_override(self, body: dict, prof, store):
+        if APP.runs.busy():
+            self._err(409, "READ_ONLY_DURING_RUN", "运行/排队中不可修改信号修正")
+            return
+        try:
+            cid = str(body.get("case_id", "") or "").strip()
+            if not cid:
+                self._json({"ok": False, "error": "缺少case_id"})
+                return
+            if body.get("clear"):
+                store.overrides.clear(cid)
+                APP.runs.log.push(f"(已恢复默认信号: {cid})")
+                store.invalidate()
+                self._json({"ok": True, "cleared": True})
+                return
+            steps_in, steps = body.get("steps", []) or [], []
+            for st in steps_in:
+                msg = str(st.get("msg", "") or "").strip()
+                sig = str(st.get("signal", "") or "").strip()
+                raw = str(st.get("value", "") if st.get("value") is not None
+                          else "").strip()
+                if not (msg or sig or raw):
+                    continue
+                idx = st.get("index")
+                if not (msg and sig and raw):
+                    self._json({"ok": False,
+                                "error": f"步骤{idx} 需同时填写 报文/信号/值"})
+                    return
+                try:
+                    val = normalize_value(msg, sig, raw, profile=prof)
+                except ValueError:
+                    self._json({"ok": False,
+                                "error": f"步骤{idx} 值必须是数字(如 -40 / 0.5 / 0x190)"})
+                    return
+                steps.append({"index": int(idx), "msg": msg,
+                              "signal": sig, "value": val})
+            store.overrides.set(cid, steps)
+            APP.runs.log.push(f"(已保存信号修正: {cid} {len(steps)}个步骤)")
+            store.invalidate()
+            self._json({"ok": True, "count": len(steps)})
+        except Exception as e:                    # noqa: BLE001
+            self._json({"ok": False, "error": str(e)})
+
+    def _save_upload(self, prof, allowed_exts=None) -> str:
+        fname, payload = self._read_upload()
+        if allowed_exts:
+            low = fname.lower()
+            if not any(low.endswith(e) for e in allowed_exts):
+                raise ValueError("仅支持 " + "/".join(allowed_exts) + " 文件")
+        os.makedirs(prof.uploads_dir, exist_ok=True)
+        dst = os.path.join(prof.uploads_dir, fname)
+        rt.atomic_write_bytes(dst, payload)
+        return dst
+
+    def _handle_import(self, prof, store):
+        if APP.runs.busy():
+            self._err(409, "READ_ONLY_DURING_RUN", "运行/排队中不可导入用例")
+            return
+        path = self._save_upload(prof, allowed_exts=(".xlsx",))
+        fname = os.path.basename(path)
+        ctx = ConversionContext.from_profile(prof)
+        ic = prof.import_cfg
+        r = import_xlsx(path, out_dir=prof.cases_dir,
+                        only_simulatable=ic["only_simulatable"],
+                        dbc_path=prof.paths.dbc_dir + os.sep + "active.dbc"
+                        if os.path.isfile(os.path.join(prof.paths.dbc_dir, "active.dbc"))
+                        else None,
+                        ctx=ctx, archive_dir=prof.archive_dir,
+                        keep_snapshots=ic["keep_snapshots"],
+                        precheck_dir=prof.precheck_dir)
+        store.invalidate()
+        pc = r.get("precheck") or {}
+        APP.last_precheck[prof.id] = pc
+        APP.runs.last_import = {"project": prof.id, "imported": r["imported"],
+                                "yaml": os.path.basename(r["yaml"])}
+        APP.runs.log.push(
+            f"\n=== xlsx导入完成: {fname} → {r['imported']}条用例 "
+            f"(跳过{len(r['skipped'])}, 其中自动化=否 {r.get('skipped_auto', 0)}条), "
+            f"自动操作{r['total_auto_ops']}个, 人工点{r['total_manual_points']}个 ===")
+        mods = r.get("modules", {})
+        APP.runs.log.push("模块分布: " + ", ".join(f"{k}({v})" for k, v in mods.items()))
+        if pc.get("by_reason"):
+            APP.runs.log.push("转换预检: " + ", ".join(
+                f"{k}={v}" for k, v in pc["by_reason"].items()))
+        self._json({
+            "ok": True,
+            "yaml": os.path.basename(r["yaml"]),
+            "imported": r["imported"],
+            "skipped": r["skipped"][:50],
+            "skipped_total": len(r["skipped"]),
+            "skipped_auto": r["skipped_auto"],
+            "total_auto_ops": r["total_auto_ops"],
+            "total_manual_points": r["total_manual_points"],
+            "modules": mods,
+            "sheets": r["sheets"],
+            "archived": r["archived"],
+            "precheck": {"total_items": pc.get("total_items", 0),
+                         "by_reason": pc.get("by_reason", {}),
+                         "items": (pc.get("items") or [])[:150],
+                         "degraded": pc.get("degraded", 0)},
+            "cases": r["cases"][:50],
+        })
+
+    def _handle_import_dbc(self, prof, store):
+        if APP.runs.busy():
+            self._err(409, "READ_ONLY_DURING_RUN", "运行/排队中不可上传DBC")
+            return
+        fname, payload = self._read_upload()
+        stats = pp.register_dbc(prof, fname, payload)
+        store.invalidate()
+        APP.load_project(prof.id)                 # 刷新内存档案(dbc_info 等)
+        APP.runs.log.push(
+            f"\n=== DBC导入解析完成: {stats['name']} → {stats['messages']}报文 / "
+            f"{stats['signals']}信号 (已保存到项目 {prof.id}) ===")
+        self._json({"ok": True, **stats})
+
+    def _handle_import_matrix(self, prof, store):
+        if APP.runs.busy():
+            self._err(409, "READ_ONLY_DURING_RUN", "运行/排队中不可上传矩阵")
+            return
+        fname, payload = self._read_upload()
+        stats = pp.register_matrix(prof, fname, payload)
+        store.invalidate()
+        APP.load_project(prof.id)                 # 刷新内存档案(matrix_info 等)
+        APP.runs.log.push(
+            f"\n=== CAN矩阵导入完成: {stats['name']} → {stats['messages']}报文 / "
+            f"{stats['signals']}信号 (已保存到项目 {prof.id}) ===")
+        self._json({"ok": True, **stats})
 
 
-def main() -> int:
+# ---------------------------------------------------------------- config
+
+def _yaml_load(path: str) -> dict:
+    try:
+        import yaml
+        with open(path, encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except Exception:                             # noqa: BLE001
+        return {}
+
+
+def load_server_config(args) -> dict:
+    cfg = {
+        "host": "0.0.0.0", "port": 8600, "data_dir": "", "project": "",
+        "admin_token": "",
+        "queue": {"enabled": True, "max_len": 20},
+        "allow_shared_data": False, "upload_max_mb": 50,
+        "report_retention": {"keep_last": 0, "max_total_mb": 0},
+    }
+    repo_cfg = _yaml_load(os.path.join(rt.CODE_ROOT, "config", "server.yaml"))
+    cfg = rt.deep_merge(cfg, repo_cfg)
+    # 数据根: CLI > env > 配置
+    data_dir = (getattr(args, "data_dir", None)
+                or os.environ.get("IC_AUTOTEST_DATA_DIR")
+                or cfg.get("data_dir") or "")
+    data_root = os.path.abspath(data_dir) if data_dir else rt.CODE_ROOT
+    dr_cfg_path = os.path.join(data_root, "config", "server.yaml")
+    if os.path.isfile(dr_cfg_path):
+        cfg = rt.deep_merge(cfg, _yaml_load(dr_cfg_path))
+    # 环境变量
+    for env, key, cast in (("IC_AUTOTEST_HOST", "host", str),
+                           ("IC_AUTOTEST_PORT", "port", int),
+                           ("IC_AUTOTEST_PROJECT", "project", str),
+                           ("IC_AUTOTEST_ADMIN_TOKEN", "admin_token", str)):
+        v = os.environ.get(env)
+        if v:
+            try:
+                cfg[key] = cast(v)
+            except ValueError:
+                pass
+    # CLI
+    if getattr(args, "host", None):
+        cfg["host"] = args.host
+    if getattr(args, "port", None):
+        cfg["port"] = int(args.port)
+    if getattr(args, "project", None):
+        cfg["project"] = args.project
+    if getattr(args, "admin_token", None):
+        cfg["admin_token"] = args.admin_token
+    if getattr(args, "allow_shared_data", False):
+        cfg["allow_shared_data"] = True
+    cfg["queue"] = cfg.get("queue") or {}
+    cfg["queue"].setdefault("enabled", True)
+    cfg["queue"].setdefault("max_len", 20)
+    cfg["data_root"] = data_root
+    return cfg
+
+
+# ---------------------------------------------------------------- main
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def _lan_ips() -> list:
+    """本机局域网IPv4地址(用于提示同事访问地址)"""
+    ips = set()
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("10.255.255.255", 1))      # 不发包, 仅取出口网卡地址
+            ips.add(s.getsockname()[0])
+        except Exception:                         # noqa: BLE001
+            pass
+        finally:
+            s.close()
+        for info in socket.getaddrinfo(socket.gethostname(), None,
+                                       socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127."):
+                ips.add(ip)
+    except Exception:                             # noqa: BLE001
+        pass
+    return sorted(ips)
+
+
+def main(argv=None) -> int:
+    global APP
+    ap = argparse.ArgumentParser(description="IC_AUTOTEST Web GUI 服务")
+    ap.add_argument("--host", default=None, help="监听地址(默认0.0.0.0)")
+    ap.add_argument("--port", type=int, default=None, help="端口(默认8600)")
+    ap.add_argument("--data-dir", default=None, help="数据根目录(多实例部署)")
+    ap.add_argument("--project", default=None, help="固定当前项目ID(多实例部署)")
+    ap.add_argument("--admin-token", default=None, help="管理员令牌(强制停止等)")
+    ap.add_argument("--allow-shared-data", action="store_true",
+                    help="允许同一数据目录运行多个服务实例(默认互斥)")
+    ap.add_argument("--no-browser", action="store_true", help="启动后不自动打开浏览器")
+    args = ap.parse_args(argv)
+
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s",
                         datefmt="%H:%M:%S")
-    srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    url = f"http://localhost:{PORT}"
-    print("=" * 52)
-    print(f"  IC_AUTOTEST 自动化测试 GUI 已启动")
-    print(f"  浏览器打开: {url}")
-    print(f"  停止: Ctrl+C")
-    print("=" * 52)
-    threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    for _s in (sys.stdout, sys.stderr):           # Windows GBK控制台/重定向防编码异常
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:                         # noqa: BLE001
+            pass
+    cfg = load_server_config(args)
+    data_root = cfg["data_root"]
+    host, port = cfg["host"], int(cfg["port"])
+
+    # 首次启动自动登记默认项目档案(非破坏性: 只创建 projects/ 下配置文件)
+    try:
+        pp.ensure_registry(data_root)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("初始化项目注册表失败: %s", e)
+
+    # 同一数据目录默认只允许一个服务实例
+    inst_lock = None
+    if not cfg.get("allow_shared_data"):
+        inst_lock = rt.InstanceLock(data_root)
+        if not inst_lock.acquire():
+            print(f"[错误] 数据目录 {data_root} 已有另一个服务实例在运行。\n"
+                  f"   多实例部署请使用不同 --data-dir 或不同端口/数据目录;"
+                  f" 确需共享请加 --allow-shared-data")
+            return 1
+
+    try:
+        APP = AppState(cfg)
+        srv = Server((host, port), Handler)
+    except Exception as e:                        # noqa: BLE001
+        print(f"[错误] 服务启动失败: {e}")
+        if inst_lock is not None:
+            inst_lock.release()
+        return 1
+    # 启动时清理上次异常退出残留的测试进程/占用标记(释放CAN连接接口)
+    try:
+        killed = APP.runs.cleanup_orphans()
+        if killed:
+            print(f"  已清理残留测试进程: {killed} (释放CAN连接)")
+    except Exception:                             # noqa: BLE001
+        pass
+    url = f"http://127.0.0.1:{port}"
+    prof = APP.profile
+    print("=" * 56, flush=True)
+    print("  IC_AUTOTEST 自动化测试平台 GUI 已启动", flush=True)
+    print(f"  浏览器打开: {url}   (本机)", flush=True)
+    if host in ("0.0.0.0", "::", ""):
+        lan = _lan_ips()
+        for ip in lan:
+            print(f"  局域网访问: http://{ip}:{port}   (发给同事, 对方浏览器直接打开)",
+                  flush=True)
+        if lan:
+            print(f"  同事首次访问需在本机放行防火墙 TCP {port}:", flush=True)
+            print(f"    netsh advfirewall firewall add rule name=\"IC_AUTOTEST {port}\" "
+                  f"dir=in action=allow protocol=TCP localport={port}", flush=True)
+        else:
+            print("  未检测到局域网IP(仅本机可访问)", flush=True)
+    else:
+        print(f"  仅监听 {host}: 只有该地址可访问(反向代理/固定网卡场景)", flush=True)
+    print(f"  数据目录  : {data_root}", flush=True)
+    print(f"  当前项目  : {prof.id} ({prof.name}) [{prof.storage_mode}]", flush=True)
+    print(f"  多人共享  : 运行归属+排队  {'(队列开)' if cfg['queue']['enabled'] else '(队列关)'}",
+          flush=True)
+    print("  停止: Ctrl+C", flush=True)
+    print("=" * 56, flush=True)
+    if not args.no_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         print("\nGUI已停止")
+    finally:
+        try:
+            APP.runs.shutdown()
+        except Exception:                         # noqa: BLE001
+            pass
+        try:
+            srv.server_close()
+        except Exception:                         # noqa: BLE001
+            pass
+        if inst_lock is not None:
+            inst_lock.release()
     return 0
 
 

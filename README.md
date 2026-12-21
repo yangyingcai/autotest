@@ -116,7 +116,7 @@ python src/gui_server.py        # 启动后自动打开浏览器 http://localhos
 | 功能 | 说明 |
 |------|------|
 | **xlsx用例导入** | 上传xlsx（多sheet多模块，如《徐工自动化测试用例样本》31模块/1796条） → 自动解析各模块 → 过滤可模拟用例 → 已上传DBC时信号自动兜底归一（`CCU_x==0x0`双等号/裸报文超时/断上电等写法均识别） → 生成 `cases/imported_*.yaml`（含messages报文定义段） → 过滤框自动填 `imported` |
-| 运行配置 | CAN 接口（zlg/virtual）、模式（半自动/全自动模拟/全自动OCR）、用例过滤 |
+| 运行配置 | CAN 接口（zlg/virtual）、波特率（10k~1Mbps 主流经典CAN）、FD数据波特率（关闭/1M/2M/4M/5Mbps，CANFD模式）、通道、模式（半自动/全自动模拟/全自动OCR）、用例过滤 |
 | ▶ 开始 / ■ 停止 | 一键启动测试 |
 | **用例级确认（半自动模式）** | 每条用例 CAN 信号模拟执行完后弹确认框 → **✓通过(下一条) / ↻重试本条 / ■停止测试** |
 | 步骤级确认 | 半自动下步骤验证也可逐条人工判定（符合/不符合/跳过） |
@@ -126,6 +126,8 @@ python src/gui_server.py        # 启动后自动打开浏览器 http://localhos
 | **功能清单视图** | 按功能分组列出各模块用例（指示灯如 安全带未系指示灯、ABS报警指示灯…；弹窗如 车辆即将断电提示、换挡失败信息提醒…；其它仪表功能同理），每条用例显示变体（IGN/信号丢失…）、信号、弹窗文案；支持搜索、按单个功能/单条用例/整模块直接运行 |
 | 主页精简 | 主页仅保留 DBC/xlsx 导入、运行配置；运行日志与历史报告在顶部 `📜 运行日志` 中查看 |
 | 启动入口 | 双击 `启动测试平台.html` 进入测试平台（需先运行 `python src/gui_server.py` 启动后端服务） |
+| 局域网共享给同事 | 台架主机运行服务后，控制台会打印 `局域网访问: http://<本机IP>:8600`，把该地址直接发给同事浏览器打开即可（首次需在主机放行防火墙 TCP 8600）；也可发 `启动测试平台.html`，在"服务器地址"框填 `<主机IP>:8600` 点检测/进入（或链接 `启动测试平台.html?host=<主机IP>&port=8600`） |
+| **主题切换** | 页面右上角 `🌙 深色` / `☀ 浅色` 一键切换两套主题（深灰/白色），选择保存在浏览器 localStorage，刷新后保持 |
 
 对应的命令行等价：`python src/main.py --interface zlg --channel 0 --manual --case-confirm --case imported`（`--case-confirm`：每条用例模拟完暂停，p=通过/r=重试/s=停止）。
 
@@ -296,7 +298,7 @@ python src/zlg_interface.py --channel 0
 | 现象 | 原因 → 处置 |
 |------|------------|
 | check-bus rx_frames=0 | 终端电阻/接线/波特率 → 120Ω×2、查CAN_H/L、确认500k |
-| ZLG StartCAN失败/间歇打不开 | 固件坏状态(1~2分钟自愈) → open()已内置退避重试; 持续失败: 重插USB或开一次ZCANPRO再关 |
+| ZLG StartCAN失败/间歇打不开 | ① 单次打开内先 ResetCAN+StartCAN 重试一次; ② 退避重试默认 1.5/3/6/10s≈20秒快速失败(可被"停止"打断), 可在 `can_config.yaml: can.zlg.retry_delays` 调长以自动等自愈; ③ 失败信息会附带占用线索(ZCANPRO等进程 / 另一测试进程PID / 无占用=固件坏状态); ④ 页面顶部红色横幅显示重试进度, 失败后提供 **⟳ 重试上次运行** 按钮(参数不变一键重跑)与"查看运行日志"; ⑤ 关闭后 3 秒冷却(`can.zlg.cooldown_s`); ⑥ 诊断命令 `python src/zlg_interface.py --diag`(查占用进程+单次打开测试); 持续失败: 等1~2分钟自愈/重插USB/开一次ZCANPRO再关, 或运行配置切 virtual 仅验证用例流程 |
 | ZLG ZCAN_OpenDevice=0且无进程占用 | 固件锁死 → 重插USB（软件复位手段有限） |
 | check-bus 采集失败 | source配错/采集卡未识别 → `--calibrate`逐项查, camera模式试遍 index 0~3 |
 | OCR永远检不到弹窗 | Tesseract缺chi_sim / ROI偏移 → `tesseract --list-langs`确认; 去掉roi_hint回落整屏 |
@@ -351,3 +353,81 @@ HTML报告 55张截图全部内嵌, OK键逻辑零残留
 | JSON | report_xxx.json | 机器校验主格式，`verify_report.py` 五项独立复核的对象 |
 
 > 注：OK键消除逻辑已于 2026-09-07 按需求移除（同步修订手工用例模板），弹窗消除仅由信号取消或显示时长到时驱动。
+
+## 12. V3.0：多项目档案 / 多人共享台架 / 多实例部署
+
+### 12.1 项目档案（多项目兼容）
+
+所有"项目相关"数据从代码中抽离到 `projects/<项目ID>/`，新增项目无需改代码：
+
+```
+projects/registry.yaml              # 项目列表 + active(当前项目)
+projects/xcmg_e20/project.yaml      # 徐工 E20(默认, storage_mode=legacy: 引用既有根目录 cases/reports/overrides + 内置 popup_db/can_matrix/ALIAS)
+projects/<新项目>/
+  project.yaml                      # 数据源开关/模块白名单(空=显示全部模块)/can覆盖/报告保留策略
+  aliases.yaml                      # 信号别名:  别名: {signal: 真实信号, msg_id: '0x18F345D0'}
+  matrix.json  dbc/active.dbc       # 上传的CAN矩阵 / DBC(持久化, 重启不丢)
+  popup_rules.yaml                  # 弹窗规则(simulator用; 格式同 popup_db.POPUP_RULES)
+  conversion.yaml                   # 可选: 转换规则(单位别名/阈值步长/步骤规则)
+  cases/  cases/archive/  reports/  uploads/  overrides.yaml  runtime/
+```
+
+- 首次启动或 `python src/migrate_legacy.py` 自动登记默认项目 `xcmg_e20`（**不移动/不删除**既有数据；可重复执行）。
+- GUI 顶部"项目"下拉切换当前项目，`＋` 新建项目；运行/排队中不可切换（其他浏览器下次轮询自动刷新）。
+- 新项目接入流程：切换/新建项目 → 上传 CAN 矩阵(`.json` 或 `.xlsx`，表头自动识别) → 上传 DBC → 导入 xlsx 用例 → 查看"转换预检"补齐别名/DBC。
+- 运行命令同样支持项目化：`python src/main.py --project xcmg_e20 --list`；不传 `--project` 时使用 registry 的 active 项目（旧命令行为不变）。
+
+### 12.2 转换灵活性
+
+- **别名/矩阵/DBC/弹窗规则**全部来自当前项目档案（`legacy` 项目等价于原内置数据）；新项目默认不继承 E20 任何数据。
+- **伴随持续发送报文 (`background_tx`)**：`project.yaml` 中配置匹配规则，例如
+  `background_tx: [{match: {module: IC常显, name_contains: 充电界面}, msgs: [MSG_18FFA0D0]}]`——
+  导入 xlsx 时给匹配用例写入 `bg_msgs`，运行该用例时在步骤相关报文之外**全程持续发送**这些报文（按矩阵周期，如 0x18FFA0D0/CCU_NM 500ms，默认信号初值）；用例卡片显示"伴随持续发送: MSG_18FFA0D0"，日志打印 `本用例信号范围: ... (含伴随报文: ...)`。徐工项目默认已配置：IC常显"充电界面"9条用例全程发送网关NM报文 0x18FFA0D0。
+- **报文超时/丢失自动模拟**：`报文超时＜1000ms` / `报文超时≥ 1000ms` / `报文超时＜TMsg_Cyclex10（1000ms）` 等步骤转为 `stop_tx` 停发报文——`＜` 阈值停发 0.6×阈值（不触发超时判定），`≥` 阈值统一停发 `max(阈值, 报文周期×15)+200ms`（保证报文缺失超过15个周期，避免停发时间不够导致步骤不通过）；报文选步骤内显式ID → 前提信号定义 → 本用例上一条tx报文兜底。
+- **阈值写法自动换算**：`模拟发送CCU_ExtAmbT ＞ 85℃` 按信号 scale/offset/位宽换算成下一个可表示物理值（如 0.1 分辨率 → 85.1）生成真实 tx 步骤；`≥/＜/≤/>/</>=/<=` 均支持；单位不符或位宽无法表示则转人工并在预检中说明原因。
+- **转换预检报告**：导入后返回/落盘 `runtime/precheck/precheck_<stamp>.json`，按原因统计（人工验证点 / 信号未注册 / 信号不唯一 / 阈值不可表示 / 单位不匹配 / 报文信号未定义降级），GUI 导入面板可展开查看明细，便于新项目快速补 DBC/别名。
+- **导入归档**：新项目默认 `keep_snapshots: 1`，导入成功后旧 `imported_*.yaml` 自动移入 `cases/archive/`；临时用例集写到 `runtime/selected_*.yaml`，不再污染 `cases/`。
+
+### 12.3 多人共享同一台架（运行归属 + 排队）
+
+- 每个浏览器有唯一客户端ID(`X-Client-Id`)，启动测试的人为归属人(owner)。
+- 运行中再次提交 → 进入 FIFO 队列（`config/server.yaml: queue.enabled/max_len`），当前测试子进程真正退出后才启动下一条（防止CAN设备冲突）；排队者可在页面取消自己的排队。
+- 停止/步骤判定/用例判定仅归属人可操作，其他人返回 `NOT_OWNER`；管理员可传 `X-Admin-Token`（`--admin-token` 或 `IC_AUTOTEST_ADMIN_TOKEN`）强制操作。
+- 运行/排队期间禁止导入、上传DBC/矩阵、修改信号修正、切换/新建项目（返回 409 `READ_ONLY_DURING_RUN`/`BUSY`）。
+- **停止测试 = 断开CAN连接/释放接口**：运行中点"■ 停止"或用例级确认点"■ 停止测试"，子进程优雅退出并关闭ZLG设备（超时强杀，OS回收句柄）；**空闲时点"■ 停止"**同样有效——清理 `runtime/run_pids/` 中残留的测试进程与失效的ZLG占用标记（服务启动时、每次新运行前也会自动清理），确保下次点"▶ 运行"能重新打开CAN设备。
+- **通过后自动下一条**：模块视图点单条用例 ▶ 或分组"运行"时，会把该用例及其后（同模块、按显示顺序）的用例一并放入本次运行（日志显示 `用例进度 i/N`）；用例级确认点"✓ 通过(下一条)"后自动开始下一条，"✗ 失败(下一条)"同样继续，"↻ 重试本条"重跑当前，"■ 停止测试"/停止按钮结束整批。主页"开始测试"本身即整批顺序执行。
+
+### 12.4 多实例部署（多台架）
+
+优先级：CLI 参数 > 环境变量 > `<data_root>/config/server.yaml` > 仓库 `config/server.yaml`。
+
+```bash
+python src/gui_server.py --port 8601 --data-dir D:\bench2_data --project my_proj
+# 或: run_server.bat 8601 D:\bench2_data
+# 启动页指定端口: 启动测试平台.html?port=8601
+```
+
+- 环境变量：`IC_AUTOTEST_HOST/PORT/DATA_DIR/PROJECT/ADMIN_TOKEN`。
+- 同一数据目录默认只允许一个服务进程（`runtime/server.lock` 实例锁）；确需共享加 `--allow-shared-data`。
+- 每个实例独立 `data_root` 时用例/报告/项目完全隔离；`--project` 固定项目后不可在页面切换。
+
+### 12.5 免安装便携版（分发给其他人各自使用）
+
+```bash
+python -m pip install pyinstaller
+python scripts/build_portable.py      # 生成 dist/IC_AUTOTEST_PORTABLE/ (约75MB)
+```
+
+- 产物：`IC_AUTOTEST_GUI.exe`（双击启动，自动开浏览器+控制台显示局域网地址）、`main/IC_AUTOTEST_MAIN.exe`（测试执行器，GUI自动调用）、`config/`、`projects/`、`cases/`（最新导入+内置用例）、`reports/`、`runtime/`、`使用说明.txt`。
+- 目标电脑**无需安装 Python**；整个目录即数据目录（拷贝目录即可迁移/备份）；把目录压缩成 zip 发给对方解压后双击 exe 即可。
+- 打包已剔除 cv2/numpy/pandas/PIL 等重型可选依赖（控制体积）：半自动人工判定、virtual 闭环、用例导入/DBC/矩阵上传、报告均可用；真机 OCR/template 全自动模式需在装有这些依赖的源码环境运行。
+- 真机 ZLG 仍需安装周立功驱动（zlgcan.dll 默认找 E:\ZXDoc\ 或 E:\ZCANPRO\，可在 can_config.yaml 指定）。
+- 多实例：`IC_AUTOTEST_GUI.exe --port 8601 --data-dir D:ench2_data`；首次运行若被 SmartScreen 拦截点"更多信息→仍要运行"。
+
+### 12.6 性能与健壮性
+
+- 用例索引内存缓存(`case_store.py`)，按文件 mtime/size + overrides 失效：`/api/modules` 首次 ~1.3s、之后 ~15ms；`/api/module-detail` ~15ms（原 1.2s）；`/api/cases` ~25ms（原 17s，且只扫当前项目有效用例源）。
+- 日志缓冲按序号增量拉取（`log_next/log_reset`），缓冲溢出自动重载；页面隐藏时暂停轮询。
+- 原子写（临时文件 + os.replace）用于用例 yaml、overrides、项目配置、注册表；上传文件名清洗、大小上限（`upload_max_mb`）。
+- 报告保留：`project.yaml: report.retention.{keep_last,max_total_mb}`（0=不清理），超限时删除最旧 `report_*.{md,json,html}` 三元组及其未被引用的截图。
+- 单元测试：`python -m unittest discover -s tests -v`

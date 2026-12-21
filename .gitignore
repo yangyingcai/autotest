@@ -11,7 +11,27 @@ cases/selected_*.yaml
 
 # xlsx 导入生成的用例快照: 只跟踪最新一份, 历史快照不入库
 cases/imported_*.yaml
-!cases/imported_20260910_092749.yaml
+!cases/imported_20261221_111248.yaml
+
+# 打包产物 (scripts/build_portable.py 生成)
+build/
+dist/
+dist.zip
+*.spec
+
+# 运行期数据 / 锁 / 用户个人覆盖
+runtime/
+projects/*/runtime/
+projects/*/reports/
+projects/*/uploads/
+projects/*/dbc/
+*.lock
+config/signal_overrides.yaml
+
+# 原始数据文件(用例xlsx/CAN矩阵xlsx/DBC: 由使用者通过界面上传导入)
+*.xlsx
+*.dbc
+~$*
 
 # 编辑器/系统
 .vscode/

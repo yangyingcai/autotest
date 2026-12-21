@@ -1,0 +1,29 @@
+# ============================================================
+# IC_AUTOTEST 测试平台服务配置(全局默认)
+# 优先级: CLI 参数 > 环境变量 > <data_root>/config/server.yaml > 本文件
+# 环境变量: IC_AUTOTEST_HOST / IC_AUTOTEST_PORT / IC_AUTOTEST_DATA_DIR
+#           IC_AUTOTEST_PROJECT / IC_AUTOTEST_ADMIN_TOKEN
+# ============================================================
+host: 0.0.0.0
+port: 8600
+# 数据根目录: 留空 = 代码仓库根目录(IC_AUTOTEST/)
+data_dir: ""
+# 固定项目ID(多实例部署时每台架固定一个项目; 留空 = 跟随 registry 的 active)
+project: ""
+# 管理令牌(停止/强制停止等管理操作; 也可用环境变量 IC_AUTOTEST_ADMIN_TOKEN)
+admin_token: ""
+
+queue:
+  enabled: true          # 运行中再次提交 → 排队(FIFO)
+  max_len: 20            # 队列上限
+
+# 同一数据目录默认只允许一个服务进程(防止两个实例抢同一份用例/CAN配置)
+allow_shared_data: false
+
+# 上传大小上限(MB)
+upload_max_mb: 50
+
+# 报告保留(项目档案未配置 report.retention 时的兜底; 0=不清理)
+report_retention:
+  keep_last: 0
+  max_total_mb: 0

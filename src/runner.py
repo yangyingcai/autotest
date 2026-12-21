@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -26,6 +27,10 @@ from popup_detector import PopupDetectorBase, PopupEvent
 from evidence import NegativeControl
 
 log = logging.getLogger("ic_popup.runner")
+
+# 外部停止信号: GUI停止测试时发送CTRL_BREAK → main的SIGBREAK处理置位,
+# 各等待循环(人工确认/用例确认/步骤间)检测后抛KeyboardInterrupt优雅退出
+STOP_REQUESTED = threading.Event()
 
 
 # ---------------------------------------------------------------- data types
@@ -176,8 +181,9 @@ class PopupTestRunner:
 
     用例级确认(case_confirm=True, 供GUI/半自动批跑):
       每条用例的信号模拟执行完后暂停, 回调 case_confirm_cb(case_id, name,
-      expect_summary) → 返回 'pass'|'retry'|'stop':
+      expect_summary) → 返回 'pass'|'fail'|'retry'|'stop':
         pass  → 本条判定通过, 继续下一条
+        fail  → 本条判定失败(标记F), 继续下一条
         retry → 重新执行本条用例(信号复位后重跑)
         stop  → 中止整批测试
     """
@@ -197,6 +203,19 @@ class PopupTestRunner:
         self.asserts = PopupAssertions(det, timing) if det else None
         self.stop_requested = False
         self.last_confirm = "pass"
+        # 步骤间等待(默认2.5s): 每步执行后停顿, 便于观察实机仪表对每步信号的响应
+        self.step_interval_s = float(timing.get("step_interval_ms", 2500)) / 1000.0
+
+    def _sleep_interruptible(self, seconds: float) -> None:
+        """可被外部停止信号打断的等待(GUI停止→Ctrl+Break→STOP_REQUESTED)"""
+        end = time.time() + seconds
+        while True:
+            if STOP_REQUESTED.is_set():
+                raise KeyboardInterrupt
+            left = end - time.time()
+            if left <= 0:
+                return
+            time.sleep(min(0.2, left))
 
     # ---------------------------------------------------- manual mode
 
@@ -224,7 +243,13 @@ class PopupTestRunner:
               flush=True)
         th = threading.Thread(target=_input, daemon=True)
         th.start()
-        th.join(timeout=self.manual_timeout_s)
+        deadline = time.time() + self.manual_timeout_s
+        while th.is_alive() and time.time() < deadline:
+            if STOP_REQUESTED.is_set():
+                raise KeyboardInterrupt
+            th.join(timeout=0.2)
+        if STOP_REQUESTED.is_set():
+            raise KeyboardInterrupt
         ans = result[0] if result else ''
         if not ans:
             print("(超时)")
@@ -233,9 +258,30 @@ class PopupTestRunner:
 
     # ---------------------------------------------------- main entry
 
-    def run_case(self, cr: CaseResult, steps: List[dict]) -> CaseResult:
+    @staticmethod
+    def _case_message_names(steps: List[dict]) -> List[str]:
+        """本用例步骤涉及到的报文(tx/stop_tx/resume_tx/clear 的 msg)"""
+        names: List[str] = []
+        for st in steps:
+            m = st.get("msg")
+            if m and m not in names:
+                names.append(m)
+        return names
+
+    def run_case(self, cr: CaseResult, steps: List[dict],
+                 extra_msgs: Optional[List[str]] = None) -> CaseResult:
         log.info("=" * 60)
         log.info("执行用例 %s %s [%s/%s]", cr.case_id, cr.name, cr.case_type, cr.level)
+        # 每条用例只发送该用例相关的报文/信号(其余报文停发, 信号复位初值)
+        # extra_msgs: 伴随持续发送报文(如充电界面用例需全程发送网关NM报文)
+        self._case_msgs = self._case_message_names(steps)
+        bg_msgs = [m for m in (extra_msgs or []) if m and m not in self._case_msgs]
+        self._case_msgs += bg_msgs
+        if hasattr(self.can, "enable_only"):
+            self.can.enable_only(self._case_msgs, reset=True)
+            log.info("  本用例信号范围: %s%s",
+                     ", ".join(self._case_msgs) or "(无CAN报文, 仅人工/等待步骤)",
+                     f" (含伴随报文: {', '.join(bg_msgs)})" if bg_msgs else "")
         state: Dict[str, PopupEvent] = {}     # 步骤间弹窗事件传递
         if not self.manual:
             self.det.reset()                  # 事件清零、计时归零
@@ -253,10 +299,17 @@ class PopupTestRunner:
                   f"(半自动: 信号模拟自动执行, 结果人工确认) <<<<<<")
         try:
             for i, st in enumerate(steps, 1):
+                if STOP_REQUESTED.is_set():
+                    raise KeyboardInterrupt
                 if self.ev:
                     self.ev.set_step(i)
                 # 半自动: 验证类步骤转人工; 操作类照常自动执行
-                if self.manual and st["op"].startswith("verify"):
+                # 导入器标记的人工点(wait + "[人工验证点]"/"[...-人工]")同样转人工确认,
+                # 否则只静默等待10ms直接判通过, 测试员端看不到任何提示
+                manual_point = (self.manual and st["op"] == "wait"
+                                and "人工" in str(st.get("action", "")))
+                if self.manual and (st["op"].startswith("verify")
+                                    or manual_point):
                     expect = (st.get("expect") or
                               {"verify_popup": f'提示"{st.get("text", "")}"'
                                f' {fmt_dur(st.get("duration_ms"))}',
@@ -287,6 +340,9 @@ class PopupTestRunner:
                 if not sr.passed:
                     log.warning("步骤%d失败, 中止用例 %s", i, cr.case_id)
                     break
+                # 每个步骤执行后等待2~3s(配置 timing.step_interval_ms, 默认2500ms)
+                if self.step_interval_s > 0:
+                    self._sleep_interruptible(self.step_interval_s)
         finally:
             self._recover_bus()
         if not self.manual:
@@ -299,7 +355,7 @@ class PopupTestRunner:
             expects = [s.expect for s in cr.steps if s.expect]
             ans = self.case_confirm_cb(cr.case_id, cr.name,
                                        cr.verdict, expects)
-            self.last_confirm = ans            # 批跑层读取: pass/retry/stop
+            self.last_confirm = ans            # 批跑层读取: pass/fail/retry/stop
             if ans == "stop":
                 self.stop_requested = True
                 cr.steps.append(StepResult(
@@ -309,6 +365,16 @@ class PopupTestRunner:
                 cr.steps.append(StepResult(
                     len(cr.steps) + 1, "人工判定", "重试本条", True,
                     "人工选择重试(本条将重新执行)"))
+            elif ans == "fail":
+                # 人工判定失败: 标记本条为F, 继续下一条用例
+                cr.steps.append(StepResult(
+                    len(cr.steps) + 1, "人工判定", "人工判定失败", False,
+                    "人工判定: 失败/不符合(继续下一条)"))
+            elif ans == "pass":
+                # 人工判定通过: 显式记录人工确认(用例整体判P)
+                cr.steps.append(StepResult(
+                    len(cr.steps) + 1, "人工判定", "人工判定通过", True,
+                    "人工判定: 通过/符合(继续下一条)"))
         return cr
 
     def _evidence_shot(self, step_no: int, sr) -> None:
@@ -415,14 +481,15 @@ class PopupTestRunner:
     # ---------------------------------------------------- cleanup
 
     def _recover_bus(self) -> None:
-        """用例结束: 恢复全部报文发送并信号清零（下一条用例干净起点）
-
-        时序: seal()已在本方法前完成(run_case finally顺序: seal→recover)，
-        清零触发的cancel回调写入的是已封存的上一用例items——不影响下一用例。
-        """
+        """用例结束: 恢复本用例相关报文发送(stop_tx恢复), 其余报文保持停发;
+        信号保持末态供人工确认观察, 下一用例开始时再复位初值。"""
         try:
-            self.can.resume_all()
-            for name in self.can.registered:
-                self.can.clear_signals(name)
+            names = getattr(self, "_case_msgs", None)
+            if names is not None and hasattr(self.can, "enable_only"):
+                self.can.enable_only(names, reset=False)
+            else:
+                self.can.resume_all()
+                for name in self.can.registered:
+                    self.can.clear_signals(name)
         except Exception as e:      # noqa: BLE001
             log.error("总线恢复异常: %s", e)

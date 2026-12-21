@@ -684,7 +684,7 @@
   },
   "IDCU_LearnReplaceAlarm": {
    "msg_id": "0x18FEF217",
-   "cycle_ms": 100,
+   "cycle_ms": 500,
    "dlc": 8,
    "signals": {
     "IDCU_CCU_LearnReplaceAlarm": {
@@ -693,6 +693,38 @@
      "scale": 1,
      "offset": 0,
      "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CCU_CreepFunc": {
+     "start_bit": 1,
+     "length": 1,
+     "scale": 1,
+     "offset": 0,
+     "init": 1,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CCU_MaxSpeedLimit": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 89,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CCU_PTO_MaxSpeedLimit": {
+     "start_bit": 16,
+     "length": 8,
+     "scale": 50,
+     "offset": 0,
+     "init": 36,
+     "byte_order": "Intel Standard"
+    },
+    "IDCU_CCU_PTO_IdleSpeedVal": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 50,
+     "offset": 0,
+     "init": 14,
      "byte_order": "Intel Standard"
     }
    }
@@ -1169,7 +1201,7 @@
      "init": 0,
      "byte_order": "Intel Standard"
     },
-    "IDCU_ICTirePCalSet": {
+    "xa": {
      "start_bit": 8,
      "length": 8,
      "scale": 10,
@@ -1487,6 +1519,22 @@
      "start_bit": 8,
      "length": 8,
      "scale": 0.4,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_RealVehSpd": {
+     "start_bit": 24,
+     "length": 16,
+     "scale": 0.00390625,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "CCU_AirDryerSt": {
+     "start_bit": 61,
+     "length": 1,
+     "scale": 1,
      "offset": 0,
      "init": 0,
      "byte_order": "Intel Standard"
@@ -2358,6 +2406,14 @@
      "init": 0,
      "byte_order": "Intel Standard"
     },
+    "CCU_VehFltCode": {
+     "start_bit": 48,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
     "CCU_TrlrCnctnSt": {
      "start_bit": 58,
      "length": 1,
@@ -2990,6 +3046,14 @@
      "init": 0,
      "byte_order": "Intel Standard"
     },
+    "ABS_BrkPedlPosn": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 0.4,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
     "ABS_AsrOffRoadSwt": {
      "start_bit": 18,
      "length": 2,
@@ -3216,6 +3280,14 @@
      "length": 2,
      "scale": 1,
      "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "EBC_SwapBattSysFltCod": {
+     "start_bit": 40,
+     "length": 8,
+     "scale": 1,
+     "offset": -40,
      "init": 0,
      "byte_order": "Intel Standard"
     }
@@ -4700,6 +4772,14 @@
    "cycle_ms": 10,
    "dlc": 8,
    "signals": {
+    "RCDM_TCUMFltCode": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
     "RCDM_GearMFltLvl": {
      "start_bit": 61,
      "length": 2,
@@ -4715,6 +4795,14 @@
    "cycle_ms": 10,
    "dlc": 8,
    "signals": {
+    "RCDM_TCURFltCode": {
+     "start_bit": 24,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
     "RCDM_GearRFltLvl": {
      "start_bit": 61,
      "length": 2,
@@ -4748,6 +4836,14 @@
     "TMS_FaultCode": {
      "start_bit": 8,
      "length": 12,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "TMS_CompSts": {
+     "start_bit": 24,
+     "length": 2,
      "scale": 1,
      "offset": 0,
      "init": 0,
@@ -5207,6 +5303,14 @@
      "offset": 0,
      "init": 0,
      "byte_order": "Intel Standard"
+    },
+    "IDD_ADASLDSeyesOffWarn": {
+     "start_bit": 62,
+     "length": 2,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
     }
    }
   },
@@ -5535,6 +5639,120 @@
      "byte_order": "Intel Standard"
     }
    }
+  },
+  "PDU_FltData": {
+   "msg_id": "0x18FF0EA3",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "PDU_FltCode": {
+     "start_bit": 8,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "OBC_Status2": {
+   "msg_id": "0x18FF5156",
+   "cycle_ms": 50,
+   "dlc": 8,
+   "signals": {
+    "OBC_DTC_Code": {
+     "start_bit": 56,
+     "length": 8,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MOCR_STATUS": {
+   "msg_id": "0x18FF032E",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "MOCR_MOPCRErrCode": {
+     "start_bit": 0,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "MOCM_STATUS": {
+   "msg_id": "0x18FF052E",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "MOCM_MOPCMErrCode": {
+     "start_bit": 0,
+     "length": 5,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BMS_SingleBatMsg1": {
+   "msg_id": "0x18FF51F3",
+   "cycle_ms": 1000,
+   "dlc": 8,
+   "signals": {
+    "BMS_Single_MaxVolt": {
+     "start_bit": 0,
+     "length": 16,
+     "scale": 0.001,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_Single_MinVolt": {
+     "start_bit": 16,
+     "length": 16,
+     "scale": 0.001,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_Single_MaxTmp": {
+     "start_bit": 32,
+     "length": 8,
+     "scale": 1,
+     "offset": -40,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    },
+    "BMS_Single_MinTmp": {
+     "start_bit": 40,
+     "length": 8,
+     "scale": 1,
+     "offset": -40,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
+  },
+  "BMS_BatSysInsRes": {
+   "msg_id": "0x18FF21F3",
+   "cycle_ms": 100,
+   "dlc": 8,
+   "signals": {
+    "BMS_IsoResTotalMin": {
+     "start_bit": 48,
+     "length": 16,
+     "scale": 1,
+     "offset": 0,
+     "init": 0,
+     "byte_order": "Intel Standard"
+    }
+   }
   }
  },
  "signal_index": {
@@ -5612,6 +5830,10 @@
   "IDCU_OTA_TimeConfig2": "IDCU_OTA",
   "IDCU_IC_Vehicle_Distance": "IDCU_VDHR",
   "IDCU_CCU_LearnReplaceAlarm": "IDCU_LearnReplaceAlarm",
+  "IDCU_CCU_CreepFunc": "IDCU_LearnReplaceAlarm",
+  "IDCU_CCU_MaxSpeedLimit": "IDCU_LearnReplaceAlarm",
+  "IDCU_CCU_PTO_MaxSpeedLimit": "IDCU_LearnReplaceAlarm",
+  "IDCU_CCU_PTO_IdleSpeedVal": "IDCU_LearnReplaceAlarm",
   "IDCU_CMX_Version_ID": "IDCU_CMX_Version",
   "IDCU_CMX_Version_Main": "IDCU_CMX_Version",
   "IDCU_CMX_Version_Sub": "IDCU_CMX_Version",
@@ -5666,7 +5888,7 @@
   "IDCU_DMSAlrmLvl": "IDCU_AVM_FUSE",
   "IDCU_DMSDistractionWarn": "IDCU_AVM_FUSE",
   "IDCU_ICCalTireLocnSet": "IDCU_TPMSCalibration",
-  "IDCU_ICTirePCalSet": "IDCU_TPMSCalibration",
+  "xa": "IDCU_TPMSCalibration",
   "IDCU_EbcAsrEscOffRequest": "IDCU_MSF",
   "IDCU_EbcHsaOnRequest": "IDCU_MSF",
   "IDCU_MsfEBIOffRequest": "IDCU_MSF",
@@ -5701,6 +5923,8 @@
   "IDCU_WUS": "IDCU_NM",
   "IDCU_RepeatSts": "IDCU_NM",
   "CCU_AccPedPerct": "CCU_EEC2",
+  "CCU_RealVehSpd": "CCU_EEC2",
+  "CCU_AirDryerSt": "CCU_EEC2",
   "CCU_CKeyEnaSt": "CCU_RCDMCtrl",
   "CCU_PwrtakeOffSts": "CCU_RCDMCtrl",
   "CCU_HDAEnaSt": "CCU_RCDMCtrl",
@@ -5798,6 +6022,7 @@
   "CCU_LearnReplace_Feed": "CCU_ReplaceAlarm",
   "CCU_RdySt": "CCU_VehSts",
   "CCU_CruGear": "CCU_VehSts",
+  "CCU_VehFltCode": "CCU_VehSts",
   "CCU_TrlrCnctnSt": "CCU_VehSts",
   "CCU_AC_SetTemperatureSt": "CCU_AC1",
   "CCU_AC_AirInletSt": "CCU_AC1",
@@ -5863,6 +6088,7 @@
   "FCS_PrmGroupNrofthepacketedmsgAEB": "FCS_TP_CM_BAM",
   "ABS_AsrEngCtrlActv": "ABS_EBC1",
   "ABS_AsrBrkCtrlActv": "ABS_EBC1",
+  "ABS_BrkPedlPosn": "ABS_EBC1",
   "ABS_AsrOffRoadSwt": "ABS_EBC1",
   "ABS_AsrHillHoldSwt": "ABS_EBC1",
   "ABS_AbsFullyOperat": "ABS_EBC1",
@@ -5889,6 +6115,7 @@
   "ADU_ISLIWarnSwtSt": "ADU_SystmSts",
   "ADU_ISLISpdChg": "ADU_SystmSts",
   "EBC_LockPinFbSt": "EBC_SwapBattCnctrT1",
+  "EBC_SwapBattSysFltCod": "EBC_SwapBattCnctrT1",
   "TBOX_GeographicfenceNoti": "TBOX_RmtCtrl",
   "BDM_LVPwrSt": "BDM_DoorSt",
   "BDM_IMMOWarn": "BDM_DoorSt",
@@ -6047,10 +6274,13 @@
   "BMS_BMSFltCode": "BMS_StsMsg",
   "BMS_BMSLife": "BMS_StsMsg",
   "BMS_PackFireAlarm": "BMS_Batt_HVSt_FA",
+  "RCDM_TCUMFltCode": "RCDM_StsMsgM",
   "RCDM_GearMFltLvl": "RCDM_StsMsgM",
+  "RCDM_TCURFltCode": "RCDM_StsMsgR",
   "RCDM_GearRFltLvl": "RCDM_StsMsgR",
   "TMS_LowLiquidLevelWarn": "TMS_Sts1",
   "TMS_FaultCode": "TMS_Fault",
+  "TMS_CompSts": "TMS_Fault",
   "MCUM_Fault_LevMCUM": "MCUM_CtrlSts",
   "MCUM_Mot_HiTemp_FlgMCUM": "MCUM_DrvMotSts",
   "MCUM_HiTemp_FlgMCUM": "MCUM_DrvMotSts",
@@ -6093,6 +6323,7 @@
   "IDD_ADASLDSHandsOffWarn": "FCS_FAS1",
   "FCS_TSRWarnReq": "FCS_FAS1",
   "IDD_LccNoticeInfo": "FCS_FAS1",
+  "IDD_ADASLDSeyesOffWarn": "FCS_FAS1",
   "ABS_SeqNr": "ABS_TP_DT",
   "ABS_PacketizedData": "ABS_TP_DT",
   "ECAS_Sequence_Number": "ECAS_TP_DT",
@@ -6124,6 +6355,15 @@
   "I_EHPS_CtrlByte_EHPS1": "I_EHPS_TP_CM_BAM",
   "I_EHPS_TotMsgSize_EHPS1": "I_EHPS_TP_CM_BAM",
   "I_EHPS_ToNrofPackets_EHPS1": "I_EHPS_TP_CM_BAM",
-  "I_EHPS_PrmGroupNrofthepacketedmsg_E": "I_EHPS_TP_CM_BAM"
+  "I_EHPS_PrmGroupNrofthepacketedmsg_E": "I_EHPS_TP_CM_BAM",
+  "PDU_FltCode": "PDU_FltData",
+  "OBC_DTC_Code": "OBC_Status2",
+  "MOCR_MOPCRErrCode": "MOCR_STATUS",
+  "MOCM_MOPCMErrCode": "MOCM_STATUS",
+  "BMS_Single_MaxVolt": "BMS_SingleBatMsg1",
+  "BMS_Single_MinVolt": "BMS_SingleBatMsg1",
+  "BMS_Single_MaxTmp": "BMS_SingleBatMsg1",
+  "BMS_Single_MinTmp": "BMS_SingleBatMsg1",
+  "BMS_IsoResTotalMin": "BMS_BatSysInsRes"
  }
 }

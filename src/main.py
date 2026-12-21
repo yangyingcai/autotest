@@ -34,29 +34,39 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from can_interface import CANSender, MessageDef, SignalDef      # noqa: E402
 from popup_db import MESSAGES, POPUP_RULES, rules_for_simulator  # noqa: E402
 from popup_detector import create_detector                      # noqa: E402
-from runner import PopupTestRunner, CaseResult                  # noqa: E402
+from runner import PopupTestRunner, CaseResult, STOP_REQUESTED  # noqa: E402
 from evidence import EvidenceChain, sha256_file                 # noqa: E402
 from html_report import write_html_report                       # noqa: E402
 from ign_power import create_ign_controller                     # noqa: E402
+import runtime as rt                                            # noqa: E402
+import project_profile as pp                                    # noqa: E402
 
-BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 工程根
+BASE = rt.CODE_ROOT   # 工程根(源码运行=仓库根; 打包运行=exe所在目录)
 log = logging.getLogger("ic_popup")
 
 
 # ---------------------------------------------------------------- load
 
-def load_config(overrides: dict) -> dict:
-    with open(os.path.join(BASE, "config", "can_config.yaml"), encoding="utf-8") as f:
+def load_config(overrides: dict, profile=None) -> dict:
+    cfg_path = os.path.join(BASE, "config", "can_config.yaml")
+    if profile is not None:
+        cand = os.path.join(profile.data_root, "config", "can_config.yaml")
+        if os.path.isfile(cand):
+            cfg_path = cand
+    with open(cfg_path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+    if profile is not None and profile.can:
+        cfg = rt.deep_merge(cfg, profile.can)
     for k, v in overrides.items():
         if v is not None:
             cfg["can"][k] = v
     return cfg
 
 
-def popup_text_pool(case_items: list) -> dict:
-    """弹窗文字池 {规则键: 弹窗文字}: popup_db + 用例YAML追加规则"""
-    pool = {k: r.get("text", "") for k, r in POPUP_RULES.items()
+def popup_text_pool(case_items: list, rules: dict = None) -> dict:
+    """弹窗文字池 {规则键: 弹窗文字}: 项目弹窗规则 + 用例YAML追加规则"""
+    src = POPUP_RULES if rules is None else rules
+    pool = {k: r.get("text", "") for k, r in src.items()
             if r.get("text")}
     for it in case_items:
         for k, r in (it["extra_rules"] or {}).items():
@@ -93,7 +103,7 @@ def _create_detector(cfg: dict, can_tx, case_items: list, ui_mode: str, rules: d
     log.info("采集源预检通过: %s (%dx%d)", cap.desc, *probe.size)
     det = create_detector(cfg)
     if ui_mode == "ocr" and hasattr(det, "set_popup_texts"):
-        det.set_popup_texts(popup_text_pool(case_items))
+        det.set_popup_texts(popup_text_pool(case_items, rules))
         log.info("OCR弹窗文字池已注入: %d条", len(det.popup_texts))
     # 真机OCR轮询周期长(~120ms)且帧间有检测开销: 自动放宽容差/时窗,
     # 避免真机检测开销吃掉默认±400ms容差
@@ -110,19 +120,83 @@ def _create_detector(cfg: dict, can_tx, case_items: list, ui_mode: str, rules: d
     return det
 
 
-def load_cases(case_filter: str) -> list:
-    """载入 cases/*.yaml → [{case_dict, popup_rules, messages}]"""
+def load_cases(case_filter: str, profile=None, cases_file: str = None) -> list:
+    """载入用例 → [{case_dict, popup_rules, extra_msgs}]
+    优先用 --cases-file(精确文件, GUI生成的临时用例集); 否则按项目 cases 目录过滤"""
+    from signal_overrides import (apply_to_case, load_overrides,
+                                  matrix_message_yaml)
+    overrides = load_overrides(profile.overrides_path if profile is not None
+                               else None)          # GUI手动修正的信号(按case_id)
+    paths = []
+    if cases_file:
+        p = cases_file
+        if not os.path.isabs(p):
+            cand = (os.path.join(profile.data_root, p)
+                    if profile is not None else os.path.abspath(p))
+            p = cand if os.path.exists(cand) else os.path.abspath(cases_file)
+        if os.path.isfile(p):
+            paths = [p]
+    else:
+        cases_dir = (profile.cases_dir if profile is not None
+                     else os.path.join(BASE, "cases"))
+        paths = sorted(glob.glob(os.path.join(cases_dir, "*.yaml")))
+        # 临时用例集 selected_* 仅在显式指定时使用, 避免全量运行混入残留临时集
+        if "selected_" not in case_filter:
+            paths = [p for p in paths
+                     if not os.path.basename(p).startswith("selected_")]
+        if case_filter:
+            paths = [p for p in paths if case_filter in os.path.basename(p)]
+            # 多份 imported_* 历史快照只取最新一份, 避免重复执行
+            if paths and all(os.path.basename(p).startswith("imported_")
+                             for p in paths):
+                paths = [paths[-1]]
+    profile_defs = {}
+    if profile is not None:
+        try:
+            profile_defs = pp._raw_msgdefs(profile)
+        except Exception:                         # noqa: BLE001
+            profile_defs = {}
     items = []
-    for path in sorted(glob.glob(os.path.join(BASE, "cases", "*.yaml"))):
-        if case_filter and case_filter not in os.path.basename(path):
-            continue
+    for path in paths:
         with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
+        base_msgs = list(data.get("messages") or [])
         for c in data.get("cases", []):
+            if not c.get("steps"):
+                log.warning("跳过无步骤占位用例: %s %s",
+                            c.get("case_id", ""), c.get("name", ""))
+                continue
+            extra_msgs = list(base_msgs)
+            if apply_to_case(c, overrides):
+                log.info("应用信号手动修正: %s", c.get("case_id", ""))
+            # 报文/信号在项目定义或yaml定义中缺失时 → 用项目矩阵/DBC补登记完整报文定义
+            have = {m.get("name"): {s2["name"] for s2 in (m.get("signals") or [])}
+                    for m in extra_msgs}
+            if profile is not None:
+                for mn, md0 in profile_defs.items():
+                    have.setdefault(mn, set((md0.get("signals") or {}).keys()))
+            else:
+                for mn, md0 in MESSAGES.items():
+                    have.setdefault(mn, set(md0.signals))
+            for st in c.get("steps", []):
+                if st.get("op") not in ("tx", "stop_tx", "resume_tx"):
+                    continue
+                mn = st.get("msg")
+                if not mn:
+                    continue
+                sigs = have.get(mn)
+                if sigs is None or (st.get("op") == "tx"
+                                    and st.get("signal") not in sigs):
+                    md = matrix_message_yaml(mn, profile=profile)
+                    if md:
+                        extra_msgs = [m for m in extra_msgs
+                                      if m.get("name") != mn]
+                        extra_msgs.append(md)
+                        have[mn] = {s2["name"] for s2 in md["signals"]}
             items.append({
                 "case": c,
                 "extra_rules": data.get("popup_rules") or {},
-                "extra_msgs": data.get("messages") or [],
+                "extra_msgs": extra_msgs,
             })
     return items
 
@@ -132,6 +206,10 @@ def load_cases(case_filter: str) -> list:
 def write_report(results, out_dir: str, meta: dict, evchain: EvidenceChain) -> str:
     os.makedirs(out_dir, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    n_dup = 1
+    while os.path.exists(os.path.join(out_dir, f"report_{stamp}.md")):
+        n_dup += 1
+        stamp = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{n_dup}"
     n_pass = sum(1 for r in results if r.passed)
     n_total = len(results)
     n_steps = sum(len(r.steps) for r in results)
@@ -254,12 +332,43 @@ def sha256_str(s: str) -> str:
 
 # ---------------------------------------------------------------- main
 
+def _on_console_break(signum, frame):
+    # 信号处理器内只置位(不要直接抛异常), 由各等待循环检测后抛KeyboardInterrupt
+    STOP_REQUESTED.set()
+    try:
+        import zlg_interface
+        zlg_interface.request_cancel()            # 打断ZLG通道打开重试/冷却等待
+    except Exception:                             # noqa: BLE001
+        pass
+
+
 def main() -> int:
+    # Windows下GUI停止测试会发送CTRL_BREAK_EVENT: 注册SIGBREAK置位停止标志,
+    # 让下面的 except KeyboardInterrupt/finally 正常执行 —— 关闭CAN设备(释放ZLG通道),
+    # 避免进程被直接终止后设备残留在异常状态(ZCAN_StartCAN失败)
+    STOP_REQUESTED.clear()
+    try:
+        import zlg_interface
+        zlg_interface.clear_cancel()
+    except Exception:                             # noqa: BLE001
+        pass
+    try:
+        import signal
+        if hasattr(signal, "SIGBREAK"):
+            signal.signal(signal.SIGBREAK, _on_console_break)
+    except Exception:                             # noqa: BLE001
+        pass
     ap = argparse.ArgumentParser(description="IC自动化测试平台")
     ap.add_argument("--case", default="", help="用例文件名过滤(子串匹配)")
     ap.add_argument("--interface", default=None,
                     help="CAN接口: virtual|pcan|kvaser|vector|socketcan")
     ap.add_argument("--channel", default=None, help="CAN通道")
+    ap.add_argument("--bitrate", type=int, default=None,
+                    help="CAN波特率(bps): 10000/20000/50000/100000/125000/"
+                         "250000/500000/800000/1000000, 默认500000")
+    ap.add_argument("--dbitrate", type=int, default=None,
+                    help="CANFD数据段波特率(bps): 1000000/2000000/4000000/"
+                         "5000000; 不传=经典CAN模式")
     ap.add_argument("--ui", default=None, choices=["simulator", "ocr", "template"],
                     help="弹窗检测模式")
     ap.add_argument("--list", action="store_true", help="仅列出用例")
@@ -276,13 +385,37 @@ def main() -> int:
                          " p=通过(下一条) r=重试本条 s=停止 (GUI模式自动启用)")
     ap.add_argument("--check-bus", action="store_true",
                     help="真机链路检查: CAN收发 + 采集源抓帧 + IGN适配器, 三项预检")
+    ap.add_argument("--project", default=None,
+                    help="项目ID(projects/<id>); 缺省用 registry 的 active 项目")
+    ap.add_argument("--data-dir", default=None,
+                    help="数据根目录(多实例部署用; 缺省=代码仓库根)")
+    ap.add_argument("--run-id", default="", help="本次运行ID(报告/日志标记)")
+    ap.add_argument("--cases-file", default="",
+                    help="直接指定用例yaml文件(GUI生成的临时用例集)")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
                         datefmt="%H:%M:%S")
+    for _s in (sys.stdout, sys.stderr):           # Windows GBK控制台/重定向防编码异常
+        try:
+            _s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:                         # noqa: BLE001
+            pass
 
-    cfg = load_config({"interface": args.interface, "channel": args.channel})
+    profile = None
+    try:
+        profile = pp.load_project(args.project, args.data_dir)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("加载项目档案失败(%s), 回退默认配置", e)
+        profile = None
+
+    overrides = {"interface": args.interface, "channel": args.channel,
+                 "bitrate": args.bitrate}
+    if args.dbitrate:
+        overrides["dbitrate"] = args.dbitrate
+        overrides["fd"] = True                     # 传了数据段波特率即启用CANFD
+    cfg = load_config(overrides, profile)
     if args.ui:
         cfg["ui_check"]["mode"] = args.ui
     ui_mode = cfg["ui_check"]["mode"]
@@ -350,11 +483,11 @@ def main() -> int:
 
     case_filter = "selftest" if args.selftest else args.case
 
-    case_items = load_cases(case_filter)
+    case_items = load_cases(case_filter, profile, args.cases_file or None)
     if args.with_selftest:
         # 附加自证用例（按case_id去重——空过滤器也会匹配到selftest文件）
         have = {it["case"]["case_id"] for it in case_items}
-        case_items += [it for it in load_cases("selftest")
+        case_items += [it for it in load_cases("selftest", profile)
                        if it["case"]["case_id"] not in have]
     if args.list:
         for it in case_items:
@@ -368,7 +501,11 @@ def main() -> int:
 
     # ---- 1. CAN 发送引擎 ----
     can_tx = CANSender(cfg)
-    can_tx.register_all(list(MESSAGES.values()))
+    if profile is not None:
+        prof_msgs = pp.load_message_defs(profile)
+    else:
+        prof_msgs = MESSAGES
+    can_tx.register_all(list(prof_msgs.values()))
     # 用例文件内追加的报文定义
     for it in case_items:
         for m in it["extra_msgs"]:
@@ -377,10 +514,31 @@ def main() -> int:
             can_tx.register_message(MessageDef(
                 name=m["name"], msg_id=int(m["msg_id"], 16),
                 cycle_ms=int(m.get("cycle_ms", 100)), signals=sigs))
-    can_tx.start()
+    # 初始不发送任何报文: 每条用例开始时只启用该用例相关的报文(runner.run_case)
+    can_tx.enable_only(set())
+    try:
+        can_tx.start()
+    except KeyboardInterrupt:
+        log.warning("用户中断(CAN通道打开阶段)")
+        try:
+            can_tx.shutdown()
+        except Exception:                         # noqa: BLE001
+            pass
+        return 130
+    except Exception as e:                        # noqa: BLE001
+        log.error("CAN通道打开失败: %s", e)
+        try:
+            can_tx.shutdown()
+        except Exception:                         # noqa: BLE001
+            pass
+        print(f"\n[错误] CAN通道打开失败: {e}", flush=True)
+        return 3
 
     # ---- 2. 弹窗检测器 ----
-    rules = rules_for_simulator()
+    if profile is not None:
+        rules = pp.load_sim_rules(profile)
+    else:
+        rules = rules_for_simulator()
     for it in case_items:                 # 用例级追加规则覆盖
         rules.update(it["extra_rules"])
     if args.manual:
@@ -401,7 +559,10 @@ def main() -> int:
         log.info("IGN控制已接入: %s", type(ign).__name__)
 
     # ---- 2.5 证据链（E1~E4挂接）----
-    out_dir = os.path.join(BASE, cfg.get("report", {}).get("dir", "reports"))
+    if profile is not None:
+        out_dir = profile.reports_dir
+    else:
+        out_dir = os.path.join(BASE, cfg.get("report", {}).get("dir", "reports"))
     shots_enabled = bool(cfg.get("report", {}).get("screenshots", True))
     evchain = EvidenceChain(os.path.join(out_dir, "shots"), enabled=shots_enabled)
     if det is not None:
@@ -411,22 +572,29 @@ def main() -> int:
     # ---- 3. 执行 ----
     def _console_case_confirm(case_id: str, name: str, verdict: str,
                               expects: list) -> str:
-        """控制台用例级确认: p通过/r重试/s停止 (GUI模式经管道注入同样有效)"""
+        """控制台用例级确认: p通过/f失败/r重试/s停止 (GUI模式经管道注入同样有效)"""
         print("\n" + "★" * 62, flush=True)
         print(f"★ 用例 {case_id} {name} — 信号模拟已执行, 请观察实机仪表屏",
               flush=True)
         for e in expects:
             print(f"★ 期望: {e}", flush=True)
-        print("★ 判定: p=通过(继续下一条)  r=重试本条  s=停止测试  [120s超时=通过]",
-              flush=True)
+        print("★ 判定: p=通过(下一条)  f=失败(下一条)  r=重试本条  s=停止测试"
+              "  [120s超时=通过]", flush=True)
         import threading
         result = []
         th = threading.Thread(
             target=lambda: result.append(input().strip().lower()), daemon=True)
         th.start()
-        th.join(timeout=120)
+        deadline = time.time() + 120
+        while th.is_alive() and time.time() < deadline:
+            if STOP_REQUESTED.is_set():
+                raise KeyboardInterrupt
+            th.join(timeout=0.2)
+        if STOP_REQUESTED.is_set():
+            raise KeyboardInterrupt
         ans = result[0] if result else "p"
-        return {"p": "pass", "r": "retry", "s": "stop"}.get(ans[:1], "pass")
+        return {"p": "pass", "f": "fail", "r": "retry",
+                "s": "stop"}.get(ans[:1], "pass")
 
     runner = PopupTestRunner(can_tx, det, cfg.get("timing", {}), ign=ign,
                              evchain=evchain, manual=args.manual,
@@ -441,11 +609,18 @@ def main() -> int:
                 log.info("****** 第 %d/%d 轮 ******", round_no, args.loop)
             idx = 0
             while idx < len(case_items):
+                if STOP_REQUESTED.is_set():
+                    raise KeyboardInterrupt
                 it = case_items[idx]
                 c = it["case"]
+                if len(case_items) > 1:
+                    log.info("── 用例进度 %d/%d: %s %s ──", idx + 1,
+                             len(case_items), c.get("case_id", ""),
+                             c.get("name", ""))
                 cr = CaseResult(case_id=c["case_id"], name=c["name"],
                                 case_type=c.get("type", "N"), level=c.get("level", "P0"))
-                runner.run_case(cr, c.get("steps", []))
+                runner.run_case(cr, c.get("steps", []),
+                                extra_msgs=c.get("bg_msgs") or [])
                 all_results.append(cr)
                 time.sleep(0.2)           # 用例间隔
                 # ---- 用例级人工确认(通过/重试/停止) ----
@@ -473,10 +648,20 @@ def main() -> int:
     meta = {"interface": cfg["can"]["interface"], "bitrate": cfg["can"]["bitrate"],
             "ui_mode": ("manual" if args.manual else ui_mode),
             "duration_s": round(time.time() - t_start, 1),
-            "loops": args.loop}
+            "loops": args.loop,
+            "project_id": profile.id if profile is not None else "",
+            "run_id": args.run_id}
     md = write_report(all_results, out_dir, meta, evchain)
     if cfg.get("report", {}).get("log_can", True):
         can_tx.dump_trc(os.path.join(out_dir, "can_trace.trc"))
+    # 报告保留策略(项目档案 report.retention; 0=不清理)
+    if profile is not None:
+        try:
+            ret = profile.retention
+            if ret["keep_last"] or ret["max_total_mb"]:
+                rt.prune_reports(out_dir, ret["keep_last"], ret["max_total_mb"])
+        except Exception as e:                    # noqa: BLE001
+            log.warning("报告清理失败(忽略): %s", e)
 
     n_pass = sum(1 for r in all_results if r.passed)
     print(f"\n===== 结果: {n_pass}/{len(all_results)} 用例通过 =====")

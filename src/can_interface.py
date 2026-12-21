@@ -113,6 +113,8 @@ class CANSender:
         self.interface: str = can_cfg.get("interface", "virtual")
         self.channel: str = str(can_cfg.get("channel", "PCAN_USBBUS1"))
         self.bitrate: int = int(can_cfg.get("bitrate", 500000))
+        self.fd: bool = bool(can_cfg.get("fd", False))
+        self.dbitrate: int = int(can_cfg.get("dbitrate", 2000000))
         self.task_period_ms: int = int(can_cfg.get("tx", {}).get("task_period_ms", 10))
         self.padding: bool = bool(can_cfg.get("padding", True))
 
@@ -144,11 +146,16 @@ class CANSender:
             self._zlg = ZlgCanBus(
                 dll_path=zcfg.get("dll_path", ""),
                 channel=int(self.channel),
-                bitrate=self.bitrate)
+                bitrate=self.bitrate,
+                data_bitrate=self.dbitrate,
+                fd=self.fd,
+                cooldown_s=float(zcfg.get("cooldown_s", 3.0) or 0),
+                retry_delays=zcfg.get("retry_delays"))
             self._zlg.open()
             self.bus = self._zlg          # send()签名兼容: (arb_id, data, extended)
-            log.info("CAN总线已打开: interface=zlg(USBCANFD) channel=%s bitrate=%d",
-                     self.channel, self.bitrate)
+            log.info("CAN总线已打开: interface=zlg(USBCANFD) channel=%s "
+                     "abit=%d%s", self.channel, self.bitrate,
+                     f" dbit={self.dbitrate} (CANFD)" if self.fd else "")
             return
         kwargs = dict(bitrate=self.bitrate)
         if self.interface == "virtual":
@@ -271,6 +278,20 @@ class CANSender:
                 self._enabled[name] = True
                 self._dirty[name] = True
         self._record("TX_RESUME_ALL", "*", "全部恢复")
+
+    def enable_only(self, names, reset: bool = True) -> None:
+        """只启用指定报文发送(其余停发) —— 每条用例只发送该用例相关的信号。
+        reset=True: 同时把所有信号复位为初值(用例干净起点);
+        reset=False: 保留当前信号值(用例结束后保持末态供人工确认)。"""
+        keep = set(names or ())
+        with self._lock:
+            for name, msg in self._messages.items():
+                self._enabled[name] = name in keep
+                if reset:
+                    self._state[name] = msg.build_state()
+                    self._dirty[name] = True
+        self._record("TX_SCOPE", ",".join(sorted(keep)) or "-",
+                     "仅启用用例相关报文")
 
     def clear_signals(self, msg_name: str) -> None:
         """将报文所有信号恢复为初始值（取消触发条件）"""

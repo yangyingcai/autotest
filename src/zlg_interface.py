@@ -39,10 +39,132 @@ from __future__ import annotations
 import ctypes as C
 import logging
 import os
+import tempfile
+import threading
 import time
 from typing import List, Optional, Tuple
 
 log = logging.getLogger("ic_popup.zlg")
+
+# ---- 取消信号(主进程收到 Ctrl+Break/停止时置位, 打断打开重试/冷却等待) ----
+_CANCEL = threading.Event()
+
+
+def request_cancel() -> None:
+    _CANCEL.set()
+
+
+def clear_cancel() -> None:
+    _CANCEL.clear()
+
+
+class ZlgCancelled(RuntimeError):
+    """通道打开过程被用户取消"""
+
+
+# ---- 关闭时刻(用于关闭后冷却: 刚CloseDevice立刻重开易 StartCAN=0) ----
+_CLOSE_TS = 0.0
+_CLOSE_TS_FILE = os.path.join(tempfile.gettempdir(),
+                              "ic_autotest_zlg_last_close.txt")
+
+
+def _read_last_close() -> float:
+    ts = _CLOSE_TS
+    try:
+        with open(_CLOSE_TS_FILE, "r") as f:
+            ts = max(ts, float(f.read().strip() or 0))
+    except Exception:                             # noqa: BLE001
+        pass
+    return ts
+
+
+def _write_last_close(ts: float) -> None:
+    global _CLOSE_TS
+    _CLOSE_TS = ts
+    try:
+        with open(_CLOSE_TS_FILE, "w") as f:
+            f.write(repr(ts))
+    except Exception:                             # noqa: BLE001
+        pass
+
+
+def _sleep_cancellable(seconds: float) -> bool:
+    """分片等待(可被 request_cancel 打断); 返回 True=被取消"""
+    end = time.time() + max(0.0, float(seconds))
+    while True:
+        if _CANCEL.is_set():
+            return True
+        left = end - time.time()
+        if left <= 0:
+            return False
+        time.sleep(min(0.2, left))
+
+
+# ---- 当前持有通道的进程(排查"另一个测试进程仍占用设备") ----
+_OWNER_FILE = os.path.join(tempfile.gettempdir(),
+                           "ic_autotest_zlg_owner.txt")
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import subprocess
+        try:
+            r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}",
+                                "/NH", "/FO", "CSV"],
+                               capture_output=True, timeout=5)
+            return f'"{pid}"' in r.stdout.decode("gbk", errors="replace")
+        except Exception:                         # noqa: BLE001
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _write_owner() -> None:
+    try:
+        with open(_OWNER_FILE, "w") as f:
+            f.write(f"{os.getpid()} {time.time():.0f}")
+    except OSError:
+        pass
+
+
+def _clear_owner() -> None:
+    try:
+        with open(_OWNER_FILE, "r") as f:
+            parts = f.read().split()
+        if parts and int(parts[0]) == os.getpid():
+            os.remove(_OWNER_FILE)
+    except Exception:                             # noqa: BLE001
+        pass
+
+
+def _other_owner() -> str:
+    """另一个仍在运行的测试进程(持有ZLG通道) → 'PID xxx' 或 ''"""
+    try:
+        with open(_OWNER_FILE, "r") as f:
+            parts = f.read().split()
+        if parts:
+            pid = int(parts[0])
+            if pid != os.getpid() and _pid_alive(pid):
+                return f"PID {pid}"
+    except Exception:                             # noqa: BLE001
+        pass
+    return ""
+
+
+def release_stale_owner() -> None:
+    """若占用标记指向的进程已不存在 → 清除标记(视为已断开CAN连接)"""
+    try:
+        with open(_OWNER_FILE, "r") as f:
+            parts = f.read().split()
+        if parts and not _pid_alive(int(parts[0])):
+            os.remove(_OWNER_FILE)
+    except Exception:                             # noqa: BLE001
+        pass
 
 # ---- 常量 ----
 VCI_USBCANFD_200U = 41          # 设备类型: USBCANFD-200U
@@ -111,15 +233,26 @@ class ZlgCanBus:
     """周立功USBCANFD单通道经典CAN收发（默认500k, 真机已验证）"""
 
     MAX_RECV = 200
+    #: 打开失败退避序列(约20秒快速失败, 不再让用户干等2分钟)
+    RETRY_DELAYS = (1.5, 3.0, 6.0, 10.0)
 
     def __init__(self, dll_path: str = "", device_type: int = VCI_USBCANFD_200U,
                  device_index: int = 0, channel: int = 0,
-                 bitrate: int = 500000, data_bitrate: int = 2000000):
+                 bitrate: int = 500000, data_bitrate: int = 2000000,
+                 fd: bool = False, cooldown_s: float = 3.0,
+                 retry_delays: Optional[Tuple[float, ...]] = None):
         self.device_type = int(device_type)
         self.device_index = int(device_index)
         self.channel = int(channel)
         self.bitrate = int(bitrate)
         self.data_bitrate = int(data_bitrate)     # CANFD数据段(经典CAN不用, 初始化需要)
+        self.fd = bool(fd)                        # True=CANFD(设置数据段波特率)
+        self.cooldown_s = float(cooldown_s or 0)  # 关闭后冷却秒数(0=不等待)
+        try:
+            self.retry_delays = tuple(float(x) for x in (retry_delays or ())
+                                      ) or tuple(self.RETRY_DELAYS)
+        except (TypeError, ValueError):
+            self.retry_delays = tuple(self.RETRY_DELAYS)
         self._dll_path = dll_path
         self._dev = None
         self._chn = None
@@ -172,29 +305,54 @@ class ZlgCanBus:
 
     # ------------------------------------------------------------ lifecycle
 
-    def open(self, retries: int = 6) -> None:
+    def open(self, retries: Optional[int] = None) -> None:
         """打开设备→ISO模式→波特率→InitCAN(TYPE_CANFD)→StartCAN（实测序列）
 
         真机实测: 设备固件存在间歇性坏状态(约1~2分钟自愈), 表现为
-        StartCAN=0 —— 内置指数退避重试(2/4/8/16/32/60s, 总窗口~2分钟)
-        覆盖自愈周期。坏状态期间勿反复高频重试(可能延长恢复)。
+        StartCAN=0 —— 退避重试约20秒(1.5/3/6/10s)后快速失败并给出处理提示,
+        不再静默等待2分钟; 等待过程可被 request_cancel()(GUI"停止")打断。
         """
         if self._chn is not None:
             return
-        delays = [2.0, 4.0, 8.0, 16.0, 32.0, 60.0][:max(1, retries)]
+        if _CANCEL.is_set():
+            raise ZlgCancelled("ZLG通道打开已取消")
+        # 关闭后冷却: 刚 CloseDevice 立刻重开易 StartCAN=0
+        if self.cooldown_s > 0:
+            elapsed = time.time() - _read_last_close()
+            if 0 <= elapsed < self.cooldown_s:
+                wait_s = self.cooldown_s - elapsed
+                log.info("ZLG通道冷却等待 %.1fs(上次关闭后间隔过短易打开失败)",
+                         wait_s)
+                if _sleep_cancellable(wait_s):
+                    raise ZlgCancelled("ZLG通道打开已取消")
+        delays = list(self.retry_delays)
+        if retries is not None:
+            delays = delays[:max(1, int(retries))]
+        total = len(delays)
         last_err: Optional[Exception] = None
         for attempt, delay in enumerate(delays, 1):
+            if _CANCEL.is_set():
+                raise ZlgCancelled("ZLG通道打开已取消")
             try:
                 self._open_once()
                 return
             except RuntimeError as e:
                 last_err = e
-                self.close()
-                if attempt < len(delays):
-                    log.warning("通道打开失败(第%d次): %s — %.0fs后重试",
-                                attempt, e, delay)
-                    time.sleep(delay)
-        raise last_err if last_err else RuntimeError("open失败")
+                self.close(record_ts=False)
+                if attempt < total:
+                    log.warning("通道打开失败(第%d/%d次): %s — %.1fs后重试",
+                                attempt, total, e, delay)
+                    if _sleep_cancellable(delay):
+                        raise ZlgCancelled("ZLG通道打开已取消")
+        if _CANCEL.is_set():
+            raise ZlgCancelled("ZLG通道打开已取消")
+        if last_err:
+            raise RuntimeError(
+                f"{last_err} | 已重试{total}次(约{sum(delays):.0f}秒)仍失败: "
+                "设备可能处于固件异常状态 — 请等待1~2分钟自愈, "
+                "或重新插拔USB, 或打开一次ZCANPRO再关闭后重试; "
+                "仅验证用例流程可在运行配置中切换为 virtual 接口")
+        raise RuntimeError("open失败")
 
     def _open_once(self) -> None:
         self._dll = self._load_dll()
@@ -203,8 +361,11 @@ class ZlgCanBus:
         dev = d.ZCAN_OpenDevice(self.device_type, self.device_index, 0)
         if not dev:
             holders = _device_holders()
+            other = _other_owner()
             hint = ("；".join(holders) if holders
                     else "无可见占用进程(固件坏状态: 重插USB或开一次ZCANPRO再关闭)")
+            if other:
+                hint += f"；另一测试进程占用({other})"
             raise RuntimeError(
                 f"ZCAN_OpenDevice失败 type={self.device_type} "
                 f"index={self.device_index} | 当前占用: {hint}")
@@ -213,16 +374,23 @@ class ZlgCanBus:
         # ① ISO模式（必须最先设, 否则StartCAN=0）
         r = d.ZCAN_SetValue(dev, ch + b"/canfd_standard", b"0")
         if r != STATUS_OK:
-            self.close()
+            self.close(record_ts=False)
             raise RuntimeError("SetValue canfd_standard=0 失败")
         # ② 仲裁段波特率 = 经典CAN波特率
-        #    注意: 不设置数据段波特率——真机实测设置dbit(无论key名)后
-        #    StartCAN会失败, 不设则成功(经典CAN收发不需要dbit)。
         r = d.ZCAN_SetValue(dev, ch + b"/canfd_abit_baud_rate",
                             str(self.bitrate).encode())
         if r != STATUS_OK:
-            self.close()
+            self.close(record_ts=False)
             raise RuntimeError(f"设置仲裁段波特率({self.bitrate})失败: {r}")
+        # ②b CANFD数据段波特率(仅FD模式设置; 经典CAN不设dbit)
+        #    真机实测: USBCANFD-200U 支持 1M/2M/4M/5M, 8M时StartCAN=0
+        if self.fd:
+            r = d.ZCAN_SetValue(dev, ch + b"/canfd_dbit_baud_rate",
+                                str(self.data_bitrate).encode())
+            if r != STATUS_OK:
+                self.close(record_ts=False)
+                raise RuntimeError(
+                    f"设置CANFD数据段波特率({self.data_bitrate})失败: {r}")
         # ③ InitCAN: USBCANFD系列用TYPE_CANFD结构
         cfg = ChannelInitConfig()
         cfg.can_type = TYPE_CANFD
@@ -232,29 +400,63 @@ class ZlgCanBus:
         cfg.config.canfd.mode = 0                  # 正常模式
         chn = d.ZCAN_InitCAN(dev, self.channel, C.byref(cfg))
         if not chn:
-            self.close()
+            self.close(record_ts=False)
             raise RuntimeError(f"ZCAN_InitCAN失败 channel={self.channel}")
         self._chn = chn
-        # ④ 启动
+        # ④ 启动(失败时 ResetCAN 后重试一次, 兼容通道残留"已启动/异常"状态)
         if d.ZCAN_StartCAN(chn) != STATUS_OK:
-            self.close()
-            raise RuntimeError(
-                f"ZCAN_StartCAN失败 channel={self.channel}"
-                "（检查: canfd_standard是否已设0 / 波特率值是否合法）")
-        log.info("ZLG通道已启动: USBCANFD-200U dev=0x%X chn=0x%X channel=%d "
-                 "abit=%d (经典CAN收发)",
-                 self._dev or 0, self._chn or 0, self.channel, self.bitrate)
+            try:
+                d.ZCAN_ResetCAN(chn)
+                time.sleep(0.15)
+                r2 = d.ZCAN_StartCAN(chn)
+            except Exception:                     # noqa: BLE001
+                r2 = 0
+            if r2 != STATUS_OK:
+                other = _other_owner()
+                holders = _device_holders()
+                hints = []
+                if other:
+                    hints.append(f"另一测试进程占用({other})")
+                if holders:
+                    hints.append("可能占用进程: " + "；".join(holders))
+                if hints:
+                    hint_txt = " | " + " | ".join(hints)
+                else:
+                    hint_txt = (" | 未发现占用进程(固件坏状态: 重插USB或开一次"
+                                "ZCANPRO再关闭)")
+                self.close(record_ts=False)
+                raise RuntimeError(
+                    f"ZCAN_StartCAN失败 channel={self.channel}"
+                    "（检查: canfd_standard是否已设0 / 波特率值是否合法）"
+                    + hint_txt)
+        _write_owner()
+        if self.fd:
+            log.info("ZLG通道已启动: USBCANFD-200U dev=0x%X chn=0x%X channel=%d "
+                     "abit=%d dbit=%d (CANFD)",
+                     self._dev or 0, self._chn or 0, self.channel,
+                     self.bitrate, self.data_bitrate)
+        else:
+            log.info("ZLG通道已启动: USBCANFD-200U dev=0x%X chn=0x%X channel=%d "
+                     "abit=%d (经典CAN收发)",
+                     self._dev or 0, self._chn or 0, self.channel, self.bitrate)
 
-    def close(self) -> None:
+    def close(self, record_ts: bool = True) -> None:
         d = self._dll
+        closed = False
         if d is not None:
             if self._chn:
                 d.ZCAN_ResetCAN(self._chn)
                 self._chn = None
+                closed = True
             if self._dev:
                 d.ZCAN_CloseDevice(self._dev)
                 self._dev = None
-        log.info("ZLG设备已关闭")
+                closed = True
+        if closed:
+            if record_ts:
+                _write_last_close(time.time())
+                _clear_owner()
+            log.info("ZLG设备已关闭")
 
     # ------------------------------------------------------------ 收发
 
@@ -347,18 +549,25 @@ def _selfcheck(dll_path: str = "", channel: int = 0) -> int:
     return 1
 
 
-if __name__ == "__main__":
-    import sys
-    dll, ch = "", 0
-    args = sys.argv[1:]
-    if "--dll" in args:
-        dll = args[args.index("--dll") + 1]
-    if "--channel" in args:
-        ch = int(args[args.index("--channel") + 1])
-    logging.basicConfig(level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s",
-                        datefmt="%H:%M:%S")
-    sys.exit(_selfcheck(dll, ch))
+def _diag(dll_path: str = "", channel: int = 0) -> int:
+    """通道诊断: 占用进程 + 单次打开测试(不重试)"""
+    print(f"== ZLG 通道诊断 (channel={channel}) ==")
+    holders = _device_holders()
+    print("可能占用进程:", "；".join(holders) if holders else "无")
+    other = _other_owner()
+    print("另一测试进程占用:", other or "无")
+    try:
+        bus = ZlgCanBus(dll_path=dll_path, channel=channel, cooldown_s=0)
+        bus.open(retries=1)
+    except Exception as e:                       # noqa: BLE001
+        print(f"打开失败: {e}")
+        return 3
+    print(f"打开成功 (dll={bus._dll_path})")
+    info = bus.read_device_info()
+    if info:
+        print("设备信息:", info)
+    bus.close()
+    return 0
 
 
 def _device_holders() -> list:
@@ -380,3 +589,19 @@ def _device_holders() -> list:
         return sorted(names)
     except Exception:                               # noqa: BLE001
         return []
+
+
+if __name__ == "__main__":
+    import sys
+    dll, ch = "", 0
+    args = sys.argv[1:]
+    if "--dll" in args:
+        dll = args[args.index("--dll") + 1]
+    if "--channel" in args:
+        ch = int(args[args.index("--channel") + 1])
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s",
+                        datefmt="%H:%M:%S")
+    if "--diag" in args:
+        sys.exit(_diag(dll, ch))
+    sys.exit(_selfcheck(dll, ch))

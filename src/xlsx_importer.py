@@ -19,6 +19,8 @@ sheet自动识别: 跳过封面/相关说明/测试清单等非用例sheet;
 
 步骤文本→op映射与ALIAS复用generate_from_xlsx。
 步骤"可模拟"判定: 信号置值/取消/报文超时/IGN; 其余(OK键/故障列表/蜂鸣等)→人工点。
+自动化列: 表头区识别"自动化/是否自动化"列(如v3.7模板M列 是/否),
+         有取值时仅提取"是"的用例; 旧模板该列为空则不过滤。
 """
 from __future__ import annotations
 
@@ -29,21 +31,42 @@ from typing import Dict, List, Tuple
 
 import openpyxl
 
-from generate_from_xlsx import ALIAS, case_type_of
+from generate_from_xlsx import case_type_of
+from conversion import ConversionContext, resolve_threshold
 
 # 可模拟步骤判定
 _SIM_PATTERNS = (
     # 信号置值: "1.CCU_x = 0x4" / "发送CCU_x=3" / "CCU_AirCdnSts ==0x0"(双等号) /
     # "配置字X ==0X0"(大写0X) / 无编号"硬按键信号SW4_HomeSwt == 0x1"
-    re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|\d+)"),
+    re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)"),
+    # 阈值/范围置值: "模拟发送CCU_ExtAmbT ＞ 85℃" / "CCU_x >= 0" / "CCU_x < 5"
+    re.compile(r"[A-Za-z_][A-Za-z0-9_]*\s*(?:＞|≥|≧|＜|≤|≦|>=|<=|>|<)\s*-?\d+(?:\.\d+)?"),
     # 取消置值: "1.CCU_x = ≠0x2"
     re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*≠"),
     # 报文超时/丢失: "报文0x18FF0F19超时<200ms" / "空调报文18FF0F19丢失或超时"(无0x前缀)
     re.compile(r"报文\s*(?:0[xX])?[0-9A-Fa-f]{8}.*(?:超时|丢失)"),
+    # 报文超时(无报文ID写法): "2.报文超时＜TMsg_Cyclex10（1000ms）" / "3.报文超时≥ 1000ms" / "18F34ED0报文超时＜5000ms"
+    re.compile(r"报文\s*超时\s*(?:＜|≤|<|≥|＞|>|≧|≦)"),
     # 电源: IGN ON/OFF 及简写 IG ON/OFF (允许中文字符相邻, 不能用\b左界)
     re.compile(r"(?<![A-Za-z0-9])IGN?\s*(?:ON|OFF)(?![A-Za-z0-9])", re.I),
     re.compile(r"断电|上电|下电"),                       # 断上电→ign_off/ign_on
 )
+
+# 阈值写法: 信号 (＞|≥|＜|≤|>=|<=|>|<) 数值 [单位]
+_THRESH_RE = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*(＞|≥|≧|＜|≤|≦|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)"
+    r"\s*([^\s，,;；。\]\[（()]*)")
+
+# 报文超时写法(无报文ID / TMsg_Cycle 占位符):
+#   "报文超时＜TMsg_Cyclex10（1000ms）" / "报文超时≥ 1000ms" / "车速报文超时<5000ms"
+_MSG_TIMEOUT_RE = re.compile(
+    r"报文\s*超时\s*(?P<op>[＜<≤≥>＞≧≦])\s*"
+    r"(?:(?:TMsg_?Cycle|Msg_?Cycle)\s*[×xX*]\s*(?P<n>\d+)"
+    r"(?:\s*[（(]\s*(?P<nms>\d+)\s*ms\s*[)）])?"
+    r"|(?P<ms>\d+)\s*ms)", re.I)
+
+# 超时判定"报文缺失需超过的周期数": 停发 >15 个周期确保被测件判定超时(避免停发时间不够)
+TIMEOUT_OVER_CYCLES = 15
 
 _NONCASE_SHEET = re.compile(r"封面|说明|清单|目录|cover|readme", re.I)
 
@@ -70,6 +93,44 @@ def _sheet_layout(ws) -> str:
     return "B"
 
 
+# ---------------------------------------------------------------- 自动化列
+
+_AUTO_HEADERS = ("自动化", "是否自动化", "自动化测试", "是否可自动化",
+                 "是否自动化测试", "自动化(是/否)", "是否自动化(是/否)",
+                 "可否自动化", "自动化与否")
+_AUTO_YES = {"是", "y", "yes", "true", "1", "√", "✓", "支持", "可自动化",
+             "自动化", "是自动化"}
+_AUTO_NO = {"否", "n", "no", "false", "0", "×", "✗", "不支持", "不可自动化",
+            "非自动化", "手动", "人工", "否自动化"}
+
+
+def _find_automation_col(ws):
+    """在表头区(前12行)定位'自动化/是否自动化'列, 返回0基列号; 无则None"""
+    for row in ws.iter_rows(min_row=1, max_row=12, values_only=True):
+        for j, v in enumerate(row):
+            if v is None:
+                continue
+            t = str(v).strip().replace(" ", "")
+            if t in _AUTO_HEADERS or ("自动化" in t and len(t) <= 10
+                                       and "说明" not in t):
+                return j
+    return None
+
+
+def automation_flag(val) -> str:
+    """自动化列取值 → 'yes' / 'no' / ''(空或无法识别)"""
+    if val is None:
+        return ""
+    t = str(val).strip().lower()
+    if not t:
+        return ""
+    if t in _AUTO_YES:
+        return "yes"
+    if t in _AUTO_NO:
+        return "no"
+    return ""
+
+
 def _split_numbered(text: str) -> List[Tuple[int, str]]:
     """'1.xxx\\n2.yyy' / '1.xxx 2.yyy' → [(1,'xxx'),(2,'yyy')]"""
     if not text:
@@ -94,16 +155,21 @@ def _split_numbered(text: str) -> List[Tuple[int, str]]:
 
 # ---------------------------------------------------------------- 解析
 
-def _parse_sheet_A(ws, sheet_name: str) -> List[dict]:
-    """布局A: 用例/步骤分层（弹窗xlsx）—— 逻辑同generate_from_xlsx.parse_cases"""
+def _parse_sheet_A(ws, sheet_name: str, auto_col=None) -> List[dict]:
+    """布局A: 用例/步骤分层（弹窗xlsx）—— 逻辑同generate_from_xlsx.parse_cases
+    auto_col: '自动化'列(0基), 在"用例"行读取 是/否"""
     cases, cur = [], None
-    for row in ws.iter_rows(min_row=9, max_col=13, values_only=True):
+    max_col = max(13, (auto_col or 0) + 1)
+    for row in ws.iter_rows(min_row=9, max_col=max_col, values_only=True):
         a, b, c, d, e, f, g, h, i = row[:9]
         if str(c).strip() == "用例":
+            auto_val = (row[auto_col] if auto_col is not None
+                        and auto_col < len(row) else None)
             cur = {
                 "req": str(b or "").strip(), "name": str(d or "").strip(),
                 "method": str(e or "").strip(), "pre": str(f or ""),
                 "level": str(g or "").strip(), "strategy": str(h or ""),
+                "automated": automation_flag(auto_val),
                 "steps": [], "sheet": sheet_name,
             }
             cases.append(cur)
@@ -112,10 +178,11 @@ def _parse_sheet_A(ws, sheet_name: str) -> List[dict]:
     return cases
 
 
-def _parse_sheet_B(ws, sheet_name: str) -> List[dict]:
+def _parse_sheet_B(ws, sheet_name: str, auto_col=None) -> List[dict]:
     """布局B: 单行式（报警音xlsx）—— H列多行步骤拆开, I列期望按编号对齐"""
     cases, seen = [], set()
-    for row in ws.iter_rows(min_row=2, max_col=13, values_only=True):
+    max_col = max(13, (auto_col or 0) + 1)
+    for row in ws.iter_rows(min_row=2, max_col=max_col, values_only=True):
         a, b, c, d, e, f, g, h, i = row[:9]
         name = str(d or "").strip()
         if not name:
@@ -127,10 +194,13 @@ def _parse_sheet_B(ws, sheet_name: str) -> List[dict]:
         steps_raw = _split_numbered(h)
         exps_raw = _split_numbered(i)
         exp_map = dict(exps_raw)
+        auto_val = (row[auto_col] if auto_col is not None
+                    and auto_col < len(row) else None)
         cur = {
             "req": str(b or "").strip(), "name": name,
             "method": str(e or "").strip(), "pre": str(f or ""),
             "level": str(g or "").strip(), "strategy": str(a or sheet_name),
+            "automated": automation_flag(auto_val),
             "steps": [], "sheet": sheet_name,
         }
         for no, act in steps_raw:
@@ -147,16 +217,24 @@ def parse_xlsx(xlsx_path: str) -> Dict[str, List[dict]]:
     """xlsx → {sheet名(模块名): [用例列表]}（自动识别用例sheet与布局）"""
     wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
     out: Dict[str, List[dict]] = {}
-    for sn in wb.sheetnames:
-        if _NONCASE_SHEET.search(sn):
-            continue
-        ws = wb[sn]
-        if not _is_case_sheet(ws):
-            continue
-        layout = _sheet_layout(ws)
-        cases = _parse_sheet_A(ws, sn) if layout == "A" else _parse_sheet_B(ws, sn)
-        if cases:
-            out[sn] = cases
+    try:
+        for sn in wb.sheetnames:
+            if _NONCASE_SHEET.search(sn):
+                continue
+            ws = wb[sn]
+            if not _is_case_sheet(ws):
+                continue
+            layout = _sheet_layout(ws)
+            auto_col = _find_automation_col(ws)
+            cases = (_parse_sheet_A(ws, sn, auto_col) if layout == "A"
+                     else _parse_sheet_B(ws, sn, auto_col))
+            if cases:
+                out[sn] = cases
+    finally:
+        try:
+            wb.close()                            # read_only模式必须关闭, 否则Windows下文件被占用
+        except Exception:                         # noqa: BLE001
+            pass
     return out
 
 
@@ -166,37 +244,111 @@ def step_simulatable(action: str) -> bool:
     return any(p.search(action) for p in _SIM_PATTERNS)
 
 
-def _msg_of(sig: str, pre_sigs, dbc=None, dbc_out: dict = None) -> Tuple[str, str]:
-    if sig in ALIAS:
-        real, mid = ALIAS[sig]
-        return f"MSG_{mid[2:]}", real
+_UNIT_RE = re.compile(
+    r"^\s*(℃|°C|°|km/h|kmh|%|V|mV|A|mA|rpm|bar|kPa|MPa|Nm|N·m|m|km|L|s|ms)")
+
+
+def _signal_scale_offset(msg_name: str, sig_name: str, ctx, dbc_out):
+    """信号 scale/offset: 已登记报文定义(导入产物) → 项目信号元信息(DBC/矩阵/内置)"""
+    dm = (dbc_out or {}).get(msg_name)
+    if dm is not None and sig_name in dm.signals:
+        ds = dm.signals[sig_name]
+        return (float(getattr(ds, "scale", 1.0) or 1.0),
+                float(getattr(ds, "offset", 0.0) or 0.0))
+    if ctx is not None:
+        meta = ctx.signal_meta(msg_name, sig_name)
+        if meta:
+            return (float(meta.get("scale", 1.0) or 1.0),
+                    float(meta.get("offset", 0.0) or 0.0))
+    return 1.0, 0.0
+
+
+def _to_physical_value(tok: str, tail: str, sig_name: str, msg_name: str,
+                       ctx, dbc_out):
+    """用例值 → 信号物理值。
+    runner.tx_signal/pack_signals 接收的是物理值(由pack_signals按
+    scale/offset换算raw打包), 所以:
+      0x..   → 视为raw原始值, 换算成物理值 raw*scale+offset;
+      其余    → 用例直接写的物理值(如 "-40℃" / "60 km/h" / "4")。"""
+    scale, offset = _signal_scale_offset(msg_name, sig_name, ctx, dbc_out)
+    if tok.lower().startswith("0x"):
+        raw = int(tok, 16)
+        phys = raw * scale + offset
+    else:
+        phys = float(tok)
+    return int(phys) if float(phys).is_integer() else round(phys, 6)
+
+
+def _msg_of(sig: str, pre_sigs, ctx, dbc_out: dict = None) -> Tuple[str, str]:
+    if ctx is None:
+        ctx = ConversionContext.from_builtin()
+    # 1. 项目信号别名(项目档案 aliases.yaml; legacy 项目=内置 ALIAS)
+    alias = ctx.aliases.get(sig)
+    if alias:
+        real, mid = alias
+        if mid:
+            name = f"MSG_{mid[2:]}" if mid.lower().startswith("0x") else f"MSG_{mid}"
+            ctx.register_msg_def(mid, name, dbc_out)
+            return name, real
+        sig = real                                # 仅改名, 报文继续按后续规则解析
+    # 2. 前提条件里声明的信号
     for mid, s, _cyc in pre_sigs:
-        if s == sig or s.endswith("_" + sig) or s.endswith(sig):
-            # 前提供的是全名(CCU_CruGear), 步骤写短名(CruGear) → 用全名
+        parts = [x.strip() for x in str(s).split("/") if x.strip()]
+        hit = (s == sig or s.endswith("_" + sig) or s.endswith(sig)
+               or any(p == sig or p.endswith("_" + sig) or p.endswith(sig)
+                      for p in parts))
+        if hit:
+            # 前提供的是全名(CCU_CruGear), 步骤写短名(CruGear) → 用全名;
+            # 组合写法"IDCU_OTA_TimeConfig1/TimeConfig2" → 保留步骤原名待归一
             name = f"MSG_{mid[2:]}"
-            if dbc_out is not None and dbc is not None and name not in dbc_out:
-                try:                              # 登记报文定义供归一/yaml messages段
-                    fid = int(mid, 16)
-                    dm = dbc.by_id.get(fid)
-                    if dm:
-                        dbc_out[name] = dm
-                except ValueError:
-                    pass
-            return name, s
-    # DBC兜底: 信号→报文 (已上传DBC时); 同步登记报文定义供yaml messages:段
-    if dbc is not None:
-        try:
-            hits = dbc.find_by_signal(sig)
-        except Exception:                     # noqa: BLE001
-            hits = []
-        if hits:
-            dm, ds = hits[0]
-            name = f"MSG_{dm.frame_id:08X}"
+            ctx.register_msg_def(mid, name, dbc_out)
+            real = s if len(parts) <= 1 else sig
             if dbc_out is not None and name not in dbc_out:
-                dbc_out[name] = dm
-            return name, sig
-    # 前提条件里"信号名，0xID"写法兜底
+                # 前提里的报文ID在DBC/矩阵中不存在(如旧版ID) → 按信号名兜底
+                mm = ctx.matrix_msg_by_signal(sig)
+                if mm:
+                    nmn, _mname = mm
+                    ctx.register_msg_def("0x" + nmn[4:], nmn, dbc_out)
+                    return nmn, real
+            return name, real
+    # 3. 项目DBC → 项目矩阵 → 报文定义扫描
+    mn, real = ctx.find_msg_for_signal(sig)
+    if mn:
+        ctx.register_msg_def("0x" + mn[4:], mn, dbc_out)
+        return mn, real
     return "", sig
+
+
+def _pre_msg_remap(pre_sigs, ctx) -> dict:
+    """前提条件里旧报文ID(矩阵/DBC中不存在) → 按信号名在矩阵中的报文名"""
+    if ctx is None:
+        return {}
+    mtx = ctx.matrix
+    ids = set()
+    for d in (mtx.get("messages") or {}).values():
+        try:
+            ids.add(int(str(d.get("msg_id", "0x0")), 16))
+        except ValueError:
+            pass
+    if ctx.dbc is not None:
+        try:
+            ids |= set(ctx.dbc.by_id.keys())
+        except Exception:                         # noqa: BLE001
+            pass
+    remap = {}
+    for mid, s, _cyc in pre_sigs:
+        try:
+            fid = int(mid, 16)
+        except (ValueError, TypeError):
+            continue
+        if fid in ids:
+            continue
+        for p in [x.strip() for x in str(s).split("/") if x.strip()]:
+            mm = ctx.matrix_msg_by_signal(p)
+            if mm:
+                remap[f"MSG_{mid[2:]}"] = mm[0]
+                break
+    return remap
 
 
 def _pre_sigs_of(pre: str):
@@ -209,15 +361,29 @@ def _pre_sigs_of(pre: str):
         except ValueError:
             cyc = 100
         sigs.append((m.group(2).upper(), m.group(1), cyc))
+    # 布局A前提变体: "0x18FF0D52；TMS_LowLiquidLevelWarn；周期100ms"(ID在前)
+    for m in re.finditer(
+            r"(0x[0-9A-Fa-f]{8})\s*[;；,，]\s*([A-Za-z_][\w/]*)"
+            r"(?:\s*[;；,，]\s*周期\s*(\d+)\s*ms)?", pre):
+        try:
+            cyc = int(m.group(3) or 100)
+        except ValueError:
+            cyc = 100
+        sigs.append((m.group(1).upper(), m.group(2), cyc))
     return sigs
 
 
-def _normalize_signal(sig: str, msg_name: str, dbc_out: dict) -> str:
+def _normalize_signal(sig: str, msg_name: str, ctx, dbc_out: dict) -> str:
     """信号名归一: 用例写旧名/短名(CCU_EgyrecoveryLvl) → 报文内真实信号
     (CCU_EgyrecoveryLvl2)。仅在唯一候选时替换, 无候选/多候选返回''转人工。"""
-    if dbc_out is None or msg_name not in dbc_out:
+    names = None
+    dm = (dbc_out or {}).get(msg_name)
+    if dm is not None:
+        names = list(dm.signals.keys())
+    elif ctx is not None:
+        names = ctx.signals_of(msg_name) or None
+    if not names:
         return sig                                    # 无定义来源, 保持原名
-    names = list(dbc_out[msg_name].signals.keys())
     if sig in names:
         return sig
     # 前缀匹配: 用例名是真实信号名的前缀(旧版本命名)
@@ -229,42 +395,100 @@ def _normalize_signal(sig: str, msg_name: str, dbc_out: dict) -> str:
     return cands[0] if len(cands) == 1 else ""
 
 
+_ASSIGN_RE = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)")
+
+
+def _build_tx_steps(act: str, act_norm: str, exp: str, pre_sigs,
+                    ctx, dbc_out) -> List[dict]:
+    """解析一步中所有可定位的"信号=值"并生成tx步骤:
+    · 同一步多个信号(如 && 连接、配置字+模拟发送) → 每个信号各生成一个tx步骤
+    · 无法定位的信号(如配置字 EgyTypCfg 等)自动跳过
+    · 同一信号重复赋值(如闪烁 ON/OFF)只取首次"""
+    out: List[dict] = []
+    seen = set()
+    for mm in _ASSIGN_RE.finditer(act_norm):
+        sig_tok, val_tok = mm.group(1), mm.group(2)
+        if sig_tok in seen:
+            continue
+        mn, real = _msg_of(sig_tok, pre_sigs, ctx, dbc_out)
+        if not mn:
+            continue
+        real = _normalize_signal(real, mn, ctx, dbc_out)
+        if not real:
+            continue
+        dm = (dbc_out or {}).get(mn)
+        if dm is not None and real not in dm.signals:
+            continue
+        seen.add(sig_tok)
+        phys = _to_physical_value(val_tok, act_norm[mm.end():],
+                                  real, mn, ctx, dbc_out)
+        out.append({"op": "tx", "action": act, "msg": mn, "signal": real,
+                    "value": phys, "expect": exp})
+    return out
+
+
+def _pc_add(precheck, case_id, case_name, module, step_no, action,
+            reason, detail="", expect=""):
+    """记录一条转换预检项(未命中/降级/纯人工), 供导入后排查"""
+    if precheck is None:
+        return
+    precheck.append({"case_id": case_id, "case_name": case_name,
+                     "module": module, "step": step_no, "action": action,
+                     "expect": expect, "reason": reason, "detail": detail})
+
+
 def convert_case(c: dict, module: str, seq_no: int,
-                 dbc=None, dbc_out: dict = None) -> dict:
+                 dbc=None, dbc_out: dict = None,
+                 ctx: ConversionContext = None,
+                 precheck: list = None) -> dict:
+    if ctx is None:
+        ctx = ConversionContext.from_builtin()
+        if dbc is not None:
+            ctx.dbc = dbc
+    case_id = f"{module}-{seq_no:03d}"
+    case_name = c["name"]
     steps_out: List[dict] = []
     manual_points: List[str] = []
     pre_sigs = _pre_sigs_of(c["pre"])
+    pre_remap = _pre_msg_remap(pre_sigs, ctx)
     ctype = case_type_of(c["name"])
+    last_tx_msg = ""                              # 本用例最近一次tx的报文(超时步骤兜底定位)
 
-    for st in c["steps"]:
+    for step_no, st in enumerate(c["steps"], 1):
         act = st["action"].strip()
         exp = st["expect"].strip()
         sim = step_simulatable(act)
         act_norm = act
         # "设置信号 = 值"写法 → 归一成"信号 = 值"; 双等号归一成单等号
-        m_set = re.match(r"\d+\.设置([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|\d+)", act)
+        m_set = re.match(r"\d+\.设置([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)", act)
         if m_set:
             act_norm = re.sub(r"设置", "", act, count=1)
         act_norm = act_norm.replace("＝", "=")
-        m = re.match(r"\d+\.([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|\d+)", act_norm)
+        m = re.match(r"\d+\.([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)", act_norm)
         if not m:
             # 动词前缀剥离: "1.发送CCU_x = 0x4" → 信号=CCU_x
-            m_v = re.match(r"\d+\.(?:发送|设置|写入)\s*([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|\d+)", act_norm)
+            m_v = re.match(r"\d+\.(?:模拟发送|发送|设置|写入)\s*([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)", act_norm)
             if m_v:
                 m = m_v
         if not m:
             # 宽松: 长句中的 "信号 = 值" / "信号 == 值"(取首个, 值大写0X亦兼容)
-            m_loose = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|\d+)", act_norm)
+            m_loose = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)", act_norm)
             if m_loose:
                 m = m_loose
         m_cancel = re.match(r"\d+\.([\w]+)\s*=\s*≠", act_norm)
         if not m_cancel:
-            m_cancel = re.search(r"设置?\s*([A-Za-z][\w]{2,})\s*=\s*≠", act) or                        (re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*≠\s*(0x[0-9A-Fa-f]+|\d+)?", act) or None)
+            m_cancel = re.search(r"设置?\s*([A-Za-z][\w]{2,})\s*=\s*≠", act) or \
+                (re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*≠\s*(0x[0-9A-Fa-f]+|\d+)?", act) or None)
+        # 阈值写法: "模拟发送CCU_ExtAmbT ＞ 85℃" / "CCU_x >= 5"
+        m_thr = None if m else _THRESH_RE.search(act_norm)
         # 报文超时: 0x前缀或裸8位hex("空调报文18FF0F19丢失或超时")
         m_t_less = re.search(r"报文\s*(0[xX][0-9A-Fa-f]{8}).*超时\s*[＜<]\s*(\d+)ms", act) or \
                    re.search(r"报文\s*([0-9A-Fa-f]{8}).*超时\s*[＜<]\s*(\d+)ms", act)
         m_t_over = re.search(r"报文\s*(0[xX][0-9A-Fa-f]{8}).*超时\s*[≥>]\s*(\d+)ms", act) or \
                    re.search(r"报文\s*([0-9A-Fa-f]{8}).*超时\s*[≥>]\s*(\d+)ms", act)
+        # 无报文ID/占位符写法: "报文超时＜TMsg_Cyclex10（1000ms）" / "报文超时≥ 1000ms"
+        m_to = _MSG_TIMEOUT_RE.search(act_norm)
         m_ign_on = re.search(r"(?<![A-Za-z0-9])IGN?\s*ON(?![A-Za-z0-9])", act, re.I) or \
                    bool(re.search(r"上电", act) and not re.search(r"断电", act))
         m_ign_off = re.search(r"(?<![A-Za-z0-9])IGN?\s*OFF(?![A-Za-z0-9])", act, re.I) or \
@@ -274,28 +498,98 @@ def convert_case(c: dict, module: str, seq_no: int,
             manual_points.append(f"{act} （期望: {exp or '—'}）")
             steps_out.append({"op": "wait", "action": f"{act} [人工验证点]",
                               "duration_ms": 10, "expect": exp or "人工确认"})
+            _pc_add(precheck, case_id, case_name, module, step_no, act,
+                    "manual_point", "无自动可模拟操作, 转人工验证", exp)
             continue
 
         if m_ign_off:
             steps_out.append({"op": "ign_off", "action": act, "expect": exp})
         elif m_ign_on:
             steps_out.append({"op": "ign_on", "action": act, "expect": exp})
-        elif m_t_less or m_t_over:
-            mid = (m_t_less or m_t_over).group(1).upper()
-            # 裸8位hex(无0x前缀)时不能再切前2字符
-            mn = f"MSG_{mid[2:]}" if mid.startswith("0X") else f"MSG_{mid}"
-            wait = int((m_t_less or m_t_over).group(2))
-            if m_t_less:
-                steps_out.append({"op": "stop_tx", "action": act, "msg": mn,
-                                  "duration_ms": max(200, min(int(wait * 0.6), 2400)),
-                                  "expect": exp})
+        elif m_t_less or m_t_over or m_to:
+            # 报文超时/丢失: 停发报文模拟
+            #   ＜/≤ 阈值: 停发时长 = 阈值×0.6(不触发被测件超时判定, 保持原显示)
+            #   ≥/＞ 阈值: 停发时长 = max(阈值, 周期×15) + 200ms
+            #     —— 超时判定要求报文缺失超过 15 个周期(见 TIMEOUT_OVER_CYCLES),
+            #        避免停发时间不够导致步骤不通过
+            if m_to:
+                op = m_to.group("op")
+                thr_ms = int(m_to.group("nms")) if m_to.group("nms") else None
+                n_cyc = int(m_to.group("n")) if m_to.group("n") else None
+                if m_to.group("ms"):
+                    thr_ms = int(m_to.group("ms"))
             else:
-                steps_out.append({"op": "stop_tx", "action": act, "msg": mn,
-                                  "duration_ms": wait + 200, "expect": exp})
+                op = "＜" if m_t_less else "≥"
+                thr_ms = int((m_t_less or m_t_over).group(2))
+                n_cyc = None
+            # 报文来源: 步骤内显式ID → 前提信号定义 → 本用例上一条tx的报文
+            mid_hex = None
+            if m_t_less or m_t_over:
+                mid_raw = (m_t_less or m_t_over).group(1).upper()
+                mid_hex = mid_raw[2:] if mid_raw.startswith("0X") else mid_raw
+            else:
+                m_id = re.search(r"(?:0[xX])?([0-9A-Fa-f]{8})(?![0-9A-Fa-f])", act)
+                if m_id:
+                    mid_hex = m_id.group(1).upper()
+            cyc_hint = 0
+            if not mid_hex and pre_sigs:
+                mid_raw = str(pre_sigs[0][0]).upper()
+                mid_hex = mid_raw[2:] if mid_raw.startswith("0X") else mid_raw
+                try:
+                    cyc_hint = int(pre_sigs[0][2] or 0)
+                except (TypeError, ValueError):
+                    cyc_hint = 0
+            if not mid_hex:
+                # 前提里其它写法: "I_EHPS_DM1（0x18FECA9B），周期100ms" / "18FFD02A;"
+                pre_txt = c.get("pre", "") or ""
+                m_pre = re.search(r"0[xX]([0-9A-Fa-f]{8})", pre_txt)
+                if not m_pre:
+                    m_pre = re.search(
+                        r"(?<![0-9A-Fa-f])([0-9A-Fa-f]{8})(?![0-9A-Fa-f])", pre_txt)
+                    if m_pre and not re.search(r"[A-Fa-f]", m_pre.group(1)):
+                        m_pre = None              # 纯数字(日期/编号)不当作报文ID
+                if m_pre:
+                    mid_hex = m_pre.group(1).upper()
+            mn = ""
+            if mid_hex and re.fullmatch(r"[0-9A-F]{8}", mid_hex):
+                mn = f"MSG_{mid_hex}"
+            elif last_tx_msg:
+                mn = last_tx_msg
+            mn = pre_remap.get(mn, mn)
+            if not mn:
+                manual_points.append(f"{act} （未找到超时报文, 期望: {exp or '—'}）")
+                steps_out.append({"op": "wait",
+                                  "action": f"{act} [报文未定位-人工]",
+                                  "duration_ms": 10, "expect": exp or "人工确认"})
+                _pc_add(precheck, case_id, case_name, module, step_no, act,
+                        "message_not_found", "报文超时步骤无法定位报文", exp)
+                continue
+            ctx.register_msg_def("0x" + mn[4:], mn, dbc_out)
+            md = ctx.msg_def(mn) or {}
+            try:
+                cycle_ms = int(md.get("cycle_ms") or cyc_hint or 100)
+            except (TypeError, ValueError):
+                cycle_ms = 100
+            if thr_ms is None:
+                thr_ms = (n_cyc or 10) * cycle_ms
+            is_ge = op in ("≥", "≧", "＞", ">")
+            if is_ge:
+                dur = max(int(thr_ms), cycle_ms * TIMEOUT_OVER_CYCLES) + 200
+            else:
+                dur = max(50, min(int(thr_ms * 0.6), int(thr_ms) - 50))
+            steps_out.append({"op": "stop_tx", "action": act, "msg": mn,
+                              "duration_ms": dur, "expect": exp})
+            if is_ge:
                 steps_out.append({"op": "resume_tx", "action": act + " 恢复",
                                   "msg": mn})
         elif m:
-            mn, real = _msg_of(m.group(1), pre_sigs, dbc, dbc_out)
+            tx_steps = _build_tx_steps(act, act_norm, exp, pre_sigs,
+                                       ctx, dbc_out)
+            if tx_steps:
+                steps_out.extend(tx_steps)
+                last_tx_msg = tx_steps[-1].get("msg") or last_tx_msg
+                continue
+            mn, real = _msg_of(m.group(1), pre_sigs, ctx, dbc_out)
             if not mn:
                 # 报文可从前置兜底, 或标记人工
                 if pre_sigs:
@@ -303,34 +597,36 @@ def convert_case(c: dict, module: str, seq_no: int,
                     real = m.group(1)
                     # 前提全名后缀匹配兜底(CruGear → CCU_CruGear)
                     _pm = pre_sigs[0][1]
-                    if _pm.endswith(m.group(1)):
+                    if "/" not in _pm and _pm.endswith(m.group(1)):
                         real = _pm
                     # 兜底报文登记定义(供归一校验与yaml messages段)
-                    if dbc_out is not None and dbc is not None and mn not in dbc_out:
-                        try:
-                            dm = dbc.by_id.get(int(pre_sigs[0][0], 16))
-                            if dm:
-                                dbc_out[mn] = dm
-                        except ValueError:
-                            pass
+                    ctx.register_msg_def(pre_sigs[0][0], mn, dbc_out)
                 else:
                     manual_points.append(f"{act} （信号未注册, 期望: {exp or '—'}）")
                     steps_out.append({"op": "wait",
                                       "action": f"{act} [信号未注册-人工]",
                                       "duration_ms": 10, "expect": exp or "人工确认"})
+                    _pc_add(precheck, case_id, case_name, module, step_no, act,
+                            "signal_not_found", f"信号 {m.group(1)} 未注册", exp)
                     continue
             # 信号名归一: 用例旧名/短名 → 报文内真实信号名(唯一候选才替换)
-            real = _normalize_signal(real, mn, dbc_out) if dbc_out is not None else real
+            real = _normalize_signal(real, mn, ctx, dbc_out)
             if not real:
                 manual_points.append(f"{act} （信号无法定位, 期望: {exp or '—'}）")
                 steps_out.append({"op": "wait",
                                   "action": f"{act} [信号未定位-人工]",
                                   "duration_ms": 10, "expect": exp or "人工确认"})
+                _pc_add(precheck, case_id, case_name, module, step_no, act,
+                        "signal_ambiguous",
+                        f"信号 {m.group(1)} 在报文 {mn} 中无法唯一匹配", exp)
                 continue
+            phys_val = _to_physical_value(m.group(2), act_norm[m.end():],
+                                          real, mn, ctx, dbc_out)
             steps_out.append({"op": "tx", "action": act, "msg": mn, "signal": real,
-                              "value": int(m.group(2).replace("X", "x"), 0), "expect": exp})
+                              "value": phys_val, "expect": exp})
+            last_tx_msg = mn
         elif m_cancel:
-            mn, real = _msg_of(m_cancel.group(1), pre_sigs, dbc, dbc_out)
+            mn, real = _msg_of(m_cancel.group(1), pre_sigs, ctx, dbc_out)
             if not mn and pre_sigs:
                 mn = f"MSG_{pre_sigs[0][0][2:]}"
                 real = m_cancel.group(1)
@@ -338,24 +634,60 @@ def convert_case(c: dict, module: str, seq_no: int,
                 if _pm.endswith(m_cancel.group(1)):
                     real = _pm
             if mn:
-                real = _normalize_signal(real, mn, dbc_out) if dbc_out is not None else real
+                real = _normalize_signal(real, mn, ctx, dbc_out)
             if mn and real:
                 steps_out.append({"op": "tx", "action": act, "msg": mn,
                                   "signal": real, "value": 0,
                                   "expect": exp or "取消弹窗/报警音"})
+                last_tx_msg = mn
             else:
                 manual_points.append(f"{act} （信号未注册, 期望: {exp or '—'}）")
                 steps_out.append({"op": "wait", "action": f"{act} [信号未注册-人工]",
                                   "duration_ms": 10, "expect": exp or "人工确认"})
+                _pc_add(precheck, case_id, case_name, module, step_no, act,
+                        "signal_not_found", f"取消值信号 {m_cancel.group(1)} 未注册", exp)
+        elif m_thr:
+            sig_tok, op_raw, thr_tok = (m_thr.group(1), m_thr.group(2),
+                                        m_thr.group(3))
+            unit_tok = (m_thr.group(4) or "").strip()
+            unit = re.split(r"[\s\[（(]", unit_tok)[0] if unit_tok else ""
+            mn, real = _msg_of(sig_tok, pre_sigs, ctx, dbc_out)
+            real = _normalize_signal(real, mn, ctx, dbc_out) if mn else ""
+            if not mn or not real:
+                reason = "signal_ambiguous" if (mn and not real) else "signal_not_found"
+                detail = f"信号 {sig_tok} 未定位到报文/信号"
+                val = None
+            else:
+                meta = ctx.signal_meta(mn, real)
+                val, r = resolve_threshold(meta, op_raw, float(thr_tok),
+                                           unit, ctx.rules)
+                reason = "" if r == "ok" else r
+                detail = f"{mn}.{real} {op_raw} {thr_tok}{unit}"
+            if val is not None:
+                steps_out.append({"op": "tx", "action": act, "msg": mn,
+                                  "signal": real, "value": val, "expect": exp})
+                last_tx_msg = mn
+            else:
+                tag = {"unit_mismatch": "单位不匹配",
+                       "threshold_unrepresentable": "阈值不可表示",
+                       "no_signal_meta": "信号未定义",
+                       "signal_ambiguous": "信号不唯一",
+                       "signal_not_found": "信号未注册"}.get(reason, "阈值无法换算")
+                manual_points.append(f"{act} （{tag}, 期望: {exp or '—'}）")
+                steps_out.append({"op": "wait",
+                                  "action": f"{act} [阈值不可表示-人工:{tag}]",
+                                  "duration_ms": 10, "expect": exp or "人工确认"})
+                _pc_add(precheck, case_id, case_name, module, step_no, act,
+                        reason or "threshold_unrepresentable", detail, exp)
         else:
             steps_out.append({"op": "wait", "action": act, "duration_ms": 10,
                               "expect": exp or ""})
 
     n_auto = sum(1 for s in steps_out if s["op"] in ("tx", "stop_tx", "resume_tx",
                                                      "ign_on", "ign_off"))
-    return {
-        "case_id": f"{module}-{seq_no:03d}",
-        "name": c["name"],
+    case_doc = {
+        "case_id": case_id,
+        "name": case_name,
         "type": ctype,
         "level": c["level"] or "P2",
         "strategy": c.get("strategy", ""),
@@ -366,32 +698,89 @@ def convert_case(c: dict, module: str, seq_no: int,
                    "total": len(steps_out), "simulatable": n_auto > 0},
         "_manual_points": manual_points,
     }
+    # 伴随持续发送报文(项目档案 background_tx 规则): 如 IC常显"充电界面"用例
+    # 需全程同时发送网关 NM 报文 0x18FFA0D0(MSG_18FFA0D0)
+    bg = ctx.background_msgs(module, case_name, case_id) if ctx is not None else []
+    if bg:
+        case_doc["bg_msgs"] = bg
+        for mn in bg:
+            if str(mn).startswith("MSG_"):
+                ctx.register_msg_def("0x" + str(mn)[4:], str(mn), dbc_out)
+    return case_doc
 
 
 # ---------------------------------------------------------------- 导入入口
 
+def _archive_old_imports(out_dir: str, archive_dir: str,
+                         keep_snapshots: int, keep_path: str) -> list:
+    """只保留最新 keep_snapshots 份 imported_*.yaml, 其余移入 archive_dir"""
+    import glob
+    import shutil
+    moved = []
+    if not keep_snapshots or keep_snapshots <= 0:
+        return moved
+    files = sorted(glob.glob(os.path.join(out_dir, "imported_*.yaml")))
+    keep_set = {os.path.abspath(p) for p in files[-keep_snapshots:]}
+    keep_set.add(os.path.abspath(keep_path))
+    for p in files:
+        if os.path.abspath(p) in keep_set:
+            continue
+        os.makedirs(archive_dir, exist_ok=True)
+        dst = os.path.join(archive_dir, os.path.basename(p))
+        if os.path.exists(dst):
+            stem, ext = os.path.splitext(os.path.basename(p))
+            dst = os.path.join(archive_dir,
+                               f"{stem}_{int(time.time() * 1000)}{ext}")
+        try:
+            shutil.move(p, dst)
+            moved.append(os.path.basename(p))
+        except OSError:
+            pass
+    return moved
+
+
 def import_xlsx(xlsx_path: str, out_dir: str = None,
-                only_simulatable: bool = True, dbc_path: str = None) -> dict:
+                only_simulatable: bool = True, dbc_path: str = None,
+                ctx: ConversionContext = None,
+                archive_dir: str = None, keep_snapshots: int = 0,
+                precheck_dir: str = None) -> dict:
     """导入xlsx(多sheet) → 每sheet一个模块; 产出合并yaml; 返回统计
-    dbc_path: 已上传的DBC路径(可选) — 信号→报文兜底, 提升可模拟率"""
+    ctx: 项目档案转换上下文(ConversionContext); 缺省用内置徐工数据兜底
+    dbc_path: 兼容旧调用 — ctx 无 DBC 时解析该 DBC 作为兜底
+    archive_dir/keep_snapshots: 成功后把旧 imported_*.yaml 归档, 只留最新 N 份
+    precheck_dir: 转换预检报告(precheck_*.json)输出目录"""
+    import glob
     import yaml
+    import runtime as _rt
     sheet_cases = parse_xlsx(xlsx_path)
-    dbc = None
-    if dbc_path:
+    if ctx is None:
+        ctx = ConversionContext.from_builtin(dbc_path)
+    elif dbc_path and ctx.dbc is None:
         try:
             from dbc_importer import parse_dbc
-            dbc = parse_dbc(dbc_path)
+            ctx.dbc = parse_dbc(dbc_path)
         except Exception as e:                    # noqa: BLE001
             print(f"[warn] DBC兜底解析失败(忽略): {e}")
-    out, skipped = [], []
+    dbc = ctx.dbc
+    out, skipped, precheck = [], [], []
+    skipped_auto = 0
     modules: Dict[str, int] = {}
-    dbc_msgs: Dict[str, dict] = {}                # DBC兜底命中的报文定义
+    dbc_msgs: Dict[str, dict] = {}                # 导入产物需要的报文定义
     seq = 0
     for module, cases in sheet_cases.items():
+        # 自动化列有取值时, 只提取"自动化=是"的用例(旧模板该列为空→不过滤)
+        has_auto = any(c.get("automated") in ("yes", "no") for c in cases)
         for c in cases:
             seq += 1
+            if has_auto and c.get("automated") != "yes":
+                skipped_auto += 1
+                reason = ("自动化=否(非自动化用例)" if c.get("automated") == "no"
+                          else "自动化列未标记")
+                skipped.append((c.get("name", f"用例{seq}"), reason))
+                continue
             try:
-                cc = convert_case(c, module, seq, dbc, dbc_msgs)
+                cc = convert_case(c, module, seq, dbc, dbc_msgs,
+                                  ctx=ctx, precheck=precheck)
             except Exception as e:                # noqa: BLE001
                 skipped.append((c.get("name", f"用例{seq}"), str(e)))
                 continue
@@ -402,21 +791,26 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
             modules[module] = modules.get(module, 0) + 1
 
     # ---- 最终校验: tx步骤的报文/信号必须有可执行定义, 否则降级为人工步骤 ----
-    # (内置popup_db.MESSAGES + yaml messages段(ALIAS前提/DBC兜底); 防runner KeyError崩溃)
+    # (项目报文定义: builtin popup_db/矩阵/DBC + 导入产物 dbc_msgs; 防runner KeyError)
+    n_degraded = 0
     try:
-        from popup_db import MESSAGES as _BUILTIN
-        msg_defs = {name: set(m.signals) for name, m in _BUILTIN.items()}
+        msg_defs = {name: set((d.get("signals") or {}).keys())
+                    for name, d in (ctx.msg_defs or {}).items()}
         for name, dm in dbc_msgs.items():
-            msg_defs.setdefault(name, set(dm.signals))
-        n_degraded = 0
+            # 并集: 某来源可能只有部分信号, 矩阵/DBC定义更完整, 不能setdefault跳过
+            msg_defs[name] = msg_defs.get(name, set()) | set(dm.signals)
         for cc in out:
-            for st in cc["steps"]:
+            for step_no, st in enumerate(cc["steps"], 1):
                 if st["op"] not in ("tx", "stop_tx", "resume_tx"):
                     continue
                 sigs = msg_defs.get(st.get("msg", ""))
                 if sigs is None or (st["op"] == "tx" and
                                     st.get("signal", "") not in sigs):
                     n_degraded += 1
+                    _pc_add(precheck, cc["case_id"], cc["name"], cc["module"],
+                            step_no, st.get("action", ""), "degraded_tx",
+                            f"{st.get('msg', '')}.{st.get('signal', '')} 无报文/信号定义",
+                            st.get("expect", ""))
                     st.pop("msg", None), st.pop("signal", None), \
                         st.pop("value", None)
                     st["op"] = "wait"
@@ -436,31 +830,82 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
     os.makedirs(out_dir, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     yaml_path = os.path.join(out_dir, f"imported_{stamp}.yaml")
-    # DBC兜底命中的报文 → yaml messages:段 (runner自动注册, 见main.py load_cases)
+    n_dup = 1
+    while os.path.exists(yaml_path):
+        yaml_path = os.path.join(out_dir, f"imported_{stamp}_{n_dup}.yaml")
+        n_dup += 1
+    # 导入产物命中的报文 → yaml messages:段 (runner自动注册, 见main.py load_cases)
     msgs_yaml = []
     for name, dm in dbc_msgs.items():
+        sig_list = [{"name": s.name, "start_bit": s.start_bit,
+                     "length": s.length, "scale": s.scale,
+                     "offset": s.offset, "init": 0}
+                    for s in dm.signals.values()]
+        # 合并项目报文定义里同名报文的其它信号(避免运行时定义被覆盖后丢失)
+        extra = (ctx.msg_defs or {}).get(name)
+        if extra:
+            have = {x["name"] for x in sig_list}
+            for sn, sd in (extra.get("signals") or {}).items():
+                if sn not in have:
+                    sig_list.append({"name": sn, "start_bit": sd["start_bit"],
+                                     "length": sd["length"], "scale": sd["scale"],
+                                     "offset": sd["offset"], "init": sd.get("init", 0)})
         msgs_yaml.append({
             "name": name,
             "msg_id": f"0x{dm.frame_id:08X}",
             "cycle_ms": int(dm.cycle_ms or 100),
             "dlc": dm.dlc,
-            "signals": [{"name": s.name, "start_bit": s.start_bit,
-                         "length": s.length, "scale": s.scale,
-                         "offset": s.offset, "init": 0}
-                        for s in dm.signals.values()],
+            "signals": sig_list,
         })
-    with open(yaml_path, "w", encoding="utf-8") as f:
-        f.write(f"# 由xlsx导入生成: {os.path.basename(xlsx_path)}\n"
-                f"# 导入时间: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
-                f"# 模块(sheet): {', '.join(sheet_cases)}\n"
-                f"# 用例数: {len(out)} (跳过{len(skipped)}条无可模拟步骤)\n"
-                f"# DBC兜底报文: {len(msgs_yaml)}个 ← "
-                f"{os.path.basename(dbc_path) if dbc_path else '-'}\n")
-        payload = {"cases": out}
-        if msgs_yaml:
-            payload["messages"] = msgs_yaml
-        yaml.safe_dump(payload, f, allow_unicode=True,
-                       sort_keys=False, default_flow_style=False)
+    header = (f"# 由xlsx导入生成: {os.path.basename(xlsx_path)}\n"
+              f"# 导入时间: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+              f"# 模块(sheet): {', '.join(sheet_cases)}\n"
+              f"# 用例数: {len(out)} (跳过{len(skipped)}条, "
+              f"其中自动化=否 {skipped_auto}条)\n"
+              f"# DBC兜底报文: {len(msgs_yaml)}个 ← "
+              f"{os.path.basename(dbc_path) if dbc_path else '-'}\n")
+    payload = {"cases": out}
+    if msgs_yaml:
+        payload["messages"] = msgs_yaml
+    _rt.atomic_write_text(
+        yaml_path,
+        header + yaml.safe_dump(payload, allow_unicode=True,
+                                sort_keys=False, default_flow_style=False))
+
+    # ---- 转换预检报告(未命中信号/不可表示阈值/降级步骤) ----
+    by_reason: Dict[str, int] = {}
+    for it in precheck:
+        by_reason[it["reason"]] = by_reason.get(it["reason"], 0) + 1
+    precheck_report = {
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "xlsx": os.path.basename(xlsx_path),
+        "yaml": os.path.basename(yaml_path),
+        "imported": len(out),
+        "skipped": len(skipped),
+        "skipped_auto": skipped_auto,
+        "degraded": n_degraded,
+        "by_reason": by_reason,
+        "total_items": len(precheck),
+        "items": precheck[:500],
+    }
+    precheck_path = ""
+    if precheck_dir:
+        try:
+            os.makedirs(precheck_dir, exist_ok=True)
+            precheck_path = os.path.join(precheck_dir, f"precheck_{stamp}.json")
+            _rt.atomic_write_json(precheck_path, precheck_report)
+            olds = sorted(glob.glob(os.path.join(precheck_dir, "precheck_*.json")))
+            for p in olds[:-20]:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        except Exception as e:                    # noqa: BLE001
+            print(f"[warn] 写转换预检报告失败: {e}")
+    archived = []
+    if archive_dir and keep_snapshots and keep_snapshots > 0:
+        archived = _archive_old_imports(out_dir, archive_dir,
+                                        keep_snapshots, yaml_path)
 
     total_auto = sum(c["_stats"]["auto_ops"] for c in out)
     total_manual = sum(c["_stats"]["manual_points"] for c in out)
@@ -469,10 +914,14 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
         "yaml": yaml_path,
         "imported": len(out),
         "skipped": skipped,
+        "skipped_auto": skipped_auto,
         "total_auto_ops": total_auto,
         "total_manual_points": total_manual,
         "modules": module_counts,
         "sheets": list(sheet_cases),
+        "precheck": precheck_report,
+        "precheck_path": precheck_path,
+        "archived": archived,
         "cases": [{"case_id": c["case_id"], "name": c["name"],
                    "type": c["type"], "level": c["level"],
                    "module": c["module"],

@@ -1,0 +1,178 @@
+# -*- coding: utf-8 -*-
+"""
+IC自动化测试平台 - 免安装便携版打包脚本 (PyInstaller)
+======================================================
+把平台打成"免安装 Python、双击即用"的便携目录:
+
+    dist/IC_AUTOTEST_PORTABLE/
+      IC_AUTOTEST_GUI.exe       # 双击启动: 自动开浏览器 + 控制台显示局域网地址
+      _internal/                # GUI 运行库
+      main/IC_AUTOTEST_MAIN.exe # 测试执行子进程(由GUI自动调用)
+      main/_internal/
+      config/                   # can_config.yaml / server.yaml / signal_overrides.yaml
+      projects/                 # 默认项目档案(徐工E20 legacy)
+      cases/                    # 默认用例(最新导入 + 内置)
+      reports/  runtime/        # 运行生成
+      启动测试平台.html
+      使用说明.txt
+
+用法(在仓库根目录):
+    python -m pip install pyinstaller
+    python scripts/build_portable.py
+"""
+from __future__ import annotations
+
+import glob
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "src")
+DIST = os.path.join(ROOT, "dist")
+BUILD = os.path.join(ROOT, "build")
+OUT = os.path.join(DIST, "IC_AUTOTEST_PORTABLE")
+SEP = os.pathsep  # Windows ';' / POSIX ':'
+
+COMMON_HIDDEN = [
+    "popup_db", "generate_from_xlsx", "dbc_importer", "can_matrix_parser",
+    "can_interface", "prepare_templates", "ui_capture", "cluster_capture",
+    "ign_power", "project_profile", "case_store", "run_manager", "runtime",
+    "conversion", "signal_overrides", "xlsx_importer",
+]
+
+# 可选的重型依赖(仅真机OCR/模板全自动模式需要): 不打包以控制体积
+# (半自动 manual / virtual 闭环 / 用例导入 / 报告 均不需要它们; 缺失时
+#  simulator 仍可运行, 仅不生成虚拟仪表截图)
+EXCLUDES = [
+    "cv2", "numpy", "pandas", "lxml", "mss", "pytesseract",
+    "matplotlib", "scipy", "tkinter", "_tkinter", "IPython",
+]
+
+
+def run(cmd: list) -> None:
+    print(">>", " ".join(cmd))
+    r = subprocess.run(cmd, cwd=ROOT)
+    if r.returncode != 0:
+        raise SystemExit(f"命令失败(退出码 {r.returncode}): {' '.join(cmd)}")
+
+
+def pyinstaller(name: str, entry: str, extra_hidden: list = None) -> str:
+    args = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm", "--clean", "--onedir", "--console",
+        "--name", name,
+        "--paths", SRC,
+        "--add-data", f"src{os.sep}can_matrix.json{SEP}src",
+        "--add-data", f"src{os.sep}web{SEP}src{os.sep}web",
+    ]
+    for h in (COMMON_HIDDEN + (extra_hidden or [])):
+        args += ["--hidden-import", h]
+    for m in EXCLUDES:
+        args += ["--exclude-module", m]
+    # python-can 按接口名动态导入 can.interfaces.<name>, 需整包收集
+    args += ["--collect-submodules", "can.interfaces"]
+    args += ["--collect-all", "cantools"]
+    args.append(entry)
+    run(args)
+    out_dir = os.path.join(DIST, name)
+    if not os.path.isdir(out_dir):
+        raise SystemExit(f"未找到打包产物: {out_dir}")
+    return out_dir
+
+
+def copy_tree(src: str, dst: str) -> None:
+    if os.path.isdir(src):
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+
+
+def main() -> int:
+    if not shutil.which("pyinstaller") and subprocess.run(
+            [sys.executable, "-m", "PyInstaller", "--version"],
+            capture_output=True).returncode != 0:
+        print("请先安装 PyInstaller: python -m pip install pyinstaller")
+        return 1
+    for d in (BUILD, OUT):
+        if os.path.isdir(d):
+            shutil.rmtree(d)
+
+    print("== [1/3] 打包 GUI (IC_AUTOTEST_GUI.exe) ==")
+    gui_dir = pyinstaller("IC_AUTOTEST_GUI", os.path.join("src", "gui_server.py"),
+                          extra_hidden=[])
+    print("== [2/3] 打包测试执行器 (IC_AUTOTEST_MAIN.exe) ==")
+    main_dir = pyinstaller("IC_AUTOTEST_MAIN", os.path.join("src", "main.py"))
+
+    print("== [3/3] 组装便携目录 ==")
+    copy_tree(gui_dir, OUT)                              # GUI exe + _internal
+    copy_tree(main_dir, os.path.join(OUT, "main"))       # 执行器子目录
+
+    # 配置/项目/用例数据(数据根 = exe 所在目录)
+    os.makedirs(os.path.join(OUT, "config"), exist_ok=True)
+    for fn in ("can_config.yaml", "server.yaml", "signal_overrides.yaml"):
+        p = os.path.join(ROOT, "config", fn)
+        if os.path.isfile(p):
+            shutil.copy2(p, os.path.join(OUT, "config", fn))
+    # 默认项目档案(legacy: xcmg_e20)
+    reg = os.path.join(ROOT, "projects", "registry.yaml")
+    if os.path.isfile(reg):
+        os.makedirs(os.path.join(OUT, "projects"), exist_ok=True)
+        shutil.copy2(reg, os.path.join(OUT, "projects", "registry.yaml"))
+        legacy = os.path.join(ROOT, "projects", "xcmg_e20")
+        if os.path.isdir(legacy):
+            copy_tree(legacy, os.path.join(OUT, "projects", "xcmg_e20"))
+    # 用例: 最新一份 imported_*.yaml + 其它内置用例(不打包历史快照/归档)
+    os.makedirs(os.path.join(OUT, "cases"), exist_ok=True)
+    imported = sorted(glob.glob(os.path.join(ROOT, "cases", "imported_*.yaml")))
+    if imported:
+        shutil.copy2(imported[-1], os.path.join(OUT, "cases",
+                                                os.path.basename(imported[-1])))
+    for p in glob.glob(os.path.join(ROOT, "cases", "*.yaml")):
+        bn = os.path.basename(p)
+        if bn.startswith(("imported_", "selected_")):
+            continue
+        shutil.copy2(p, os.path.join(OUT, "cases", bn))
+    for d in ("reports", "runtime"):
+        os.makedirs(os.path.join(OUT, d), exist_ok=True)
+    html = os.path.join(ROOT, "启动测试平台.html")
+    if os.path.isfile(html):
+        shutil.copy2(html, os.path.join(OUT, "启动测试平台.html"))
+
+    with open(os.path.join(OUT, "使用说明.txt"), "w", encoding="utf-8") as f:
+        f.write(
+            "IC_AUTOTEST 自动化测试平台 - 便携免安装版\n"
+            "==========================================\n\n"
+            "1. 双击 IC_AUTOTEST_GUI.exe 启动平台（无需安装 Python）：\n"
+            "   - 自动打开浏览器 http://127.0.0.1:8600\n"
+            "   - 黑色控制台窗口显示状态与局域网地址（关闭控制台=停止服务）\n"
+            "2. 给同事用：把控制台打印的『局域网访问: http://<本机IP>:8600』发给对方，\n"
+            "   对方用浏览器直接打开即可（首次需在本机放行防火墙 TCP 8600，控制台有命令提示）。\n"
+            "3. 所有数据都在本目录下：projects/（项目档案）、cases/（用例）、\n"
+            "   config/（CAN/服务配置）、reports/（测试报告）、runtime/（临时文件）。\n"
+            "   拷贝整个目录到别的电脑/备份即可迁移全部数据。\n"
+            "4. 真机测试：需安装周立功 USBCANFD 驱动（zlgcan.dll 默认查找 E:\\ZXDoc\\ 或\n"
+            "   E:\\ZCANPRO\\，也可在 config\\can_config.yaml 的 can.zlg.dll_path 指定）。\n"
+            "   无硬件可在\"运行配置→CAN接口\"选 virtual 验证用例流程。\n"
+            "5. 多实例：命令行运行 IC_AUTOTEST_GUI.exe --port 8601 --data-dir D:\\bench2_data\n"
+            "6. 首次运行若被 Windows SmartScreen 拦截：点\"更多信息\"→\"仍要运行\"。\n"
+            "7. 浏览器建议使用 Edge / Chrome（需支持 ES6）。\n"
+        )
+
+    # 清理 PyInstaller 中间目录
+    for d in (gui_dir, main_dir):
+        if os.path.isdir(d) and os.path.abspath(d) != os.path.abspath(OUT):
+            shutil.rmtree(d, ignore_errors=True)
+    if os.path.isdir(BUILD):
+        shutil.rmtree(BUILD, ignore_errors=True)
+
+    total = sum(os.path.getsize(os.path.join(dp, fn))
+                for dp, _dn, fns in os.walk(OUT) for fn in fns)
+    print("=" * 56)
+    print(f"打包完成: {OUT}")
+    print(f"目录大小: {total / 1048576:.1f} MB")
+    print("双击运行: IC_AUTOTEST_GUI.exe")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
