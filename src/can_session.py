@@ -71,7 +71,7 @@ class CanSession:
         try:
             from can_interface import CANSender
             tx = CANSender(cfg)
-            tx.open_bus()                          # 只打开设备, 不发周期帧
+            tx.open_bus()                          # 只打开设备, 不发周期帧(内部自带退避重试)
         except Exception as e:                     # noqa: BLE001
             if tx is not None:
                 try:

@@ -752,6 +752,20 @@ def load_server_config(args) -> dict:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    if os.name == "nt":
+        allow_reuse_address = False               # Windows: 不允许重复绑定同一端口
+
+    def server_bind(self):
+        # Windows 上 SO_REUSEADDR 会让两个进程同时绑定 8600(旧实例+新实例互相抢请求,
+        # 出现"连上后又报设备占用/连接失败")——禁止: 新实例检测到端口被占用直接报错
+        import socket as _socket
+        if os.name == "nt" and hasattr(_socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(_socket.SOL_SOCKET,
+                                       _socket.SO_EXCLUSIVEADDRUSE, 1)
+            except Exception:                     # noqa: BLE001
+                pass
+        super().server_bind()
 
 
 def _lan_ips() -> list:
@@ -835,6 +849,19 @@ def main(argv=None) -> int:
     try:
         APP = AppState(cfg)
         srv = Server((host, port), Handler)
+    except OSError as e:                          # noqa: PERF203
+        st, info = _http_get(f"http://127.0.0.1:{port}/api/ping", timeout=2.0)
+        if st == 200 and info:
+            print(f"[错误] 端口 {port} 已有测试平台服务在运行 (PID {info.get('pid')})。",
+                  flush=True)
+            print("   请先停止它: 双击『停止测试平台.bat』, 或关闭其黑色控制台窗口;",
+                  flush=True)
+            print(f"   或将本实例换端口启动: --port {port + 1}", flush=True)
+        else:
+            print(f"[错误] 服务启动失败(端口 {port} 被占用): {e}", flush=True)
+        if inst_lock is not None:
+            inst_lock.release()
+        return 1
     except Exception as e:                        # noqa: BLE001
         print(f"[错误] 服务启动失败: {e}")
         if inst_lock is not None:

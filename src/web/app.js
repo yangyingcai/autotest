@@ -416,8 +416,15 @@ async function doConnect(){
    dbitrate:document.getElementById('dbitrate').value,
    ch:document.getElementById('ch').value})});
   const j=await r.json();
-  if(!j.ok) alert('CAN设备连接失败: '+(j.error||'未知错误'));
- }catch(e){ alert('CAN设备连接失败: '+e); }
+  // 失败时不弹阻塞对话框: 在下方状态行显示原因(红字), 顶部错误横幅同步提示
+  if(!j.ok){
+   const cs=document.getElementById('canstate');
+   if(cs){ cs.textContent='✗ CAN 连接失败: '+(j.error||'未知错误'); cs.className='canstate bad'; }
+  }
+ }catch(e){
+  const cs=document.getElementById('canstate');
+  if(cs){ cs.textContent='✗ CAN 连接失败: '+e; cs.className='canstate bad'; }
+ }
  poll();
 }
 async function doDisconnect(){
