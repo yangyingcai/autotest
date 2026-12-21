@@ -282,11 +282,31 @@ async function poll(){
   document.getElementById('ctag').textContent=isCase?'【用例级判定】':'【步骤级判定】';
   document.getElementById('btns-step').style.display=isCase?'none':'flex';
   document.getElementById('btns-case').style.display=isCase?'flex':'none';
-  document.getElementById('run').disabled=j.running;
-  const stopBtn=document.getElementById('stop');
-  stopBtn.disabled=j.running && !IS_OWNER;
-  stopBtn.title=(j.running&&!IS_OWNER)?('当前由 '+(j.owner_label||'他人')+' 运行中，只有发起人可停止')
-    :'停止测试并断开CAN连接/释放接口(空闲时点击也会释放连接)';
+  // CAN设备连接状态区(连接/已连接 + 断开)
+  const can=j.can||{};
+  const conn=!!can.connected;
+  const cc=document.getElementById('canconn');
+  if(cc){
+   cc.textContent = conn ? '✔ 已连接' : (can.connecting ? '连接中…' : '🔌 连接');
+   cc.disabled = conn || !!can.connecting || j.running;
+   cc.title = conn ? ('已连接: '+can.interface+' 通道'+can.channel+' @'+can.bitrate+'bps')
+                   : '连接CAN设备(按当前接口/通道/波特率)';
+  }
+  const cd=document.getElementById('candisc');
+  if(cd){
+   cd.disabled = !(conn || j.running) || (j.running && !IS_OWNER);
+   cd.title = j.running ? '停止测试并断开CAN设备' : '断开CAN设备连接';
+  }
+  const cs=document.getElementById('canstate');
+  if(cs){
+   let t, cls='canstate';
+   if(j.running){ t='● 测试运行中 — CAN设备由测试进程使用'; cls+=' warn'; }
+   else if(can.connecting){ t='◌ CAN 连接中…'; cls+=' warn'; }
+   else if(conn){ t='● CAN 已连接: '+can.interface+' 通道'+can.channel+' @'+can.bitrate+'bps'+(can.dbitrate?(' FD '+can.dbitrate+'bps'):''); cls+=' ok'; }
+   else if(can.error){ t='✗ CAN 连接失败: '+can.error; cls+=' bad'; }
+   else { t='○ CAN 未连接'; }
+   cs.textContent=t; cs.className=cls;
+  }
  }catch(e){}
 }
 function renderQueue(q){
@@ -360,27 +380,33 @@ async function loadReports(){
     <td>${r.mode}</td><td>${r.iface}</td></tr>`}).join('');
  }catch(e){}
 }
-function pick(f){document.getElementById('filter').value=f.replace('.yaml','');}
-async function doRun(){
- const ok=await postRun('/api/run',{
-  filter:document.getElementById('filter').value,
-  mode:document.getElementById('mode').value,
-  iface:document.getElementById('iface').value,
-  bitrate:document.getElementById('bitrate').value,
-  dbitrate:document.getElementById('dbitrate').value,
-  ch:document.getElementById('ch').value});
- if(!ok) return;
- document.getElementById('log').innerHTML='';
-}
-async function doStop(){
+async function doConnect(){
+ const cc=document.getElementById('canconn');
+ if(cc){ cc.disabled=true; cc.textContent='连接中…'; }
  try{
-  const r=await api('/api/stop',{method:'POST'});
+  const r=await api('/api/can/connect',{method:'POST',body:JSON.stringify({
+   iface:document.getElementById('iface').value,
+   bitrate:document.getElementById('bitrate').value,
+   dbitrate:document.getElementById('dbitrate').value,
+   ch:document.getElementById('ch').value})});
   const j=await r.json();
-  if(!j.ok){ alert(j.error||'停止失败'); return; }
-  if(!CUR_BUSY && j.message){
-   alert(j.message);       // 空闲时点停止 = 断开CAN连接/释放接口
+  if(!j.ok) alert('CAN设备连接失败: '+(j.error||'未知错误'));
+ }catch(e){ alert('CAN设备连接失败: '+e); }
+ poll();
+}
+async function doDisconnect(){
+ try{
+  if(CUR_BUSY){                    // 测试运行中 → 停止测试(会释放CAN设备)
+   const r=await api('/api/stop',{method:'POST'});
+   const j=await r.json();
+   if(!j.ok) alert(j.error||'停止失败');
+   return;
   }
- }catch(e){ alert('停止失败: '+e); }
+  const r=await api('/api/can/disconnect',{method:'POST'});
+  const j=await r.json();
+  if(!j.ok) alert(j.error||'断开失败');
+  poll();
+ }catch(e){ alert('断开失败: '+e); }
 }
 async function retryLast(){
  try{
@@ -467,7 +493,6 @@ async function doImport(){
     ` 自动操作<b>${j.total_auto_ops}</b> / 人工点<b>${j.total_manual_points}</b>`+
     (j.archived&&j.archived.length?` | 归档旧快照${j.archived.length}份`:'')+`<br>`+
     ` 已解析<b>${mods.length}</b>个模块: ${modList} ...→ 点击顶部"全部功能"查看并运行`;
-   document.getElementById('filter').value='imported';
    if(j.hidden_modules && j.hidden_modules.length){
     msg.innerHTML += `<div class="warn" style="margin-top:6px">⚠ 当前项目「${esc(j.project?j.project.name:'')}」的模块白名单不包含: <b>${esc(j.hidden_modules.join(', '))}</b>，顶部"仪表功能"不会显示这些模块。<br>如导入的是其它项目用例：请点顶部 <b>＋</b> 新建该项目 → 先"上传DBC"和"上传CAN矩阵" → 再导入xlsx用例。</div>`;
    }

@@ -116,6 +116,7 @@ th{color:var(--text-muted)}tr:hover{background:var(--bg-hover)}
 #precheck .pc-reason{color:var(--accent)}
 #srcinfo{font-size:11px;color:var(--text-muted);margin:4px 0 10px}
 #queue{font-size:12px;color:var(--text-muted);margin:6px 0 0;line-height:1.7}
+.canstate{font-size:12px;margin-top:8px;color:var(--text-muted);line-height:1.6;word-break:break-all}
 #queue .qitem{display:flex;gap:8px;align-items:center}
 #queue .qitem button{padding:2px 8px;font-size:11px;background:var(--bg-elev2);color:var(--text)}
 header nav{display:flex;gap:8px;align-items:center}

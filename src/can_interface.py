@@ -142,7 +142,9 @@ class CANSender:
         if self.interface == "zlg":
             # 周立功USBCANFD（python-can无官方后端, 走ctypes适配层）
             from zlg_interface import ZlgCanBus
-            zcfg = self._cfg.get("zlg", {})
+            # 配置里 zlg 段在 can: 下(can.zlg); 兼容顶层 zlg
+            zcfg = (self._cfg.get("zlg")
+                    or (self._cfg.get("can") or {}).get("zlg") or {})
             self._zlg = ZlgCanBus(
                 dll_path=zcfg.get("dll_path", ""),
                 channel=int(self.channel),

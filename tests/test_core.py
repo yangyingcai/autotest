@@ -862,5 +862,64 @@ class TestModuleCompat(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestCanSession(unittest.TestCase):
+    """运行配置面板: CAN设备连接/断开 + 测试运行协同(释放/自动重连)"""
+
+    def test_connect_disconnect_virtual(self):
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        try:
+            res = cs.connect(iface="virtual", ch="0", bitrate="500000", dbitrate="")
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["connected"])
+            st = cs.status()
+            self.assertTrue(st["connected"])
+            self.assertEqual(st["interface"], "virtual")
+            res2 = cs.disconnect()
+            self.assertTrue(res2["ok"])
+            self.assertFalse(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
+    def test_release_and_reconnect(self):
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        try:
+            cs.connect(iface="virtual", ch="0", bitrate="500000", dbitrate="")
+            cs.release_for_run()                  # 测试开始: 释放设备
+            self.assertFalse(cs.status()["connected"])
+            self.assertTrue(cs._resume_after_run)
+            cs.reconnect_after_run()              # 测试结束: 自动重连
+            for _ in range(60):
+                if cs.status()["connected"]:
+                    break
+                time.sleep(0.05)
+            self.assertTrue(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
+    def test_run_manager_hooks(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        events = []
+        rm.on_before_run = lambda: events.append("before")
+        rm.on_run_idle = lambda: events.append("idle")
+
+        def fake_spawn(req):
+            p = FakeProc(["===== 结果: 1/1 用例通过 ====="])
+            p.release.set()
+            return p
+
+        rm._spawn = fake_spawn
+        rm.submit(RunRequest(run_id=rm.new_run_id(), project_id="p",
+                             owner_id="A", owner_label="Alice"))
+        for _ in range(80):
+            if not rm.running and "idle" in events:
+                break
+            time.sleep(0.05)
+        self.assertIn("before", events)
+        self.assertIn("idle", events)
+        rm.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -148,6 +148,9 @@ class RunManager:
         self.project_id = ""
         # 测试子进程PID登记目录: 用于清理残留进程/释放CAN连接
         self.pid_dir = os.path.join(self.data_root, "runtime", "run_pids")
+        # 运行协同回调: 子进程启动前(释放服务端CAN连接) / 运行结束空闲后(自动重连)
+        self.on_before_run = None
+        self.on_run_idle = None
         self.last_import: dict = {}
         self._queue: Deque[RunRequest] = deque()
         self._run_seq = 0
@@ -255,6 +258,11 @@ class RunManager:
             self._cleanup_orphans()
         except Exception:                         # noqa: BLE001
             pass
+        if self.on_before_run:
+            try:
+                self.on_before_run()              # 释放服务端持有的CAN连接(交给测试进程)
+            except Exception:                     # noqa: BLE001
+                pass
         try:
             proc = self._spawn(req)
         except Exception as e:                    # noqa: BLE001
@@ -424,6 +432,12 @@ class RunManager:
                         self.log.push(f"(队列接续启动: {nxt.owner_label} "
                                       f"{nxt.label or nxt.mode})")
                         break
+            idle_now = not self.running and not self._queue
+        if idle_now and self.on_run_idle:
+            try:
+                self.on_run_idle()                # 运行结束空闲: 若之前已连接则自动重连CAN
+            except Exception:                     # noqa: BLE001
+                pass
 
     # ---- stop / answer / cancel ----
     def _is_owner(self, client_id: str, admin: bool = False) -> bool:

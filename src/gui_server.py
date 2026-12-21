@@ -36,6 +36,7 @@ import runtime as rt                                             # noqa: E402
 import project_profile as pp                                     # noqa: E402
 from case_store import ProjectStore                              # noqa: E402
 from conversion import ConversionContext                         # noqa: E402
+from can_session import CanSession                               # noqa: E402
 from run_manager import RunManager, RunRequest                   # noqa: E402
 from signal_overrides import OverridesStore, normalize_value    # noqa: E402
 from xlsx_importer import import_xlsx                            # noqa: E402
@@ -58,6 +59,9 @@ class AppState:
         self.runs = RunManager(rt.CODE_ROOT, self.data_root,
                                queue_enabled=cfg["queue"]["enabled"],
                                queue_max=cfg["queue"]["max_len"])
+        self.can = CanSession(self.data_root)
+        self.runs.on_before_run = self.can.release_for_run
+        self.runs.on_run_idle = self.can.reconnect_after_run
         self.profile = None
         self.store = None
         self.last_precheck: dict = {}
@@ -322,6 +326,7 @@ class Handler(BaseHTTPRequestHandler):
             body["projects"] = pp.list_projects(APP.data_root)
             body["pinned"] = bool(APP.pinned_project)
             body["admin"] = self._is_admin()
+            body["can"] = APP.can.status()
             self._json(body)
             return
         if path == "/api/projects":
@@ -399,7 +404,25 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_run(path, body, prof, store)
         elif path == "/api/stop":
             res = APP.runs.stop(cid, admin)
+            if res.get("ok") and not APP.runs.running:
+                APP.can.disconnect()              # 空闲停止 = 断开CAN设备
             self._json(res, 200 if res.get("ok") else 409)
+        elif path == "/api/can/connect":
+            if APP.runs.busy():
+                self._err(409, "BUSY", "测试运行中，CAN设备正被测试进程占用，请等待测试结束")
+                return
+            res = APP.can.connect(
+                str(body.get("iface", "zlg") or "zlg"),
+                str(body.get("ch", "0") or "0"),
+                str(body.get("bitrate", "500000") or "500000"),
+                str(body.get("dbitrate", "") or ""))
+            self._json(res, 200 if res.get("ok") else 400)
+        elif path == "/api/can/disconnect":
+            if APP.runs.busy():
+                self._err(409, "BUSY", "测试运行中，请先停止测试后再断开CAN设备")
+                return
+            res = APP.can.disconnect()
+            self._json(res)
         elif path == "/api/answer":
             res = APP.runs.answer(cid, str(body.get("ans", "n")), admin)
             self._json(res, 200 if res.get("ok") else 409)
@@ -799,6 +822,10 @@ def main(argv=None) -> int:
     finally:
         try:
             APP.runs.shutdown()
+        except Exception:                         # noqa: BLE001
+            pass
+        try:
+            APP.can.disconnect()
         except Exception:                         # noqa: BLE001
             pass
         try:

@@ -62,10 +62,9 @@
    <select id="mode"><option value="manual">半自动(信号模拟+人工判定)</option>
     <option value="simulator">全自动-模拟闭环</option>
     <option value="ocr">全自动-OCR真机</option></select></div></div>
-  <div class="row"><div style="flex:1">用例过滤(文件名/子串, 空=全部)
-    <input id="filter" value="imported" placeholder="如 imported / auto_3_1 / smoke_real"></div></div>
-  <div class="row"><button class="btn-run" id="run" onclick="doRun()">▶ 开始测试</button>
-   <button class="btn-stop" id="stop" onclick="doStop()">■ 停止</button></div>
+  <div class="row"><button class="btn-run" id="canconn" onclick="doConnect()">🔌 连接</button>
+   <button class="btn-stop" id="candisc" onclick="doDisconnect()">⏻ 断开</button></div>
+  <div id="canstate" class="canstate">○ CAN 未连接</div>
   <div id="queue"></div>
   <div id="confirm">
     <div class="tag" id="ctag"></div>
