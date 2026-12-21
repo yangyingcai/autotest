@@ -146,14 +146,23 @@ def main() -> int:
     html = os.path.join(ROOT, "启动测试平台.html")
     if os.path.isfile(html):
         shutil.copy2(html, os.path.join(OUT, "启动测试平台.html"))
+    # 双击即可启动服务的 bat(推荐入口; 直接打开 启动测试平台.html 只是入口页, 不会启动服务)
+    with open(os.path.join(OUT, "启动测试平台.bat"), "w",
+              encoding="utf-8", newline="\r\n") as f:
+        f.write("@echo off\r\n"
+                "cd /d \"%~dp0\"\r\n"
+                "start \"\" \"IC_AUTOTEST_GUI.exe\"\r\n")
 
     with open(os.path.join(OUT, "使用说明.txt"), "w", encoding="utf-8") as f:
         f.write(
             "IC_AUTOTEST 自动化测试平台 - 便携免安装版\n"
             "==========================================\n\n"
-            "1. 双击 IC_AUTOTEST_GUI.exe 启动平台（无需安装 Python）：\n"
-            "   - 自动打开浏览器 http://127.0.0.1:8600\n"
-            "   - 黑色控制台窗口显示状态与局域网地址（关闭控制台=停止服务）\n"
+            "1. 启动平台（无需安装 Python）——双击以下任一文件：\n"
+            "   · IC_AUTOTEST_GUI.exe   或  · 启动测试平台.bat\n"
+            "   启动后会自动打开浏览器 http://127.0.0.1:8600；黑色控制台窗口显示状态与局域网地址"
+            "（关闭控制台=停止服务）。\n"
+            "   ※ 不要只双击『启动测试平台.html』——它只是入口/检测页，不会启动服务；\n"
+            "     仅在服务已启动(或要连接局域网内其它主机)时使用。\n"
             "2. 给同事用：把控制台打印的『局域网访问: http://<本机IP>:8600』发给对方，\n"
             "   对方用浏览器直接打开即可（首次需在本机放行防火墙 TCP 8600，控制台有命令提示）。\n"
             "3. 所有数据都在本目录下：projects/（项目档案）、cases/（用例）、\n"
