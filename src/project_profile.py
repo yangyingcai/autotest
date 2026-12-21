@@ -183,30 +183,68 @@ def _default_registry() -> dict:
     }
 
 
+def _discover_projects(data_root: str, reg: dict) -> list:
+    """自动发现 projects/<dir>/project.yaml 存在但未在 registry 登记的档案
+    (手动拷入项目目录时无需手工改 registry)"""
+    added = []
+    root = _projects_root(data_root)
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return added
+    projs = reg.setdefault("projects", {})
+    for d in names:
+        if d.startswith(".") or d == "_tmp":
+            continue
+        pyaml = os.path.join(root, d, "project.yaml")
+        if not os.path.isfile(pyaml):
+            continue
+        if d in projs:
+            continue
+        if any(isinstance(v, dict) and (v.get("dir") or k) == d
+               for k, v in projs.items()):
+            continue
+        name = d
+        try:
+            with open(pyaml, encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
+            name = doc.get("name") or d
+        except Exception:                         # noqa: BLE001
+            pass
+        projs[d] = {"name": name, "dir": d}
+        added.append(d)
+    return added
+
+
 def read_registry(data_root: str) -> dict:
-    """读取 registry; 不存在时返回内存态默认 registry(不落盘)"""
+    """读取 registry; 不存在时返回内存态默认 registry(不落盘);
+    自动补入 projects/*/project.yaml 存在但未登记的档案目录"""
     p = registry_path(data_root)
     if os.path.isfile(p):
         try:
-            data = yaml.safe_load(open(p, encoding="utf-8")) or {}
+            with open(p, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
             if isinstance(data, dict) and isinstance(data.get("projects"), dict) \
                     and data["projects"]:
                 data.setdefault("default", next(iter(data["projects"])))
                 data.setdefault("active", data["default"])
+                _discover_projects(data_root, data)
                 return data
         except Exception as e:                    # noqa: BLE001
             log.warning("读取项目注册表失败(%s): %s", p, e)
-    return _default_registry()
+    reg = _default_registry()
+    _discover_projects(data_root, reg)
+    return reg
 
 
 def ensure_registry(data_root: str) -> dict:
     """幂等: 确保 registry.yaml 与 legacy 项目档案存在(首次启动/迁移时落盘)"""
     data_root = os.path.abspath(data_root)
     p = registry_path(data_root)
-    reg = read_registry(data_root)
-    if not os.path.isfile(p):
-        _rt.atomic_write_yaml(p, reg,
-                              header="# IC_AUTOTEST 项目注册表(active=当前项目)\n")
+    reg = read_registry(data_root)                # 含自动发现的项目
+    # 始终以最新(含自动发现的项目)原子写回注册表
+    _rt.atomic_write_yaml(p, reg,
+                          header="# IC_AUTOTEST 项目注册表(active=当前项目)\n")
     # legacy 项目档案
     lp = os.path.join(_projects_root(data_root), LEGACY_PROJECT_ID, "project.yaml")
     if not os.path.isfile(lp):

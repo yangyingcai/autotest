@@ -307,12 +307,19 @@ function updateProjectSel(projects, activeId, pinned, busy){
  const sig=projects.map(p=>p.id+':'+p.name).join('|')+'#'+activeId+'#'+pinned+'#'+busy;
  if(sel.dataset.sig===sig) return;
  sel.dataset.sig=sig;
- sel.innerHTML=projects.map(p=>`<option value="${esc(p.id)}" ${p.id===activeId?'selected':''}>${esc(p.name)}</option>`).join('');
+ sel.innerHTML=projects.map(p=>`<option value="${esc(p.id)}" ${p.id===activeId?'selected':''}>${esc(p.name)}</option>`).join('')+
+  '<option value="__new__">＋ 新建项目…</option>';
  sel.disabled=!!(busy||pinned);
- sel.title=pinned?'该实例已固定项目(--project)':(busy?'运行/排队中不可切换项目':'切换当前项目');
+ sel.title=pinned?'该实例已固定项目(--project)':(busy?'运行/排队中不可切换项目':'切换当前项目 / 新建项目');
 }
 async function switchProject(pid){
  if(!pid) return;
+ if(pid==='__new__'){
+  const sel=document.getElementById('projectsel');
+  if(CUR_PROJECT_ID) sel.value=CUR_PROJECT_ID;
+  createProject();
+  return;
+ }
  try{
   const r=await api('/api/project/switch',{method:'POST',body:JSON.stringify({id:pid})});
   const j=await r.json();
