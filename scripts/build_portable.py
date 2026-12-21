@@ -113,14 +113,23 @@ def main() -> int:
         p = os.path.join(ROOT, "config", fn)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(OUT, "config", fn))
-    # 默认项目档案(legacy: xcmg_e20)
-    reg = os.path.join(ROOT, "projects", "registry.yaml")
-    if os.path.isfile(reg):
+    # 项目档案: 注册表 + 全部项目目录(排除运行期数据/上传原文件/锁)
+    proj_root = os.path.join(ROOT, "projects")
+    if os.path.isdir(proj_root):
         os.makedirs(os.path.join(OUT, "projects"), exist_ok=True)
-        shutil.copy2(reg, os.path.join(OUT, "projects", "registry.yaml"))
-        legacy = os.path.join(ROOT, "projects", "xcmg_e20")
-        if os.path.isdir(legacy):
-            copy_tree(legacy, os.path.join(OUT, "projects", "xcmg_e20"))
+        reg = os.path.join(proj_root, "registry.yaml")
+        if os.path.isfile(reg):
+            shutil.copy2(reg, os.path.join(OUT, "projects", "registry.yaml"))
+        for name in sorted(os.listdir(proj_root)):
+            src_d = os.path.join(proj_root, name)
+            if (not os.path.isdir(src_d) or name.startswith(".")
+                    or name == "_tmp"):
+                continue
+            shutil.copytree(
+                src_d, os.path.join(OUT, "projects", name),
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns("runtime", "*.lock",
+                                              "reports", "uploads"))
     # 用例: 最新一份 imported_*.yaml + 其它内置用例(不打包历史快照/归档)
     os.makedirs(os.path.join(OUT, "cases"), exist_ok=True)
     imported = sorted(glob.glob(os.path.join(ROOT, "cases", "imported_*.yaml")))
