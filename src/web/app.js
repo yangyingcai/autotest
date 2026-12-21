@@ -430,6 +430,9 @@ function renderPrecheck(pc){
  const br=pc.by_reason||{};
  const parts=Object.keys(br).map(k=>`${REASON_NAMES[k]||k} <b>${br[k]}</b>`);
  let html=`<div>🔎 转换预检: 共 <b>${pc.total_items||0}</b> 项`+(parts.length?'（'+parts.join(' / ')+'）':'')+`</div>`;
+ if(br.signal_not_found){
+  html+=`<div class="warn" style="margin-top:2px">提示：信号未注册 ${br.signal_not_found} 项 — 若导入的是其它项目用例，请确认已切到对应项目并上传该项目的 DBC / CAN矩阵 后再导入（否则会大量匹配不到信号）。</div>`;
+ }
  const items=pc.items||[];
  if(items.length){
   html+=`<details><summary style="cursor:pointer;color:var(--text-muted)">查看明细 (${items.length}${pc.total_items>items.length?'/'+pc.total_items:''})</summary>`+
@@ -458,6 +461,9 @@ async function doImport(){
     (j.archived&&j.archived.length?` | 归档旧快照${j.archived.length}份`:'')+`<br>`+
     ` 已解析<b>${mods.length}</b>个模块: ${modList} ...→ 点击顶部"全部功能"查看并运行`;
    document.getElementById('filter').value='imported';
+   if(j.hidden_modules && j.hidden_modules.length){
+    msg.innerHTML += `<div class="warn" style="margin-top:6px">⚠ 当前项目「${esc(j.project?j.project.name:'')}」的模块白名单不包含: <b>${esc(j.hidden_modules.join(', '))}</b>，顶部"仪表功能"不会显示这些模块。<br>如导入的是其它项目用例：请点顶部 <b>＋</b> 新建该项目 → 先"上传DBC"和"上传CAN矩阵" → 再导入xlsx用例。</div>`;
+   }
    renderPrecheck(j.precheck);
    loadReports(); loadModules();
   }else{

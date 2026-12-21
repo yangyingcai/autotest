@@ -108,7 +108,7 @@ th{color:var(--text-muted)}tr:hover{background:var(--bg-hover)}
 .badge{display:inline-block;padding:1px 7px;border-radius:8px;font-size:11px;background:var(--bg-elev);margin-left:6px}
 .badge-ov{background:var(--overridden-bg);color:#fff}
 #state{font-size:12px;color:var(--text-muted)}
-#impmsg{font-size:12px;line-height:1.6;margin-top:8px;color:var(--ok-soft);max-height:80px;overflow-y:auto}
+#impmsg{font-size:12px;line-height:1.6;margin-top:8px;color:var(--ok-soft);max-height:160px;overflow-y:auto}
 .srcmsg{font-size:12px;color:var(--ok-soft);margin:4px 0 10px}
 #precheck{font-size:12px;line-height:1.6;margin-top:8px;color:var(--text)}
 #precheck details{margin-top:4px}

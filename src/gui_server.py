@@ -563,6 +563,16 @@ class Handler(BaseHTTPRequestHandler):
             f"自动操作{r['total_auto_ops']}个, 人工点{r['total_manual_points']}个 ===")
         mods = r.get("modules", {})
         APP.runs.log.push("模块分布: " + ", ".join(f"{k}({v})" for k, v in mods.items()))
+        # 白名单过滤: 导入的模块不在当前项目 modules.whitelist 中 → 顶部不会显示
+        wl = prof.module_whitelist
+        hidden = [m for m in mods
+                  if wl and not any(m == x or m.startswith(x) for x in wl)]
+        if hidden:
+            APP.runs.log.push(
+                "⚠ 以下模块不在当前项目白名单(已隐藏, 顶部不显示): "
+                + ", ".join(hidden)
+                + " — 如为其它项目用例, 请点顶部『＋』新建对应项目, "
+                  "先上传该项目的DBC/矩阵再导入")
         if pc.get("by_reason"):
             APP.runs.log.push("转换预检: " + ", ".join(
                 f"{k}={v}" for k, v in pc["by_reason"].items()))
@@ -576,6 +586,8 @@ class Handler(BaseHTTPRequestHandler):
             "total_auto_ops": r["total_auto_ops"],
             "total_manual_points": r["total_manual_points"],
             "modules": mods,
+            "hidden_modules": hidden,
+            "project": prof.to_dict(),
             "sheets": r["sheets"],
             "archived": r["archived"],
             "precheck": {"total_items": pc.get("total_items", 0),
