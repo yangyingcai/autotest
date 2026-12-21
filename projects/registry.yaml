@@ -1,6 +1,6 @@
 # IC_AUTOTEST 项目注册表(active=当前项目)
 schema_version: 1
-active: xeazon
+active: xcmg_e20
 default: xcmg_e20
 projects:
   xcmg_e20:
