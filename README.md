@@ -1,54 +1,60 @@
 # IC_AUTOTEST 自动化测试框架
 
 **文档编号**：AI-AUTO-IC-ALARM-001
-**版本号**：V2.1（新增真机测试支持）
-**日期**：2026-09-07
-**适用项目**：座舱域（徐工新能源2.0）
-**依据**：《徐工IC报警弹窗测试用例_新.xlsx》(222条) + 《E20_VP1_2.0.35_VP1_InfoCAN1_IDCU_20260820.xlsx》CAN矩阵
+**版本号**：V3.0（多项目档案 / Web GUI / 真机测试）
+**日期**：2026-12-22
+**适用项目**：`xcmg_e20`（徐工新能源 2.0 座舱域，当前 active）、`xeazon`（犀重智能座舱 26R5）；新项目通过项目档案接入，无需改代码
+**依据**：E20 VP2.0.40 DBC / VP1.0.40 CAN 矩阵（126 报文 / 609 信号）+《YX-RD-TEST-002-03-03-XG-01 座舱域（徐工新能源2.0）…测试用例（高配）v3.7-20261218.xlsx》（24 sheet，1565 条，跳过 266 条“自动化=否”）
 
-## 0.1 V2.1 变更：真机测试支持
+## 0.1 当前版本能力（V3.0，含 V2.1 真机支持）
 
-在 V2.0 虚拟闭环基础上补齐真机测试链路，无硬件时全部可离线自测：
+在 V2.0 虚拟闭环基础上补齐真机测试链路，并升级为多项目、多人共享台架的平台；无硬件时全部可离线自测：
 
-| 新增 | 文件 | 作用 |
+| 能力 | 文件 | 作用 |
 |------|------|------|
-| **Web GUI** | [src/gui_server.py](src/gui_server.py) | IC自动化测试平台控制界面（localhost:8600）：xlsx用例导入、一键运行/停止、实时日志、**用例级确认（通过/重试/停止）**、用例清单、历史报告——详见 §3.0 |
-| **xlsx用例导入** | [src/xlsx_importer.py](src/xlsx_importer.py) | 解析多sheet xlsx各模块→框架步骤（复用generate_from_xlsx的ALIAS信号映射+已上传DBC的信号→报文兜底），标记可模拟/人工步骤并对无定义tx降级人工防运行崩溃；全量样本实测31模块中28模块908条导入 |
-| **ZLG CAN后端** | [src/zlg_interface.py](src/zlg_interface.py) | 周立功USBCANFD-200U真机卡适配：ctypes直调zlgcan.dll（python-can无此后端），真机已验证收发，`interface=zlg`即用 |
+| **Web GUI** | [src/gui_server.py](src/gui_server.py) + [src/web/](src/web/) | IC自动化测试平台（localhost:8600）：DBC/矩阵/xlsx 上传、项目切换与新建、CAN 连接管理、模块/用例视图、用例编辑覆盖、实时日志、历史报告与结果 xlsx 下载——详见 §3.0 |
+| **xlsx用例导入** | [src/xlsx_importer.py](src/xlsx_importer.py) | 解析多 sheet xlsx → 框架步骤（项目别名/矩阵/DBC 信号兜底），按“自动化=否”过滤，步骤去重，用例 ID 取“用例唯一标识符”，`≠`/`= =` 等写法归一，无定义 tx 降级人工；生成 `cases/imported_*.yaml`、转换预检报告并归档旧快照 |
+| **结果回填** | [src/xlsx_report.py](src/xlsx_report.py) | 运行结束后将 P/F 写回上传的源 xlsx，并生成 `reports/report_<时间戳>_cases.xlsx`（含“测试结果明细”sheet），可从历史报告表下载 |
+| **多项目档案** | [src/project_profile.py](src/project_profile.py) + [projects/](projects/) | 数据源、模块白名单、弹窗规则、转换规则、报告保留策略全部项目化；`registry.yaml` 已注册 `xcmg_e20` / `xeazon` |
+| **CAN 会话与排队** | [src/can_session.py](src/can_session.py) + [src/run_manager.py](src/run_manager.py) | GUI 独立连接/断开 CAN；运行前释放已有连接、结束且队列空时自动重连；多人共享时 FIFO 排队、归属人判定、通道占用失败自动重跑一次 |
+| **ZLG CAN后端** | [src/zlg_interface.py](src/zlg_interface.py) | 周立功多型号适配（USBCANFD-200U/100U/MINI、USBCAN-2E-U、USBCAN2，共 7 个接口名）：ctypes 直调 zlgcan.dll，支持经典 CAN 与 CANFD；真机已验证收发 |
 | **cluster采集源** | [src/cluster_capture.py](src/cluster_capture.py) | 仪表Linux内部抓屏：adb→telnet→dd fb0→NFS→adb pull 链路真机验证可用（写入彩条可完整读回）。⚠️当前Kanzi HMI走GPU scanout不写fb0故平时黑屏，BSP开放fbdev镜像后零改动生效——见向导§0.1 |
 | 画面采集层 | [src/ui_capture.py](src/ui_capture.py) | 四源抽象：`screen`(mss屏幕)、`camera`(HDMI采集卡UVC)、`cluster`(仪表内部抓屏)、`image`(静态图回放——离线调试真机代码路径) |
-| 真机检测器 | [src/popup_detector.py](src/popup_detector.py) | OCR模式接入**弹窗文字池匹配**（画面文字 vs popup_db 111条规则相似度，杜绝"整屏有字=有弹窗"误报）；模板模式多尺度匹配+真机E1取证 |
+| 真机检测器 | [src/popup_detector.py](src/popup_detector.py) | OCR模式接入**弹窗文字池匹配**（画面文字 vs 弹窗规则相似度，杜绝"整屏有字=有弹窗"误报）；模板模式多尺度匹配+真机E1取证 |
 | IGN电源层 | [src/ign_power.py](src/ign_power.py) | P类用例电源切换4种适配：manual(人工确认)/relay(USB串口继电器)/psu(程控电源SCPI)/can(CAN控电源柜) |
 | 准备工具 | [src/prepare_templates.py](src/prepare_templates.py) | `--calibrate`采集校准 → `--templates`CAN触发+人工框选截模板 → `--verify`模板置信度自检 |
-| 真机预检 | `--check-bus` | 升级为三项预检：CAN收发 + 画面采集 + IGN适配器，一次命令验完 |
+| 真机预检 | `--check-bus` | 三项预检：CAN收发 + 画面采集 + IGN适配器，一次命令验完（`simulator` 模式跳过采集项） |
 | 冒烟用例 | [cases/smoke_real.yaml](cases/smoke_real.yaml) | 真机第一条用例：CAN→弹窗→文字→时长→取消→重显 全链路 + 真机阴性对照（真机ZLG卡上7/7 PASS） |
 | 自证用例 | [cases/selftest_negative.yaml](cases/selftest_negative.yaml) | 阴性对照3条+时钟校准（补齐V2.0缺失文件） |
 
 ```bash
-# 真机一键流程（详见 §8.1）
-python src/prepare_templates.py --calibrate        # ① 采集校准
-python src/main.py --check-bus                     # ② 三项预检
-python src/main.py --case smoke_real --with-selftest   # ③ 冒烟+自证
-python src/main.py --interface pcan --ui ocr --with-selftest  # ④ 全量
+# 真机一键流程（详见 §8.1；无采集卡时推荐半自动起步）
+python src/main.py --interface zlg --channel 0 --manual --case-confirm --case smoke_real
+python src/prepare_templates.py --calibrate        # ① 采集校准（全自动模式才需要）
+python src/main.py --interface zlg --channel 0 --check-bus   # ② 三项预检
+python src/main.py --interface zlg --channel 0 --ui ocr --case smoke_real --with-selftest   # ③ 冒烟+自证
+python src/main.py --interface zlg --channel 0 --ui ocr --with-selftest   # ④ 全量
 ```
 
-## 0. V2.0 变更：从用例xlsx自动生成
+## 0. V2.0 历史：内置用例生成（legacy）
+
+当前 xcmg_e20 项目仍保留这套内置用例；日常新增用例请走 GUI 的 xlsx 导入（§3.0 / §12.2）。
 
 ```
 徐工IC报警弹窗测试用例_新.xlsx (222条) ─┐
                                         ├─ generate_from_xlsx.py ──▶ popup_db.py (34报文/111规则)
 E20 CAN矩阵xlsx ──▶ can_matrix_parser.py ─┘                        └─▶ cases/auto_*.yaml (222条)
-         (120报文/587信号, Intel位序)                                        │
+         (现矩阵 126报文/609信号, Intel位序)                                 │
                                                               main.py 闭环执行
                                                                         ▼
                                               reports/ HTML+MD+JSON + 证据链 + 失败分析
 ```
 
 ```bash
-# 一键重生成（xlsx更新后）
+# 一键重生成内置用例（遗留流程；xlsx 更新后日常使用 GUI 导入即可）
 python src/can_matrix_parser.py     # CAN矩阵xlsx → src/can_matrix.json
 python src/generate_from_xlsx.py    # 用例xlsx → popup_db.py + cases/auto_*.yaml + 覆盖报告
-python src/main.py --case auto_     # 全量222条闭环
+python src/main.py --case auto_     # 全量222条内置闭环
 ```
 
 生成产物质量报告：
@@ -59,7 +65,9 @@ python src/main.py --case auto_     # 全量222条闭环
 
 ## 1. 框架概览
 
-通过 **CAN 触发（500kbps）自动模拟发送** 报文信号，自动验证弹窗的：
+两种入口：`Web GUI`（推荐日常使用，浏览器操作项目/用例/运行）与 `CLI`（脚本化、无人值守）。两者共用同一套用例与执行引擎。
+
+通过 **CAN 触发（默认 500kbps）自动模拟发送** 报文信号，自动验证弹窗的：
 
 | 验证项 | 实现方式 |
 |--------|---------|
@@ -77,7 +85,10 @@ python src/main.py --case auto_     # 全量222条闭环
        └─────────────────────── runner.py 断言引擎 ◀───────────────────┘
                         (N/A/P/C类用例时序 + 三项判定)
                                       │
-                              reports/ MD+JSON报告
+                  reports/ HTML+MD+JSON + 结果xlsx + 证据链
+                                      ▲
+              Web GUI(src/gui_server.py) / CLI(src/main.py)
+              + projects/<id> 决定数据源、模块白名单与弹窗规则
 ```
 
 ## 2. 目录结构
@@ -85,21 +96,52 @@ python src/main.py --case auto_     # 全量222条闭环
 ```
 IC_AUTOTEST/
 ├── config/
-│   └── can_config.yaml        # CAN/采集源/检测模式/IGN/时序容差 全部可配
+│   ├── can_config.yaml        # CAN/采集源/检测模式/IGN/时序容差 全部可配
+│   ├── server.yaml            # GUI 端口/数据目录/队列/上传大小/报告保留兜底
+│   └── signal_overrides.yaml  # GUI ✎ 修改后的步骤/期望/模拟信号覆盖
 ├── src/
-│   ├── main.py                # 主入口（CLI）
-│   ├── can_interface.py       # CAN发送层: 500k, 多硬件(pcan/kvaser/vector/socketcan/virtual)
-│   ├── ui_capture.py          # 真机画面采集层: screen/camera/image 三源 (V2.1)
-│   ├── popup_detector.py      # 弹窗检测层: simulator(闭环)/ocr(真机)/template(真机)
-│   ├── ign_power.py           # IGN电源控制: manual/relay/psu/can 四适配 (V2.1)
-│   ├── prepare_templates.py   # 真机准备工具: 采集校准/模板截取/模板验证 (V2.1)
-│   ├── popup_db.py            # 弹窗数据库(自动生成): 34报文/111规则
-│   └── runner.py              # 用例引擎: N/A/P/C类步骤原语 + 三项断言
-├── cases/                     # 用例YAML（auto_*.yaml 由xlsx生成, 222条）
-│   ├── smoke_real.yaml        # 真机冒烟用例(V2.1)
-│   └── selftest_negative.yaml # 自证用例: 阴性对照+时钟校准(V2.1)
-├── templates/                 # 模板图（--templates截取后生成）
-├── reports/                   # 自动生成 HTML/MD/JSON 报告 + shots/ + can_trace.trc
+│   ├── main.py                # CLI 主入口（--case/--interface/--project/--cases-file 等）
+│   ├── gui_server.py          # Web GUI 服务（Python 标准库 http.server，零 Web 框架依赖）
+│   ├── web/                   # index.html / app.js / app.css 前端界面
+│   ├── can_interface.py       # CAN 发送层：virtual/pcan/kvaser/vector/socketcan
+│   ├── zlg_interface.py       # ZLG 直调 zlgcan.dll：FD / 经典 CAN 多型号
+│   ├── can_session.py         # GUI 的 CAN 连接会话（连接/断开/运行交接/自动重连）
+│   ├── run_manager.py         # 运行归属、FIFO 排队、优雅停止、失败自动重跑
+│   ├── ui_capture.py          # 画面采集：screen/camera/cluster/image 四源
+│   ├── cluster_capture.py     # 仪表 Linux 内部抓屏（adb/telnet/fb0/NFS）
+│   ├── popup_detector.py      # 弹窗检测：simulator(闭环)/ocr(真机)/template(真机)
+│   ├── ign_power.py           # IGN 电源控制：manual/relay/psu/can 四适配
+│   ├── prepare_templates.py   # 真机准备工具：采集校准/模板截取/模板验证
+│   ├── project_profile.py     # 多项目档案：数据源/白名单/规则/保留策略
+│   ├── case_store.py          # 用例索引缓存、模块视图、临时用例集
+│   ├── conversion.py          # 别名/矩阵/DBC/阈值写法转换
+│   ├── xlsx_importer.py       # xlsx 多 sheet 导入、预检、归档
+│   ├── xlsx_report.py         # 结果回填源 xlsx + 生成结果报告 xlsx
+│   ├── dbc_importer.py        # DBC 解析与用例交叉验证
+│   ├── can_matrix_parser.py   # CAN 矩阵 xlsx → JSON
+│   ├── generate_from_xlsx.py  # V2.0 内置用例生成器（legacy）
+│   ├── popup_db.py            # 内置弹窗库（自动生成，勿手改；新项目用项目档案 popup_rules.yaml）
+│   ├── runner.py              # 用例引擎：N/A/P/C 类步骤原语 + 三项断言
+│   ├── evidence.py            # E1~E4 证据链与哈希
+│   ├── html_report.py         # 自包含单文件 HTML 报告
+│   ├── verify_report.py       # 独立五项报告复核
+│   ├── signal_overrides.py    # GUI 覆盖项读写
+│   └── runtime.py             # 路径解析、原子写、锁与实例锁、报告清理
+├── projects/
+│   ├── registry.yaml          # 项目列表 + active（当前 xcmg_e20）
+│   ├── xcmg_e20/              # legacy 模式：引用根 cases/reports/uploads + 内置数据
+│   └── xeazon/                # project 模式：项目内自带 DBC/矩阵/用例/规则
+├── cases/                     # auto_*.yaml（内置 222 条）、imported_*.yaml（GUI 导入）、
+│                              # smoke_real.yaml（真机冒烟）、selftest_negative.yaml（自证）
+├── templates/                 # 模板图（--templates 截取后生成，当前尚未生成）
+├── uploads/{cases,dbc,matrix}/# 按类型保存的上传原件
+├── reports/                   # HTML/MD/JSON/结果xlsx 报告 + shots/ + can_trace.trc
+├── scripts/build_portable.py  # 免安装便携版打包
+├── tests/test_core.py         # unittest 回归测试（21 类）
+├── dist/IC_AUTOTEST_PORTABLE/ # 打包产物（约 106MB）
+├── run_server.bat             # 多实例启动示例
+├── 启动测试平台.html          # 服务探测/入口页（不启动服务）
+├── HDMI采集卡接入向导.md      # 画面采集硬件接入与排障
 └── README.md
 ```
 
@@ -109,66 +151,74 @@ IC_AUTOTEST/
 
 ```bash
 python src/gui_server.py        # 启动后自动打开浏览器 http://localhost:8600
+python src/gui_server.py --port 8601 --data-dir D:\bench2_data --project xcmg_e20
+python src/gui_server.py --stop  # 优雅停止（停止测试→断开 CAN→释放锁）
 ```
 
-零依赖（纯 Python 标准库）。页面功能：
+零依赖（纯 Python 标准库，无 Web 框架）。页面功能：
 
 | 功能 | 说明 |
 |------|------|
-| **xlsx用例导入** | 上传xlsx（多sheet多模块，如《徐工自动化测试用例样本》31模块/1796条） → 自动解析各模块 → 过滤可模拟用例 → 已上传DBC时信号自动兜底归一（`CCU_x==0x0`双等号/裸报文超时/断上电等写法均识别） → 生成 `cases/imported_*.yaml`（含messages报文定义段） → 过滤框自动填 `imported` |
-| 运行配置 | CAN 接口（zlg/virtual）、波特率（10k~1Mbps 主流经典CAN）、FD数据波特率（关闭/1M/2M/4M/5Mbps，CANFD模式）、通道、模式（半自动/全自动模拟/全自动OCR）、用例过滤 |
-| ▶ 开始 / ■ 停止 | 一键启动测试 |
-| **用例级确认（半自动模式）** | 每条用例 CAN 信号模拟执行完后弹确认框 → **✓通过(下一条) / ↻重试本条 / ■停止测试** |
-| 步骤级确认 | 半自动下步骤验证也可逐条人工判定（符合/不符合/跳过） |
-| 实时日志 | 每秒刷新，通过/失败着色 |
-| 用例清单 / 历史报告 | 清单点行填过滤；报告点行打开 HTML |
-| **仪表功能导航** | 顶部按钮 `🔆 指示灯` / `🔔 报警弹窗` / `🔊 报警音`，下方"仪表功能"栏列出10个仪表模块（IC指示灯及报警灯、IC报警弹窗、IC报警音、IC菜单设置、IC常显、电源管理、IC智能驾驶、IC自检和开机动画、IC量表、IC多屏互动，含功能数），点任意模块打开该模块功能清单视图；`📋 全部功能` 汇总展示所有模块 |
-| **功能清单视图** | 按功能分组列出各模块用例（指示灯如 安全带未系指示灯、ABS报警指示灯…；弹窗如 车辆即将断电提示、换挡失败信息提醒…；其它仪表功能同理），每条用例显示变体（IGN/信号丢失…）、信号、弹窗文案；支持搜索、按单个功能/单条用例/整模块直接运行 |
-| 主页精简 | 主页仅保留 DBC/xlsx 导入、运行配置；运行日志与历史报告在顶部 `📜 运行日志` 中查看 |
-| 启动入口 | 双击 `启动测试平台.html` 进入测试平台（需先运行 `python src/gui_server.py` 启动后端服务） |
+| **项目与数据源** | 顶栏项目下拉切换/`＋` 新建项目（运行或排队中禁止切换）；主页三个独立上传框：`📄 DBC 文件上传`（信号比对基准）、`📊 CAN 矩阵上传`（.json/.xlsx 表头自动识别）、`📂 测试用例导入`（.xlsx 多 sheet → `cases/imported_*.yaml`）；导入后提示导入条数、跳过（含“自动化=否”）、自动操作/人工点、归档份数，并可展开“转换预检”明细 |
+| 运行配置 | CAN 接口 `zlg / zlg_2eu / zlg_usbcan2 / virtual`、波特率（10k~1Mbps）、FD 数据波特率（关闭/1/2/4/5 Mbps）、通道、模式（半自动/全自动模拟闭环/全自动 OCR）；`🔌 连接` / `⏻ 断开` 独立管理 CAN 会话（运行中点击“断开”即停止测试并释放设备），状态行显示连接结果，失败不弹阻塞框并可 `⟳ 重试上次运行` |
+| 运行入口 | 顶栏 `📋 全部功能` 或“仪表功能”模块按钮进入模块视图；模块视图 `▶ 运行该模块全部`、用例卡片 `▶ 运行本组(N)` / 单条 `▶`；主页无“开始/停止”按钮 |
+| **用例级确认（半自动模式）** | 每条用例执行后弹确认框 → `✓ 通过(下一条) / ✗ 失败(下一条) / ↻ 重试本条 / ■ 停止测试`，弹窗用虚线箭头指向对应用例卡片并高亮/自动滚动 |
+| 步骤级确认 | 半自动下步骤验证逐条人工判定：`✓ 符合 / ✗ 不符合 / → 跳过` |
+| **模块/用例视图** | 每条用例独立卡片，显示分组/变体、case_id、等级/类型/步数、前提/信号/伴随持续发送/弹窗文案、三列步骤与期望（序号 / 测试步骤 / 期望结果）；支持搜索；`✎` 可编辑步骤/期望/模拟信号（保存修改写入 `config/signal_overrides.yaml`，可“恢复默认”，卡片显示“已修改”） |
+| 实时日志 / 历史报告 | 顶栏 `📜 运行日志` 打开日志视图：实时日志每秒增量刷新、着色；历史报告表列“时间/通过/模式/接口/结果xlsx”，点行打开 HTML，`📊` 下载 `report_<时间戳>_cases.xlsx` |
+| 启动入口 | `启动测试平台.html` 只是服务探测/入口页，**不会启动服务**；源码版先 `python src/gui_server.py`，便携版双击 `IC_AUTOTEST_GUI.exe` 或 `启动测试平台.bat`；服务启动后浏览器自动打开 `http://127.0.0.1:8600` |
 | 局域网共享给同事 | 台架主机运行服务后，控制台会打印 `局域网访问: http://<本机IP>:8600`，把该地址直接发给同事浏览器打开即可（首次需在主机放行防火墙 TCP 8600）；也可发 `启动测试平台.html`，在"服务器地址"框填 `<主机IP>:8600` 点检测/进入（或链接 `启动测试平台.html?host=<主机IP>&port=8600`） |
 | **主题切换** | 页面右上角 `🌙 深色` / `☀ 浅色` 一键切换两套主题（深灰/白色），选择保存在浏览器 localStorage，刷新后保持 |
 
-对应的命令行等价：`python src/main.py --interface zlg --channel 0 --manual --case-confirm --case imported`（`--case-confirm`：每条用例模拟完暂停，p=通过/r=重试/s=停止）。
+对应的命令行等价：`python src/main.py --interface zlg --channel 0 --manual --case-confirm --cases-file runtime/selected_xxx.yaml`（GUI 将当前用例集写入 `runtime/selected_*.yaml` 再调用 CLI；`--case-confirm` 判定 p=通过/f=失败/r=重试/s=停止）。
 
 ### 3.1 命令行
 
 ```bash
-# 依赖安装
-pip install python-can pyyaml
-# 真机OCR检测还需:
-pip install mss opencv-python pytesseract   # + 安装Tesseract并含chi_sim中文包
-# IGN继电器/程控电源还需:
-pip install pyserial
+# 基础依赖（导入/报告/DBC/图片采集）
+pip install python-can pyyaml openpyxl cantools pillow
+# 真机 screen 采集: pip install mss
+# 真机 OCR 检测: pip install opencv-python pytesseract   # + 安装Tesseract并含chi_sim中文包
+# 真机 template 检测: pip install opencv-python numpy
+# IGN继电器/程控电源: pip install pyserial
+```
 
+`src/main.py` 参数：`--case <子串>`、`--interface`、`--channel`、`--bitrate`、`--dbitrate`（传值即 CANFD 模式）、`--ui simulator|ocr|template`、`--list`、`--loop N`、`--selftest`、`--with-selftest`、`--manual`、`--case-confirm`、`--check-bus`、`--project <ID>`、`--data-dir`、`--run-id`、`--cases-file`。
+`src/gui_server.py` 参数：`--host`、`--port`、`--data-dir`、`--project`、`--admin-token`、`--allow-shared-data`、`--no-browser`、`--stop`、`--stop-wait`。
+
+```bash
 # 无硬件闭环自测（virtual CAN + 模拟IC，验证框架本身）
 python src/main.py
+python src/main.py --with-selftest       # 交付推荐：正常用例 + 自证用例
 
-# 列出用例
+# 列出用例 / 按项目与文件过滤
 python src/main.py --list
+python src/main.py --project xeazon --list
+python src/main.py --case auto_3_1       # 内置用例 auto_3_1.yaml
+python src/main.py --cases-file cases/imported_20261222_113114.yaml
 
 # 真机半自动模式（推荐起步: 无需画面采集, 测试员看实机屏人工判定）
 #   框架自动: CAN信号模拟/报文停发恢复/IGN时序/步骤推进
 #   测试员:   每个验证步骤控制台 y/n 确认(期望结果已打印), 120s超时=n
 python src/main.py --interface zlg --channel 0 --manual --case smoke_real
-python src/main.py --interface zlg --channel 0 --manual --case auto_    # 全量
+python src/main.py --interface zlg --channel 0 --manual --case auto_    # 内置全量
+python src/main.py --interface zlg --channel 0 --manual --case-confirm --case imported  # 用例级确认
 
 # 真机全自动模式（需画面采集就绪后）:
 python src/prepare_templates.py --calibrate              # ① 采集校准
 python src/main.py --interface zlg --channel 0 --check-bus   # ② 三项预检(CAN+采集+IGN)
-python src/main.py --interface zlg --channel 0 --case smoke_real   # ③ 冒烟 → 通过后全量
+python src/main.py --interface zlg --channel 0 --ui ocr --case smoke_real --with-selftest   # ③ 冒烟+自证 → 通过后全量
 
 # 真机运行（ZLG + OCR识别屏幕弹窗）
-python src/main.py --interface zlg --channel 0 --ui ocr
+python src/main.py --interface zlg --channel 0 --ui ocr --with-selftest
 
 # 真机运行（模板匹配模式）
 python src/main.py --interface zlg --channel 0 --ui template
 
-# 整套循环3轮（压力）
+# 经典 CAN 老设备 / CANFD / 整套循环3轮（压力）
+python src/main.py --interface zlg_2eu --channel 0 --bitrate 500000 --manual --case smoke_real
+python src/main.py --interface zlg --channel 0 --dbitrate 2000000 --ui ocr --with-selftest
 python src/main.py --loop 3
-
-# 只跑某文件内的用例
-python src/main.py --case case_3_1
 ```
 
 ## 4. 用例与手工模板的映射
@@ -191,7 +241,7 @@ python src/main.py --case case_3_1
 
 ## 5. CAN 报文定义扩展
 
-在 [popup_db.py](../IC_AUTOTEST/src/popup_db.py) 中按同样结构追加56个弹窗：
+内置弹窗库 [popup_db.py](src/popup_db.py) 由 `generate_from_xlsx.py` 自动生成（34 报文/111 规则），**请勿手改**；新项目在 `projects/<项目ID>/popup_rules.yaml` 中按同样结构追加弹窗规则，legacy 项目可复用内置库：
 
 ```python
 MESSAGES["CCU_VehFltLvl_Msg"] = MessageDef(
@@ -204,30 +254,35 @@ POPUP_RULES["CCU_VehFltLvl_Msg.CCU_VehFltLvl"] = {
 }
 ```
 
-> 信号 `start_bit/length` 请以项目 CAN 矩阵/DBC 为准修改（当前为模板示例布局）。
+> 信号 `start_bit/length` 请以项目 CAN 矩阵/DBC 为准修改（当前为模板示例布局）。GUI 导入 xlsx 时也可直接用上传的 DBC/矩阵做信号→报文兜底与交叉验证。
 
 ## 6. 真机接入要点
 
-1. **CAN 硬件**：`config/can_config.yaml` 改 `interface: pcan`（或命令行 `--interface`），波特率固定 500kbps；
-2. **画面采集**（三选一，`ui_check.capture.source` 配置）：
+1. **CAN 硬件**：`config/can_config.yaml` 改 `interface: zlg`（或命令行 `--interface`），默认 500kbps；老设备用 `zlg_2eu`/`zlg_usbcan2`，CANFD 传 `--dbitrate`（1/2/4/5 Mbps，8M 会 StartCAN 失败）；
+2. **画面采集**（四选一，`ui_check.capture.source` 配置，可用 `prepare_templates.py --calibrate` 确认）：
    - `screen` — 仪表 HDMI 输出 → 采集卡 → 以"扩展屏"方式接入测试机，mss 抓副屏区域（`monitor: 2`）；或远程桌面场景直接抓屏；
-   - `camera` — HDMI采集卡/UVC相机枚举为摄像头，`camera_index` 指定（常为1，0是内置摄像头）；
+   - `camera` — HDMI采集卡/UVC相机枚举为摄像头，`camera_index` 按实际枚举试 0~3（不同机器差异较大，当前配置默认 0）；
+   - `cluster` — 仪表 Linux 内部抓屏（adb→telnet→dd fb0→NFS→adb pull）；当前 Kanzi HMI 走 GPU scanout，fb0 抓黑屏，仅作预留链路；
    - `image` — 静态图回放，不接硬件即可调试 OCR/模板 检测代码路径；
-3. **弹窗识别**：`--ui ocr`（**弹窗文字池匹配**：画面文字与 popup_db 全部弹窗文字做相似度比对，≥0.75 才判弹出——车速/时间等常显文字不会误报）或 `--ui template`（先 `prepare_templates.py --templates` 截模板）；
+3. **弹窗识别**：`--ui ocr`（**弹窗文字池匹配**：画面文字与当前项目弹窗规则的文字做相似度比对，≥0.75 才判弹出——车速/时间等常显文字不会误报）或 `--ui template`（先 `prepare_templates.py --templates` 截模板）；
 4. **IGN 电源**：P类用例 `ign_off/ign_on` 由 [ign_power.py](src/ign_power.py) 驱动——`manual`(控制台人工确认，默认)/`relay`(USB串口继电器)/`psu`(程控电源SCPI)/`can`(CAN控电源柜)，`ign.enabled: true` 启用；
-5. **OCR时序补偿**：真机OCR单帧识别 ~80-300ms，框架自动放宽容差（duration_tolerance→800ms、popup_settle→800ms），启动日志会打印补偿明细。
+5. **OCR时序补偿**：真机OCR单帧识别 ~80-300ms，框架自动放宽容差（duration_tolerance→800ms、popup_settle→800ms），启动日志会打印补偿明细；
+6. **结果回填**：运行结束后自动写回上传 xlsx 的 P/F 列并生成 `report_<时间戳>_cases.xlsx`（见 §11）。
 
 ## 7. 时序判定配置（config/can_config.yaml → timing）
 
 | 参数 | 默认 | 说明 |
 |------|------|------|
-| popup_settle_ms | 300 | 触发后等待弹窗出现的窗口 |
+| popup_settle_ms | 300 | 触发后等待弹窗出现的窗口（真机 OCR 自动放大到 800） |
 | popup_max_latency_ms | 200 | CAN→弹窗显示延迟上限（规范） |
 | popup_duration_ms | 3000 | 标准显示时长 |
-| duration_tolerance_ms | 400 | 时长容差（真机OCR检测开销大时可放宽） |
+| duration_tolerance_ms | 400 | 时长容差（真机 OCR 自动放大到 800） |
 | cancel_propagate_ms | 300 | 取消值→弹窗消失的窗口 |
+| recover_window_ms | 500 | 信号恢复后弹窗重现的窗口 |
+| bus_off_recover_ms | 150 | 总线 off 后恢复发送的等待 |
+| step_interval_ms | 2500 | 用例步骤间等待（给实机响应/测试员观察每步效果） |
 
-CAN 超时阈值自动按模板规则推导：<50ms→500ms，50~499ms→cycle×10，500~1999ms→5000ms，≥2000ms→cycle×5。
+CAN 超时阈值自动按模板规则推导：<50ms→500ms，50~499ms→cycle×10，500~1999ms→5000ms，≥2000ms→cycle×5；对应 `config/can_config.yaml` 的 `timeout_policy` 段可改。同文件还含 `sound_signals`（报警音蜂鸣请求信号）与 `report`（报告目录、截图、CAN 日志开关）配置。
 
 ## 8. 真机接入流程
 
@@ -240,31 +295,36 @@ CAN 超时阈值自动按模板规则推导：<50ms→500ms，50~499ms→cycle×
 CAN: 周立功 USBCANFD-200U（本项目真机卡, interface=zlg）✅已接入验证
      CAN_H/CAN_L/GND ↔ 被测IC仪表CAN口, 总线两端120Ω终端电阻
      ZLG卡走ctypes直调zlgcan.dll(E:\ZXDoc\zlgcan.dll), 无需python-can后端
+     其它可选型号: USBCANFD-100U/MINI(经典CAN或CANFD)、
+                   USBCAN-2E-U / USBCAN2(仅经典CAN)
 
 画面（HDMI采集卡, USB3.0口）:
   仪表HDMI输出 → USB3.0 HDMI采集卡(MS2109/MS2130, UVC枚举为摄像头)
-  → capture.source=camera + camera_index=0
-  （若无采集卡, 可先用 capture.source=image 静态图回放离线验证检测链路）
+  → capture.source=camera + camera_index 按枚举试 0~3
+  （若无采集卡, 推荐 --manual 半自动；也可用 capture.source=image 静态图回放离线验证检测链路）
 
-IGN(可选): USB继电器串接IGN回路 → ign.type=relay
+IGN(可选): USB继电器串接IGN回路 → ign.type=relay；程控电源 → ign.type=psu
 ```
 
 **ZLG卡专项说明**（[src/zlg_interface.py](src/zlg_interface.py)，真机已验证收发）：
 
 ```bash
 # 单独自检CAN通道（打开→发标准帧/扩展帧→监听2s）
-python src/zlg_interface.py --channel 0
+python src/zlg_interface.py --channel 0 [--dll E:\ZXDoc\zlgcan.dll] [--diag]
+# --diag 输出占用进程与单次打开测试，便于排查 StartCAN=0
 ```
 
-- 设备类型号 41（USBCANFD-200U），通道0/1 对应卡的 CAN1/CAN2；
-- 初始化序列：ISO模式(`canfd_standard=0`) → 仲裁段500k(`canfd_abit_baud_rate`) → `InitCAN(TYPE_CANFD)` → `StartCAN`。**不能设置数据段波特率**（真机实测设置后 StartCAN 失败）；
-- **固件间歇性坏状态**：真机实测设备会偶发进入约1~2分钟自愈的坏状态（表现为 `StartCAN=0`）。`open()` 内置指数退避重试（2/4/8/16/32/60s）自动吸收；若持续失败：重插USB，或启动一次 ZCANPRO 上位机再关闭；
+- 接口名与型号：`zlg`/`zlg_usbcanfd`(USBCANFD-200U)、`zlg_usbcanfd_100u`、`zlg_usbcanfd_mini`、`zlg_2eu`/`zlg_usbcan2eu`(USBCAN-2E-U)、`zlg_usbcan2`(USBCAN2)；GUI 下拉提供前三种常用组合（200U / 2E-U / USBCAN2）；
+- FD 设备初始化：ISO模式(`canfd_standard=0`) → 仲裁段500k(`canfd_abit_baud_rate`) → `InitCAN(TYPE_CANFD)` → `StartCAN`；**CANFD 模式会设置数据段波特率** `canfd_dbit_baud_rate`（1/2/4/5 Mbps，8M 会 StartCAN 失败）；经典 CAN 设备走 `TYPE_CAN` + SJA1000 时序寄存器表，不支持 CANFD；
+- dll 查找顺序：`can.zlg.dll_path` → `E:\ZXDoc\zlgcan.dll` → `E:\ZCANPRO\zlgcan.dll` → PATH；
+- **固件间歇性坏状态**：真机实测设备会偶发进入约1~2分钟自愈的坏状态（表现为 `StartCAN=0`）。`open()` 内置退避重试（默认 1.5/3/6/10s ≈20s，可在 `can_config.yaml: can.zlg.retry_delays` 调长）自动吸收；关闭后 3 秒冷却（`can.zlg.cooldown_s`）。若持续失败：重插 USB，或启动一次 ZCANPRO 上位机再关闭；
+- GUI 连接失败不再弹阻塞框，改状态行红字提示；失败信息附带占用线索（ZCANPRO 等进程 / 另一测试进程 PID / 无占用=固件坏状态），页面提供 `⟳ 重试上次运行`；
 - 排障记录详见 zlg_interface.py 文件头注释（InitCAN空指针会access violation、can_type语义、dll位数匹配等）。
 
 ### 8.2 一键流程
 
 ```
-步骤0  依赖: pip install python-can pyyaml mss opencv-python
+步骤0  依赖: pip install python-can pyyaml openpyxl cantools pillow mss opencv-python
        OCR模式另需: pip install pytesseract + 安装Tesseract(含chi_sim中文包)
        继电器/程控电源另需: pip install pyserial
 
@@ -274,9 +334,9 @@ python src/zlg_interface.py --channel 0
 
 步骤2  三项预检: python src/main.py --interface zlg --channel 0 --check-bus
        → [1/3] CAN: tx_ok + rx_frames>0 + bus_errors=0（ZLG卡自动加载zlgcan.dll）
-       → [2/3] 采集: 抓帧成功 + 预览图 reports/checkbus_preview.png
+       → [2/3] 采集: 抓帧成功 + 预览图 reports/checkbus_preview.png（simulator 模式跳过此项）
        → [3/3] IGN: 适配器动作自检(manual模式提示人工配合)
-       三项全绿才继续
+       三项全绿才继续（返回码 3 表示有未通过项）
 
 步骤3a (template模式) 截模板: python src/prepare_templates.py --templates --all
        → 框架自动CAN触发每个弹窗 → 弹出框选窗口(拖拽选弹窗区域, 回车确认)
@@ -291,6 +351,7 @@ python src/zlg_interface.py --channel 0
 步骤5  全量+自证: python src/main.py --interface zlg --channel 0 --ui ocr --with-selftest
 
 步骤6  复核报告: python src/verify_report.py reports/report_xxx.json
+       → 同时自动回填上传 xlsx 的 P/F 列, 生成 reports/report_xxx_cases.xlsx
 ```
 
 ### 8.3 真机排障速查
@@ -336,6 +397,8 @@ python src/verify_report.py reports/report_xxx.json
 
 ## 10. 自测结果（virtual闭环, --with-selftest）
 
+以下为内置用例的历史自测记录（2026-09-07）；当前版本可用 `python src/main.py --with-selftest` 复现：
+
 ```
 用例总数: 10  通过: 10  失败: 0  (6条正常 + 4条自证)
 IC报警弹窗-001~006  ✅  SELFTEST-NEG-001~003/CAL-001 ✅
@@ -344,14 +407,16 @@ verify_report.py 独立校验: ✅ 报告证据链完整可信
 HTML报告 55张截图全部内嵌, OK键逻辑零残留
 ```
 
-## 11. 报告格式（三种，同一份数据）
+## 11. 报告格式（同一份数据的四种产物）
 
 | 格式 | 文件 | 用途 |
 |------|------|------|
 | **HTML** | report_xxx.html | **日常查看**：自包含单文件（约1.2MB），浏览器直接打开，截图内嵌在每个用例步骤行正下方（点击放大），含汇总卡片/自证状态条/CAN帧记录 |
 | Markdown | report_xxx.md | 版本库diff、评审批注 |
 | JSON | report_xxx.json | 机器校验主格式，`verify_report.py` 五项独立复核的对象 |
+| **结果 xlsx** | report_xxx_cases.xlsx | 上传的测试用例 xlsx 回填 P/F 后的副本（通过=P / 失败=F，绿/红底色），追加“测试结果明细”sheet；GUI 历史报告表可下载；同时写回源 xlsx 对应结果列，未测试行保持 NT/NA/P/F 原值 |
 
+> 每次运行另存 `can_trace.trc` CAN 报文日志；`shots/` 存放步骤截图。
 > 注：OK键消除逻辑已于 2026-09-07 按需求移除（同步修订手工用例模板），弹窗消除仅由信号取消或显示时长到时驱动。
 
 ## 12. V3.0：多项目档案 / 多人共享台架 / 多实例部署
@@ -361,21 +426,31 @@ HTML报告 55张截图全部内嵌, OK键逻辑零残留
 所有"项目相关"数据从代码中抽离到 `projects/<项目ID>/`，新增项目无需改代码：
 
 ```
-projects/registry.yaml              # 项目列表 + active(当前项目)
-projects/xcmg_e20/project.yaml      # 徐工 E20(默认, storage_mode=legacy: 引用既有根目录 cases/reports/overrides + 内置 popup_db/can_matrix/ALIAS)
+projects/registry.yaml              # 项目列表 + active(当前 xcmg_e20，另有 xeazon)
+projects/xcmg_e20/
+  project.yaml                      # 徐工 E20(默认, storage_mode=legacy: 引用根 cases/reports/uploads +
+                                    #   内置 popup_db/can_matrix/ALIAS)
+  dbc/active.dbc  matrix.json       # 上传后持久化的 DBC / 矩阵（126 报文/609 信号）
+projects/xeazon/
+  project.yaml                      # 犀重智能座舱 26R5（storage_mode=project，180 报文/1190 信号）
+  aliases.yaml  popup_rules.yaml  conversion.yaml  dbc/active.dbc  matrix.json
+  cases/  cases/archive/  reports/  uploads/  runtime/
 projects/<新项目>/
   project.yaml                      # 数据源开关/模块白名单(空=显示全部模块)/can覆盖/报告保留策略
-  aliases.yaml                      # 信号别名:  别名: {signal: 真实信号, msg_id: '0x18F345D0'}
+  aliases.yaml                      # 信号别名: 别名: {signal: 真实信号, msg_id: '0x18F345D0'}
   matrix.json  dbc/active.dbc       # 上传的CAN矩阵 / DBC(持久化, 重启不丢)
   popup_rules.yaml                  # 弹窗规则(simulator用; 格式同 popup_db.POPUP_RULES)
   conversion.yaml                   # 可选: 转换规则(单位别名/阈值步长/步骤规则)
   cases/  cases/archive/  reports/  uploads/  overrides.yaml  runtime/
 ```
 
+上传原件按类型分目录：legacy 项目落在 `<data_root>/uploads/{cases,dbc,matrix}/`，project 模式落在 `projects/<id>/uploads/{cases,dbc,matrix}/`。
+
 - 首次启动或 `python src/migrate_legacy.py` 自动登记默认项目 `xcmg_e20`（**不移动/不删除**既有数据；可重复执行）。
-- GUI 顶部"项目"下拉切换当前项目，`＋` 新建项目；运行/排队中不可切换（其他浏览器下次轮询自动刷新）。
-- 新项目接入流程：切换/新建项目 → 上传 CAN 矩阵(`.json` 或 `.xlsx`，表头自动识别) → 上传 DBC → 导入 xlsx 用例 → 查看"转换预检"补齐别名/DBC。
+- GUI 顶部"项目"下拉切换当前项目，`＋` 新建项目并自动发现未登记的项目目录；运行/排队中（以及 `--project` 固定项目时）不可切换（其他浏览器下次轮询自动刷新）。
+- 新项目接入流程：切换/新建项目 → **上传 DBC** → **上传 CAN 矩阵**(`.json` 或 `.xlsx`，表头自动识别) → **导入 xlsx 用例** → 查看"转换预检"补齐别名/DBC。
 - 运行命令同样支持项目化：`python src/main.py --project xcmg_e20 --list`；不传 `--project` 时使用 registry 的 active 项目（旧命令行为不变）。
+- 当前 `xcmg_e20` 的 xlsx 用例为 v3.7 高配 24 sheet / 1565 条（跳过 266 条“自动化=否”），10 个 IC 模块可见；`only_simulatable: false`，即默认保留纯人工用例。
 
 ### 12.2 转换灵活性
 
@@ -386,7 +461,10 @@ projects/<新项目>/
 - **报文超时/丢失自动模拟**：`报文超时＜1000ms` / `报文超时≥ 1000ms` / `报文超时＜TMsg_Cyclex10（1000ms）` 等步骤转为 `stop_tx` 停发报文——`＜` 阈值停发 0.6×阈值（不触发超时判定），`≥` 阈值统一停发 `max(阈值, 报文周期×15)+200ms`（保证报文缺失超过15个周期，避免停发时间不够导致步骤不通过）；报文选步骤内显式ID → 前提信号定义 → 本用例上一条tx报文兜底。
 - **阈值写法自动换算**：`模拟发送CCU_ExtAmbT ＞ 85℃` 按信号 scale/offset/位宽换算成下一个可表示物理值（如 0.1 分辨率 → 85.1）生成真实 tx 步骤；`≥/＜/≤/>/</>=/<=` 均支持；单位不符或位宽无法表示则转人工并在预检中说明原因。
 - **转换预检报告**：导入后返回/落盘 `runtime/precheck/precheck_<stamp>.json`，按原因统计（人工验证点 / 信号未注册 / 信号不唯一 / 阈值不可表示 / 单位不匹配 / 报文信号未定义降级），GUI 导入面板可展开查看明细，便于新项目快速补 DBC/别名。
-- **导入归档**：新项目默认 `keep_snapshots: 1`，导入成功后旧 `imported_*.yaml` 自动移入 `cases/archive/`；临时用例集写到 `runtime/selected_*.yaml`，不再污染 `cases/`。
+- **Excel 写法归一**：case_id 优先取“用例唯一标识符”；步骤去重（忽略编号、合并同一步多信号）；“信号≠值”识别为可模拟 tx（发送集合外值/N-1），“信号= =0”等笔误归一为 tx；“自动化=否”的行跳过。
+- **用例编辑覆盖**：GUI 用例卡片 `✎` 可改步骤/期望/模拟信号（报文、信号、值三项同填），保存到 `config/signal_overrides.yaml`，可“恢复默认”；运行/排队期间禁止修改。
+- **结果回填**：运行结束把 P/F 写回源 xlsx 的结果列并生成 `report_<时间戳>_cases.xlsx`（见 §11）。
+- **导入归档**：新项目默认 `keep_snapshots: 1`（`xeazon`=1，`xcmg_e20`=0），导入成功后旧 `imported_*.yaml` 自动移入 `cases/archive/`；临时用例集写到 `runtime/selected_*.yaml`，不再污染 `cases/`。
 
 ### 12.3 多人共享同一台架（运行归属 + 排队）
 
@@ -394,8 +472,8 @@ projects/<新项目>/
 - 运行中再次提交 → 进入 FIFO 队列（`config/server.yaml: queue.enabled/max_len`），当前测试子进程真正退出后才启动下一条（防止CAN设备冲突）；排队者可在页面取消自己的排队。
 - 停止/步骤判定/用例判定仅归属人可操作，其他人返回 `NOT_OWNER`；管理员可传 `X-Admin-Token`（`--admin-token` 或 `IC_AUTOTEST_ADMIN_TOKEN`）强制操作。
 - 运行/排队期间禁止导入、上传DBC/矩阵、修改信号修正、切换/新建项目（返回 409 `READ_ONLY_DURING_RUN`/`BUSY`）。
-- **停止测试 = 断开CAN连接/释放接口**：运行中点"■ 停止"或用例级确认点"■ 停止测试"，子进程优雅退出并关闭ZLG设备（超时强杀，OS回收句柄）；**空闲时点"■ 停止"**同样有效——清理 `runtime/run_pids/` 中残留的测试进程与失效的ZLG占用标记（服务启动时、每次新运行前也会自动清理），确保下次点"▶ 运行"能重新打开CAN设备。
-- **通过后自动下一条**：模块视图点单条用例 ▶ 或分组"运行"时，会把该用例及其后（同模块、按显示顺序）的用例一并放入本次运行（日志显示 `用例进度 i/N`）；用例级确认点"✓ 通过(下一条)"后自动开始下一条，"✗ 失败(下一条)"同样继续，"↻ 重试本条"重跑当前，"■ 停止测试"/停止按钮结束整批。主页"开始测试"本身即整批顺序执行。
+- **CAN 连接与停止**：GUI 主页 `🔌 连接` / `⏻ 断开` 由 `can_session.py` 独立管理；运行前服务端先释放已连接设备，结束且队列空时自动重连。运行中点 `⏻ 断开` 或用例级确认点 `■ 停止测试`，子进程优雅退出并关闭 ZLG 设备（超时强杀）；空闲时点 `⏻ 断开` 同样清理 `runtime/run_pids/` 中残留进程与失效占用标记（服务启动时、每次新运行前也会自动清理）。通道打开失败（`rc=2`）会释放设备并自动重跑一次。
+- **通过后自动下一条**：模块视图点 `▶ 运行该模块全部` / `▶ 运行本组(N)` / 单条 `▶` 时，会把该用例及其后（同模块、按显示顺序）的用例一并放入本次运行（日志显示 `用例进度 i/N`）；用例级确认点 `✓ 通过(下一条)` 后自动开始下一条，`✗ 失败(下一条)` 同样继续，`↻ 重试本条` 重跑当前，`■ 停止测试` 结束整批；判定弹窗有虚线箭头指向当前用例卡片并高亮/自动滚动。
 
 ### 12.4 多实例部署（多台架）
 
@@ -404,7 +482,9 @@ projects/<新项目>/
 ```bash
 python src/gui_server.py --port 8601 --data-dir D:\bench2_data --project my_proj
 # 或: run_server.bat 8601 D:\bench2_data
-# 启动页指定端口: 启动测试平台.html?port=8601
+# 停止该实例: python src/gui_server.py --port 8601 --stop [--stop-wait 30]
+# 启动页指定地址: 启动测试平台.html?host=127.0.0.1&port=8601（只写 ?port= 不生效）
+# 其它: --host 0.0.0.0、--no-browser（不自动打开浏览器）
 ```
 
 - 环境变量：`IC_AUTOTEST_HOST/PORT/DATA_DIR/PROJECT/ADMIN_TOKEN`。
@@ -415,19 +495,23 @@ python src/gui_server.py --port 8601 --data-dir D:\bench2_data --project my_proj
 
 ```bash
 python -m pip install pyinstaller
-python scripts/build_portable.py      # 生成 dist/IC_AUTOTEST_PORTABLE/ (约75MB)
+python scripts/build_portable.py      # 生成 dist/IC_AUTOTEST_PORTABLE/（约 106MB，随数据增长）
 ```
 
-- 产物：`IC_AUTOTEST_GUI.exe`（双击启动，自动开浏览器+控制台显示局域网地址）、`main/IC_AUTOTEST_MAIN.exe`（测试执行器，GUI自动调用）、`config/`、`projects/`、`cases/`（最新导入+内置用例）、`reports/`、`runtime/`、`使用说明.txt`。
-- 目标电脑**无需安装 Python**；整个目录即数据目录（拷贝目录即可迁移/备份）；把目录压缩成 zip 发给对方解压后双击 exe 即可。
-- 打包已剔除 cv2/numpy/pandas/PIL 等重型可选依赖（控制体积）：半自动人工判定、virtual 闭环、用例导入/DBC/矩阵上传、报告均可用；真机 OCR/template 全自动模式需在装有这些依赖的源码环境运行。
-- 真机 ZLG 仍需安装周立功驱动（zlgcan.dll 默认找 E:\ZXDoc\ 或 E:\ZCANPRO\，可在 can_config.yaml 指定）。
-- 多实例：`IC_AUTOTEST_GUI.exe --port 8601 --data-dir D:ench2_data`；首次运行若被 SmartScreen 拦截点"更多信息→仍要运行"。
+- 产物：`IC_AUTOTEST_GUI.exe`（Web GUI 服务）、`main/IC_AUTOTEST_MAIN.exe`（测试执行器，GUI 自动调用）、`_internal/`（含前端与依赖）、`config/`、`projects/`（全部项目档案）、`cases/`（最新导入 + 内置用例）、`uploads/cases/`、`reports/`、`runtime/`、`启动测试平台.html`、`启动测试平台.bat`、`停止测试平台.bat`、`使用说明.txt`。
+- 目标电脑**无需安装 Python**；整个目录即数据目录（拷贝目录即可迁移/备份）；压缩成 zip 发给对方解压后双击 exe 或 bat 即可。
+- **启动**：双击 `IC_AUTOTEST_GUI.exe` 或 `启动测试平台.bat`（同窗口前台运行，启动失败会打印原因并暂停；自动打开 `http://127.0.0.1:8600`，控制台显示局域网地址）。
+- **停止**：双击 `停止测试平台.bat`（等价 `IC_AUTOTEST_GUI.exe --stop`，优雅停止并释放 CAN），或直接关闭黑色控制台窗口；控制台中 `Ctrl+C` 被忽略，可用 `Ctrl+Pause/Break`。
+- **不要只双击** `启动测试平台.html`——它只是入口/检测页，不会启动服务；服务已启动或要连接局域网其它主机时才用。
+- 打包已剔除 `cv2/numpy/pandas/lxml/mss/pytesseract` 等重型可选依赖（**Pillow 保留**）：半自动人工判定、virtual 闭环、用例导入/DBC/矩阵上传、报告均可用；真机 OCR/template 全自动模式需在装有这些依赖的源码环境运行。
+- 真机 ZLG 仍需安装周立功驱动（zlgcan.dll 默认找 `E:\ZXDoc\` 或 `E:\ZCANPRO\`，可在 `can_config.yaml: can.zlg.dll_path` 指定）。
+- 多实例：`IC_AUTOTEST_GUI.exe --port 8601 --data-dir D:\bench2_data`；首次运行若被 SmartScreen 拦截点"更多信息→仍要运行"。
 
 ### 12.6 性能与健壮性
 
 - 用例索引内存缓存(`case_store.py`)，按文件 mtime/size + overrides 失效：`/api/modules` 首次 ~1.3s、之后 ~15ms；`/api/module-detail` ~15ms（原 1.2s）；`/api/cases` ~25ms（原 17s，且只扫当前项目有效用例源）。
 - 日志缓冲按序号增量拉取（`log_next/log_reset`），缓冲溢出自动重载；页面隐藏时暂停轮询。
 - 原子写（临时文件 + os.replace）用于用例 yaml、overrides、项目配置、注册表；上传文件名清洗、大小上限（`upload_max_mb`）。
-- 报告保留：`project.yaml: report.retention.{keep_last,max_total_mb}`（0=不清理），超限时删除最旧 `report_*.{md,json,html}` 三元组及其未被引用的截图。
-- 单元测试：`python -m unittest discover -s tests -v`
+- 报告保留：`project.yaml: report.retention.{keep_last,max_total_mb}`（0=不清理；`xcmg_e20`=0/0 不清理，`xeazon`=200 份/2048MB），超限时删除最旧 `report_*.{md,json,html}` 三元组、同名 `_cases.xlsx` 及未被引用的截图。
+- 前端轮询：`/api/state` 每秒增量刷新（日志按序号拉取），`/api/modules` 与历史报告每 15s 刷新；窗口隐藏时暂停轮询。
+- 单元测试：`python -m unittest discover -s tests -v`（`tests/test_core.py`，覆盖运行时/转换/项目档案/用例缓存/运行排队/ZLG 兼容与重试/CAN 会话/上传分目录/结果回填/步骤编辑与去重等 21 类）。
