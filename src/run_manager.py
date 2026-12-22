@@ -112,6 +112,11 @@ class RunRequest:
     channel: str = "0"
     bitrate: str = "500000"
     dbitrate: str = ""
+    protocol: str = ""                 # can / canfd
+    canfd_standard: str = ""           # iso / noniso
+    brs: Optional[bool] = None         # CANFD加速(BRS)
+    abit_sample: Optional[int] = None  # 仲裁域采样点 %
+    dbit_sample: Optional[int] = None  # 数据域采样点 %
     case_filter: str = ""
     cases_file: str = ""
     note: str = ""
@@ -197,6 +202,16 @@ class RunManager:
             cmd += ["--bitrate", str(req.bitrate)]
         if req.dbitrate:
             cmd += ["--dbitrate", str(req.dbitrate)]
+        if req.protocol:
+            cmd += ["--protocol", req.protocol]
+        if req.canfd_standard:
+            cmd += ["--canfd-standard", req.canfd_standard]
+        if req.brs is not None:
+            cmd += ["--brs"] if req.brs else ["--no-brs"]
+        if req.abit_sample is not None:
+            cmd += ["--abit-sample", str(req.abit_sample)]
+        if req.dbit_sample is not None:
+            cmd += ["--dbit-sample", str(req.dbit_sample)]
         if req.mode == "manual":
             cmd += ["--manual", "--case-confirm"]
         elif req.mode == "ocr":
@@ -585,6 +600,9 @@ class RunManager:
                 owner_id=client_id, owner_label=client_label,
                 mode=last.mode, interface=last.interface, channel=last.channel,
                 bitrate=last.bitrate, dbitrate=last.dbitrate,
+                protocol=last.protocol, canfd_standard=last.canfd_standard,
+                brs=last.brs, abit_sample=last.abit_sample,
+                dbit_sample=last.dbit_sample,
                 case_filter=last.case_filter, cases_file=last.cases_file,
                 note=f"重试上次运行: {last.label or last.mode}",
                 label=last.label or last.mode)

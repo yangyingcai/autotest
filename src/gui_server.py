@@ -441,11 +441,20 @@ class Handler(BaseHTTPRequestHandler):
             if APP.runs.busy():
                 self._err(409, "BUSY", "测试运行中，CAN设备正被测试进程占用，请等待测试结束")
                 return
-            res = APP.can.connect(
-                str(body.get("iface", "zlg") or "zlg"),
-                str(body.get("ch", "0") or "0"),
-                str(body.get("bitrate", "500000") or "500000"),
-                str(body.get("dbitrate", "") or ""))
+            try:
+                res = APP.can.connect(
+                    str(body.get("iface", "zlg") or "zlg"),
+                    str(body.get("ch", "0") or "0"),
+                    str(body.get("bitrate", "500000") or "500000"),
+                    str(body.get("dbitrate", "") or ""),
+                    protocol=str(body.get("protocol", "") or ""),
+                    canfd_standard=str(body.get("canfd_standard", "") or ""),
+                    brs=body.get("brs"),
+                    abit_sample=body.get("abit_sample"),
+                    dbit_sample=body.get("dbit_sample"))
+            except ValueError as e:               # 非法采样点/波特率
+                self._err(400, "BAD_CAN_CFG", str(e))
+                return
             self._json(res, 200 if res.get("ok") else 400)
         elif path == "/api/can/disconnect":
             if APP.runs.busy():
@@ -492,6 +501,18 @@ class Handler(BaseHTTPRequestHandler):
         ch = str(body.get("ch", "0"))
         bitrate = str(body.get("bitrate", "500000"))
         dbitrate = str(body.get("dbitrate", "") or "")
+        try:
+            o = rt.normalize_can_opts(
+                protocol=str(body.get("protocol", "") or ""),
+                bitrate=bitrate, dbitrate=dbitrate,
+                canfd_standard=str(body.get("canfd_standard", "") or ""),
+                brs=body.get("brs"),
+                abit_sample=body.get("abit_sample"),
+                dbit_sample=body.get("dbit_sample"))
+        except ValueError as e:
+            self._json({"ok": False, "code": "BAD_CAN_CFG",
+                        "error": str(e)}, 400)
+            return
         cases_file, note, label, flt = "", "", "", ""
         if path == "/api/run":
             flt = body.get("filter", "")
@@ -528,8 +549,14 @@ class Handler(BaseHTTPRequestHandler):
         req = RunRequest(
             run_id=APP.runs.new_run_id(), project_id=prof.id,
             owner_id=self._client_id(), owner_label=self._client_label(),
-            mode=mode, interface=iface, channel=ch, bitrate=bitrate,
-            dbitrate=dbitrate, case_filter=flt, cases_file=cases_file,
+            mode=mode, interface=iface, channel=ch,
+            bitrate=str(o["bitrate"]),
+            dbitrate=(str(o["dbitrate"]) if o["dbitrate"] else ""),
+            protocol=o["protocol"],
+            canfd_standard=("noniso" if o["canfd_standard"] else "iso"),
+            brs=o["brs"], abit_sample=o["abit_sample"],
+            dbit_sample=o["dbit_sample"],
+            case_filter=flt, cases_file=cases_file,
             note=note, label=label)
         res = APP.runs.submit(req)
         res.setdefault("ok", res.get("status") in ("started", "queued"))

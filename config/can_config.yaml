@@ -17,6 +17,11 @@ can:
   bitrate: 500000            # CAN/CANFD仲裁段波特率 500k（用户要求）
   fd: false                  # false=经典CAN; true=CANFD(启用数据段波特率dbitrate)
   dbitrate: 2000000          # CANFD数据段波特率(bps): 1M/2M/4M/5M (USBCANFD-200U最高5M)
+  # CANFD 参数(GUI运行配置/CLI --protocol/--canfd-standard/--brs/--*-sample 会覆盖)
+  canfd_standard: 0          # CANFD标准: 0=ISO(默认) 1=非ISO
+  brs: true                  # CANFD加速: true=数据域使用dbitrate; false=数据域=仲裁域(未加速)
+  abit_sample:               # 仲裁域采样点%(1~100); 留空=设备默认(部分固件不支持设置)
+  dbit_sample:               # 数据域采样点%(1~100); 留空=设备默认
   # 扩展帧标志: 报文ID ≥ 0x80000000 视为29位扩展帧（0x18F345D0为29位扩展帧）
   extended_default: true
   dlc: 8

@@ -629,6 +629,209 @@ class TestZlgRetry(unittest.TestCase):
                 bus.close()
 
 
+class TestCanParams(unittest.TestCase):
+    """CAN/CANFD 参数归一化与端到端携带(不接硬件)"""
+
+    def test_normalize_can_classic(self):
+        o = rt.normalize_can_opts(protocol="can", bitrate=500000,
+                                  dbitrate=2000000, canfd_standard="noniso",
+                                  brs=True, abit_sample=80, dbit_sample=75)
+        self.assertFalse(o["fd"])
+        self.assertEqual(o["protocol"], "can")
+        self.assertEqual(o["dbitrate"], "")
+        self.assertEqual(o["canfd_standard"], 0)
+        self.assertFalse(o["brs"])
+        self.assertEqual(o["abit_sample"], 80)
+        self.assertIsNone(o["dbit_sample"])
+
+    def test_normalize_canfd_defaults(self):
+        o = rt.normalize_can_opts(protocol="canfd", bitrate=500000,
+                                  dbitrate=2000000, canfd_standard="iso",
+                                  brs=None, abit_sample=80, dbit_sample=75)
+        self.assertTrue(o["fd"])
+        self.assertEqual(o["protocol"], "canfd")
+        self.assertEqual(o["dbitrate"], 2000000)
+        self.assertTrue(o["brs"])
+        self.assertEqual(o["canfd_standard"], 0)
+        self.assertEqual(o["dbit_sample"], 75)
+
+    def test_normalize_no_brs_makes_data_eq_arb(self):
+        o = rt.normalize_can_opts(protocol="canfd", bitrate=500000,
+                                  dbitrate=4000000, brs=False,
+                                  abit_sample=80, dbit_sample=60)
+        self.assertFalse(o["brs"])
+        self.assertEqual(o["dbitrate"], 500000)
+        self.assertEqual(o["dbit_sample"], 80)
+
+    def test_normalize_legacy_derives_fd(self):
+        self.assertTrue(rt.normalize_can_opts(dbitrate=1000000)["fd"])
+        self.assertFalse(rt.normalize_can_opts(dbitrate="")["fd"])
+
+    def test_normalize_standard_noniso(self):
+        o = rt.normalize_can_opts(protocol="canfd", dbitrate=2000000,
+                                  canfd_standard="noniso")
+        self.assertEqual(o["canfd_standard"], 1)
+
+    def test_normalize_rejects_bad_input(self):
+        for v in (0, 101, -5):
+            with self.assertRaises(ValueError):
+                rt.normalize_can_opts(protocol="canfd", dbitrate=2000000,
+                                      abit_sample=v)
+        with self.assertRaises(ValueError):
+            rt.normalize_can_opts(protocol="canfd", dbitrate=2000000,
+                                  canfd_standard="bogus")
+        with self.assertRaises(ValueError):     # 加速开但无数据域波特率
+            rt.normalize_can_opts(protocol="canfd", dbitrate="", brs=True)
+
+    def test_session_load_cfg_and_status(self):
+        import can_session as cs
+        s = cs.CanSession(rt.CODE_ROOT)
+        cfg = s._load_cfg("virtual", "0", "500000", "2000000",
+                          protocol="canfd", canfd_standard="noniso",
+                          brs=False, abit_sample=80, dbit_sample=60)
+        c = cfg["can"]
+        self.assertTrue(c["fd"])
+        self.assertEqual(c["dbitrate"], 500000)      # 加速=否 → 数据域=仲裁域
+        self.assertEqual(c["canfd_standard"], 1)
+        self.assertFalse(c["brs"])
+        self.assertEqual(c["abit_sample"], 80)
+        self.assertEqual(c["dbit_sample"], 80)
+        st = s.status()
+        for k in ("protocol", "canfd_standard", "brs",
+                  "abit_sample", "dbit_sample"):
+            self.assertIn(k, st)
+
+    def test_session_load_cfg_invalid_raises(self):
+        import can_session as cs
+        s = cs.CanSession(rt.CODE_ROOT)
+        with self.assertRaises(ValueError):
+            s._load_cfg("virtual", "0", "500000", "2000000",
+                        protocol="canfd", abit_sample=999)
+
+    def test_run_cmd_carries_canfd_params(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        req = RunRequest(run_id="x", project_id="p", owner_id="c",
+                         owner_label="l", mode="manual", interface="zlg",
+                         channel="0", bitrate="500000", dbitrate="2000000",
+                         protocol="canfd", canfd_standard="noniso",
+                         brs=False, abit_sample=80, dbit_sample=75)
+        joined = " ".join(rm._build_cmd(req))
+        self.assertIn("--protocol canfd", joined)
+        self.assertIn("--canfd-standard noniso", joined)
+        self.assertIn("--no-brs", joined)
+        self.assertIn("--abit-sample 80", joined)
+        self.assertIn("--dbit-sample 75", joined)
+
+    def test_run_cmd_brs_on(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        req = RunRequest(run_id="x", project_id="p", owner_id="c",
+                         owner_label="l", mode="ocr", interface="zlg",
+                         protocol="canfd", bitrate="500000",
+                         dbitrate="2000000", brs=True)
+        joined = " ".join(rm._build_cmd(req))
+        self.assertIn("--brs", joined)
+        self.assertNotIn("--no-brs", joined)
+
+
+class TestZlgCanfdParams(unittest.TestCase):
+    """ZLG CANFD 参数: standard/采样点/加速/经典波特率校验(FakeDll, 不接硬件)"""
+
+    def _fd_dll(self, z, sample_ok=True):
+        class FakeDll:
+            def __init__(self):
+                self.calls = []
+
+            def ZCAN_OpenDevice(self, t, i, r):
+                self.calls.append(("open", t)); return 0x111
+
+            def ZCAN_SetValue(self, dev, k, v):
+                key, val = k.decode(), v.decode()
+                self.calls.append(("set", key, val))
+                return 1 if (sample_ok or "sample_position" not in key) else 0
+
+            def ZCAN_InitCAN(self, dev, ch, ptr):
+                self.calls.append(("init", ch)); return 0x222
+
+            def ZCAN_StartCAN(self, chn):
+                self.calls.append(("start",)); return 1
+
+            def ZCAN_ResetCAN(self, chn):
+                return 1
+
+            def ZCAN_CloseDevice(self, dev):
+                return 1
+
+        return FakeDll()
+
+    def test_fd_setvalue_sequence(self):
+        import zlg_interface as z
+        bus = z.ZlgCanBus(device_type=41, cooldown_s=0, bitrate=500000,
+                          data_bitrate=2000000, fd=True, canfd_standard=1,
+                          brs=True, abit_sample=80, dbit_sample=75)
+        fdll = self._fd_dll(z)
+        bus._load_dll = lambda: fdll
+        bus._bind_api = lambda: None
+        try:
+            bus._open_once()
+            sets = [(c[1], c[2]) for c in fdll.calls if c[0] == "set"]
+            self.assertIn(("0/canfd_standard", "1"), sets)
+            self.assertIn(("0/canfd_abit_baud_rate", "500000"), sets)
+            self.assertIn(("0/canfd_abit_sample_position", "80"), sets)
+            self.assertIn(("0/canfd_dbit_baud_rate", "2000000"), sets)
+            self.assertIn(("0/canfd_dbit_sample_position", "75"), sets)
+            idx_init = next(i for i, c in enumerate(fdll.calls) if c[0] == "init")
+            idx_dsp = next(i for i, c in enumerate(fdll.calls)
+                           if c[0] == "set" and "dbit_sample" in c[1])
+            self.assertLess(idx_dsp, idx_init)
+            self.assertIn(("start",), fdll.calls)
+        finally:
+            bus.close()
+
+    def test_sample_position_unsupported_degrades(self):
+        import zlg_interface as z
+        bus = z.ZlgCanBus(device_type=41, cooldown_s=0, bitrate=500000,
+                          data_bitrate=2000000, fd=True,
+                          abit_sample=80, dbit_sample=75)
+        fdll = self._fd_dll(z, sample_ok=False)
+        bus._load_dll = lambda: fdll
+        bus._bind_api = lambda: None
+        try:
+            with self.assertLogs("ic_popup.zlg", level="WARNING") as cm:
+                bus._open_once()
+            self.assertTrue(any("采样点" in s for s in cm.output))
+            self.assertIn(("start",), fdll.calls)
+        finally:
+            bus.close()
+
+    def test_no_brs_uses_arbitration_rate(self):
+        import zlg_interface as z
+        bus = z.ZlgCanBus(device_type=41, cooldown_s=0, bitrate=500000,
+                          data_bitrate=2000000, fd=True, brs=False,
+                          abit_sample=80, dbit_sample=60)
+        fdll = self._fd_dll(z)
+        bus._load_dll = lambda: fdll
+        bus._bind_api = lambda: None
+        try:
+            bus._open_once()
+            sets = {(c[1], c[2]) for c in fdll.calls if c[0] == "set"}
+            self.assertIn(("0/canfd_dbit_baud_rate", "500000"), sets)
+            self.assertNotIn(("0/canfd_dbit_baud_rate", "2000000"), sets)
+            self.assertFalse(any("dbit_sample" in k for k, _ in sets))
+        finally:
+            bus.close()
+
+    def test_classic_unknown_bitrate_rejected(self):
+        import zlg_interface as z
+        bus = z.ZlgCanBus(device_type=21, cooldown_s=0, bitrate=333333)
+        fdll = self._fd_dll(z)
+        bus._load_dll = lambda: fdll
+        bus._bind_api = lambda: None
+        with self.assertRaises(RuntimeError) as cm:
+            bus._open_once()
+        self.assertIn("333333", str(cm.exception))
+        self.assertNotIn("init", [c[0] for c in fdll.calls])
+
+
 class TestRunManagerRetry(unittest.TestCase):
     def test_retry_last(self):
         rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())

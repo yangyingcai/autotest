@@ -27,6 +27,16 @@ import can
 log = logging.getLogger("ic_popup.can")
 
 
+def _opt_int(v) -> Optional[int]:
+    """可空整数: None/空串 → None(使用设备默认), 其余尽量转 int"""
+    if v is None or v == "":
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
 # ---------------------------------------------------------------- data model
 
 @dataclass
@@ -114,7 +124,12 @@ class CANSender:
         self.channel: str = str(can_cfg.get("channel", "PCAN_USBBUS1"))
         self.bitrate: int = int(can_cfg.get("bitrate", 500000))
         self.fd: bool = bool(can_cfg.get("fd", False))
-        self.dbitrate: int = int(can_cfg.get("dbitrate", 2000000))
+        self.dbitrate: int = int(can_cfg.get("dbitrate", 2000000) or 2000000)
+        # CANFD 参数: 标准(0=ISO 1=非ISO) / 加速(BRS) / 仲裁·数据域采样点(%)
+        self.canfd_standard: int = int(can_cfg.get("canfd_standard", 0) or 0)
+        self.brs: bool = bool(can_cfg.get("brs", True))
+        self.abit_sample = _opt_int(can_cfg.get("abit_sample"))
+        self.dbit_sample = _opt_int(can_cfg.get("dbit_sample"))
         self.task_period_ms: int = int(can_cfg.get("tx", {}).get("task_period_ms", 10))
         self.padding: bool = bool(can_cfg.get("padding", True))
 
@@ -146,6 +161,10 @@ class CANSender:
             model, is_fd_dev = zlg_model_of(self.interface)
             dev_type = DEVICE_TYPES.get(model, 41)
             use_fd = bool(self.fd) and is_fd_dev       # 经典CAN设备不支持CANFD
+            if self.fd and not is_fd_dev:
+                log.warning("设备 %s 不支持CANFD, 已按经典CAN打开(忽略数据域参数)", model)
+            # 加速=否时数据域=仲裁域
+            data_bit = self.dbitrate if self.brs else self.bitrate
             # 配置里 zlg 段在 can: 下(can.zlg); 兼容顶层 zlg
             zcfg = (self._cfg.get("zlg")
                     or (self._cfg.get("can") or {}).get("zlg") or {})
@@ -154,15 +173,27 @@ class CANSender:
                 device_type=dev_type,
                 channel=int(self.channel),
                 bitrate=self.bitrate,
-                data_bitrate=self.dbitrate,
+                data_bitrate=data_bit,
                 fd=use_fd,
+                canfd_standard=self.canfd_standard,
+                brs=self.brs,
+                abit_sample=self.abit_sample,
+                dbit_sample=self.dbit_sample,
                 cooldown_s=float(zcfg.get("cooldown_s", 3.0) or 0),
                 retry_delays=zcfg.get("retry_delays"))
             self._zlg.open()
             self.bus = self._zlg          # send()签名兼容: (arb_id, data, extended)
-            log.info("CAN总线已打开: interface=%s(%s) channel=%s "
-                     "abit=%d%s", self.interface, model, self.channel, self.bitrate,
-                     f" dbit={self.dbitrate} (CANFD)" if use_fd else "")
+            if use_fd:
+                std = "非ISO" if self.canfd_standard else "ISO"
+                log.info("CAN总线已打开: interface=%s(%s) channel=%s "
+                         "abit=%d%s dbit=%d standard=%s brs=%s",
+                         self.interface, model, self.channel, self.bitrate,
+                         f"@{self.abit_sample}%" if self.abit_sample else "",
+                         data_bit, std, "on" if self.brs else "off")
+            else:
+                log.info("CAN总线已打开: interface=%s(%s) channel=%s "
+                         "abit=%d (经典CAN)",
+                         self.interface, model, self.channel, self.bitrate)
             return
         kwargs = dict(bitrate=self.bitrate)
         if self.interface == "virtual":

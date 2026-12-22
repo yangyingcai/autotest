@@ -30,6 +30,99 @@ let ALERT_KEY='', ALERT_DISMISSED=false;   // 错误横幅: 忽略后同一错�
 const IFACE_LABELS={zlg:'USBCANFD-200U', zlg_2eu:'USBCAN-2E-U', zlg_usbcan2:'USBCAN2', virtual:'virtual'};
 function ifaceLabel(v){ return IFACE_LABELS[v]||v||''; }
 
+/* ---------------- CAN/CANFD 运行配置(协议/标准/加速/采样点/自定义) ---------------- */
+const CANFD_IFACES=['zlg','zlg_usbcanfd','zlg_usbcanfd_100u','zlg_usbcanfd_mini'];
+function isFdIface(v){ return CANFD_IFACES.indexOf(v)>=0; }
+function _num(id,fb){
+ const el=document.getElementById(id); if(!el) return fb;
+ const v=parseInt(el.value,10); return isFinite(v)?v:fb;
+}
+function _selBps(selId,customId,fbKbps){
+ const sel=document.getElementById(selId);
+ if(!sel) return fbKbps*1000;
+ const v=sel.value;
+ if(v==='custom'){ return Math.max(1,_num(customId,fbKbps))*1000; }
+ const n=parseInt(v,10); return isFinite(n)?n:fbKbps*1000;
+}
+function collectCanCfg(){
+ const protocol=document.getElementById('protocol').value;
+ const bitrate=_selBps('bitrate','abit_custom',500);
+ const dbit=_selBps('dbitrate','dbit_custom',2000);
+ const brs=(document.getElementById('brs').value==='1');
+ return {iface:document.getElementById('iface').value,
+  ch:document.getElementById('ch').value,
+  protocol:protocol,
+  bitrate:String(bitrate),
+  dbitrate:(protocol==='canfd'?String(dbit):''),
+  canfd_standard:document.getElementById('canfd_std').value,
+  brs:(protocol==='canfd'?brs:false),
+  abit_sample:_num('abit_sample',80),
+  dbit_sample:(protocol==='canfd'?(_num('dbit_sample',80)):null)};
+}
+function validateCanUi(cfg){
+ if(cfg.protocol==='canfd' && !cfg.brs){
+   return true;                               // 加速=否: 数据域=仲裁域, 无需数据域波特率
+ }
+ if(cfg.protocol==='canfd' && !parseInt(cfg.dbitrate,10)){
+   alert('CAN FD 加速开启时必须选择数据域波特率'); return false;
+ }
+ if(!(cfg.abit_sample>=1 && cfg.abit_sample<=100)){
+   alert('仲裁域采样点必须在 1~100 之间'); return false;
+ }
+ if(cfg.protocol==='canfd' && cfg.brs && !(cfg.dbit_sample>=1 && cfg.dbit_sample<=100)){
+   alert('数据域采样点必须在 1~100 之间'); return false;
+ }
+ return true;
+}
+function fmtBps(v){
+ const n=Number(v)||0;
+ if(n>=1000000){ const m=n/1000000; return (m%1===0?m:m.toFixed(2))+'Mbps'; }
+ return (n/1000)+'kbps';
+}
+function canSummaryText(c){
+ const fd=!!(c.fd || c.protocol==='canfd' || c.dbitrate);
+ const abit=fmtBps(c.bitrate)+(c.abit_sample?'@'+c.abit_sample+'%':'');
+ if(!fd) return '经典CAN · 仲裁 '+abit;
+ const std=(c.canfd_standard===1||c.canfd_standard==='noniso')?'非ISO':'ISO';
+ const brs=(c.brs===undefined||c.brs===null)?true:!!c.brs;
+ let t='CAN FD · '+std+' · 仲裁 '+abit;
+ if(brs){
+  t+=' · 数据 '+(fmtBps(c.dbitrate)+(c.dbit_sample?'@'+c.dbit_sample+'%':''));
+ }else{
+  t+=' · 数据=仲裁（BRS 关）';
+ }
+ return t;
+}
+function syncCanUi(){
+ const iface=document.getElementById('iface');
+ const proto=document.getElementById('protocol');
+ const brs=document.getElementById('brs');
+ const fdDev=isFdIface(iface.value);
+ if(!fdDev){ proto.value='can'; }
+ proto.disabled=!fdDev;
+ const isFd=proto.value==='canfd';
+ const brsOn=brs.value==='1';
+ const setDis=(id,d)=>{const e=document.getElementById(id); if(e) e.disabled=d;};
+ ['canfd_std','brs'].forEach(id=>setDis(id,!isFd));
+ const dataOn=isFd&&brsOn;
+ ['dbitrate','dbit_custom','dbit_sample'].forEach(id=>setDis(id,!dataOn));
+ document.getElementById('abit_custom_wrap').style.display=
+   (document.getElementById('bitrate').value==='custom')?'':'none';
+ document.getElementById('dbit_custom_wrap').style.display=
+   (dataOn && document.getElementById('dbitrate').value==='custom')?'':'none';
+ const c=collectCanCfg();
+ const sum=document.getElementById('cansummary');
+ if(sum){ sum.textContent=canSummaryText({fd:c.protocol==='canfd',
+   bitrate:c.bitrate, dbitrate:c.dbitrate,
+   canfd_standard:c.canfd_standard, brs:c.brs,
+   abit_sample:c.abit_sample, dbit_sample:c.dbit_sample})+
+   (fdDev?'':'（经典设备不支持CANFD）'); }
+ const adv=document.getElementById('canadvsum');
+ if(adv){ adv.textContent=isFd?
+   ((document.getElementById('canfd_std').value==='noniso'?'非ISO':'ISO')+
+    ' · '+(brsOn?'加速 是':'加速 否')):''; }
+}
+
 async function openMod(name){
  curMod=name;
  document.getElementById('modview').style.display='block';
@@ -242,12 +335,11 @@ async function runCaseIds(ids, autoNext){
   alert('当前有测试正在运行/等待判定，请先完成或停止后再运行新的用例');
   return;
  }
- const ok=await postRun('/api/run-cases',{
-  case_ids:ids, auto_next:!!autoNext, mode:document.getElementById('mode').value,
-  iface:document.getElementById('iface').value,
-  bitrate:document.getElementById('bitrate').value,
-  dbitrate:document.getElementById('dbitrate').value,
-  ch:document.getElementById('ch').value});
+ const cc=collectCanCfg();
+ if(!validateCanUi(cc)) return;
+ const ok=await postRun('/api/run-cases',Object.assign({
+  case_ids:ids, auto_next:!!autoNext,
+  mode:document.getElementById('mode').value}, cc));
  if(!ok) return;
  document.getElementById('log').innerHTML='';
 }
@@ -322,8 +414,8 @@ async function poll(){
   if(cc){
    cc.textContent = conn ? '✔ 已连接' : (can.connecting ? '连接中…' : '🔌 连接');
    cc.disabled = conn || !!can.connecting || j.running;
-   cc.title = conn ? ('已连接: '+ifaceLabel(can.interface)+' 通道'+can.channel+' @'+can.bitrate+'bps')
-                   : '连接CAN设备(按当前接口/通道/波特率)';
+   cc.title = conn ? ('已连接: '+ifaceLabel(can.interface)+' 通道'+can.channel+' · '+canSummaryText(can))
+                   : '连接CAN设备(按当前接口/通道/协议/波特率)';
   }
   const cd=document.getElementById('candisc');
   if(cd){
@@ -335,7 +427,7 @@ async function poll(){
    let t, cls='canstate';
    if(j.running){ t='● 测试运行中 — CAN设备由测试进程使用'; cls+=' warn'; }
    else if(can.connecting){ t='◌ CAN 连接中…'; cls+=' warn'; }
-   else if(conn){ t='● CAN 已连接: '+ifaceLabel(can.interface)+' 通道'+can.channel+' @'+can.bitrate+'bps'+(can.dbitrate?(' FD '+can.dbitrate+'bps'):''); cls+=' ok'; }
+   else if(conn){ t='● CAN 已连接: '+ifaceLabel(can.interface)+' 通道'+can.channel+' · '+canSummaryText(can); cls+=' ok'; }
    else if(can.error){ t='✗ CAN 连接失败: '+can.error; cls+=' bad'; }
    else { t='○ CAN 未连接'; }
    cs.textContent=t; cs.className=cls;
@@ -498,12 +590,10 @@ async function loadReports(){
 async function doConnect(){
  const cc=document.getElementById('canconn');
  if(cc){ cc.disabled=true; cc.textContent='连接中…'; }
+ const cfg=collectCanCfg();
+ if(!validateCanUi(cfg)){ poll(); return; }
  try{
-  const r=await api('/api/can/connect',{method:'POST',body:JSON.stringify({
-   iface:document.getElementById('iface').value,
-   bitrate:document.getElementById('bitrate').value,
-   dbitrate:document.getElementById('dbitrate').value,
-   ch:document.getElementById('ch').value})});
+  const r=await api('/api/can/connect',{method:'POST',body:JSON.stringify(cfg)});
   const j=await r.json();
   // 失败时不弹阻塞对话框: 在下方状态行显示原因(红字), 顶部错误横幅同步提示
   if(!j.ok){
@@ -655,6 +745,7 @@ async function loadModules(){
       onclick="openMod(this.dataset.mod)" data-mod="${esc(m.module)}">${esc(m.module)} <span class="modcnt">(${m.funcs})</span></a>`).join('');
  }catch(e){}
 }
+syncCanUi();
 setInterval(poll,1000);setInterval(loadReports,15000);setInterval(loadModules,15000);
 window.addEventListener('resize',()=>{const c=document.getElementById('confirm'); const p=document.getElementById('q'); if(c&&c.style.display==='block') drawConfirmConnector(p.textContent, c.querySelector('#ctag').textContent.includes('用例级'));});
 document.addEventListener('scroll',()=>{const c=document.getElementById('confirm'); const p=document.getElementById('q'); if(c&&c.style.display==='block'){const mv=document.getElementById('modview'); if(mv&&mv.style.display==='block'){const cid=_extractConfirmCaseId(p.textContent); const card=document.querySelector(`.card.case-card[data-case-id="${CSS.escape(cid)}"]`); if(card){const svg=document.getElementById('connsvg'); if(svg) _paintConnector(c, card, svg, cid, c.querySelector('#ctag').textContent.includes('用例级'));}}}}, true);

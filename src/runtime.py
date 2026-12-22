@@ -367,6 +367,98 @@ def deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+_CAN_PROTOCOLS = ("can", "canfd")
+
+
+def _as_int(v, default=0):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_sample(v, label: str):
+    """采样点: None/空 → None(不下发); 否则必须是 1~100 的整数百分比"""
+    if v is None or v == "":
+        return None
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label}采样点必须是 1~100 的整数(%): {v!r}")
+    if not 1 <= n <= 100:
+        raise ValueError(f"{label}采样点必须在 1~100 之间: {n}")
+    return n
+
+
+def normalize_can_opts(*, protocol: str = "", bitrate=500000, dbitrate="",
+                       canfd_standard="", brs=None,
+                       abit_sample=None, dbit_sample=None) -> dict:
+    """CAN/CANFD 运行参数归一化(GUI 与 CLI 共用)。
+
+    protocol: "can" / "canfd"; 缺省("")沿用旧行为(给了 dbitrate 即 CANFD)
+    canfd_standard: "iso"/"noniso"/0/1 → 0(ISO)/1(非ISO)
+    brs: CANFD 加速(数据域是否使用更快波特率); 缺省 True
+    abit_sample/dbit_sample: 采样点百分比(1~100)或 None(不下发)
+
+    返回 {fd, protocol, bitrate, dbitrate, canfd_standard, brs,
+          abit_sample, dbit_sample}; dbitrate 为 int 或 ""(不启用数据域)。
+    非法输入抛 ValueError(供 GUI 返回 400)。
+    """
+    bit = _as_int(bitrate, 500000)
+    if bit <= 0:
+        raise ValueError(f"仲裁域波特率必须为正整数(bps): {bitrate!r}")
+    dbit = _as_int(dbitrate, 0)
+    fd_flag = dbit > 0
+
+    proto = str(protocol or "").strip().lower()
+    if proto not in _CAN_PROTOCOLS:
+        proto = ""
+    if proto == "can":
+        fd = False
+    elif proto == "canfd":
+        fd = True
+    else:
+        fd = fd_flag
+
+    std = str(canfd_standard).strip().lower()
+    if std in ("", "iso", "0", "false", "no"):
+        std_val = 0
+    elif std in ("noniso", "non-iso", "non_iso", "1", "true", "yes"):
+        std_val = 1
+    else:
+        raise ValueError(f"CANFD标准只支持 iso/noniso: {canfd_standard!r}")
+
+    a_s = _as_sample(abit_sample, "仲裁域")
+    d_s = _as_sample(dbit_sample, "数据域")
+
+    if not fd:
+        return {"fd": False,
+                "protocol": "can",
+                "bitrate": bit,
+                "dbitrate": "",
+                "canfd_standard": 0,
+                "brs": False,
+                "abit_sample": a_s,
+                "dbit_sample": None}
+
+    use_brs = True if brs is None else bool(brs)
+    if not use_brs:
+        # 加速=否: 数据域使用仲裁域波特率(ZCANPRO 语义)
+        dbit = bit
+        d_s = a_s
+    else:
+        if dbit <= 0:
+            raise ValueError("CANFD加速开启时必须选择数据域波特率")
+    return {"fd": True,
+            "protocol": "canfd",
+            "bitrate": bit,
+            "dbitrate": dbit,
+            "canfd_standard": std_val,
+            "brs": use_brs,
+            "abit_sample": a_s,
+            "dbit_sample": d_s}
+
+
 # ---------------------------------------------------------------- report retention
 
 _REPORT_RE = re.compile(r"^report_(\d{8}_\d{6})(?:_.*)?\.(json|md|html)$")

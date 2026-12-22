@@ -10,6 +10,9 @@ python-can 无ZLG官方后端, 本模块用 ctypes 直接加载 zlgcan.dll。
     Open(41,0,0)
     → SetValue('0/canfd_standard', '0')        # ISO模式（必须, 否则StartCAN=0）
     → SetValue('0/canfd_abit_baud_rate', '500000')
+    → SetValue('0/canfd_abit_sample_position', '80')   # 可选: 部分固件不支持→告警忽略
+    → SetValue('0/canfd_dbit_baud_rate', '2000000')    # 仅CANFD(加速=否时=仲裁波特率)
+    → SetValue('0/canfd_dbit_sample_position', '80')   # 可选(仅加速开)
     → InitCAN(dev, 0, CfgFD{can_type=1(TYPE_CANFD)})   # CANFD系列设备用FD结构
     → StartCAN(chn) → 1
     → Transmit(ZCAN_Transmit_Data) / GetReceiveNum+Receive(ZCAN_Receive_Data)
@@ -208,6 +211,10 @@ CAN_TIMING_TABLE = {
     800000: (0x00, 0x16), 1000000: (0x00, 0x14),
 }
 
+#: CANFD 采样点属性名(百分比 1~100; 部分固件/DLL版本不支持, 设置失败仅告警不中断)
+ABIT_SAMPLE_KEY = b"/canfd_abit_sample_position"
+DBIT_SAMPLE_KEY = b"/canfd_dbit_sample_position"
+
 _DLL_CANDIDATES = [
     r"E:\ZXDoc\zlgcan.dll",       # x64（本机实测）
     r"E:\ZCANPRO\zlgcan.dll",     # 32位兜底
@@ -273,13 +280,22 @@ class ZlgCanBus:
                  device_index: int = 0, channel: int = 0,
                  bitrate: int = 500000, data_bitrate: int = 2000000,
                  fd: bool = False, cooldown_s: float = 3.0,
-                 retry_delays: Optional[Tuple[float, ...]] = None):
+                 retry_delays: Optional[Tuple[float, ...]] = None,
+                 canfd_standard: int = 0, brs: bool = True,
+                 abit_sample: Optional[int] = None,
+                 dbit_sample: Optional[int] = None):
         self.device_type = int(device_type)
         self.device_index = int(device_index)
         self.channel = int(channel)
         self.bitrate = int(bitrate)
         self.data_bitrate = int(data_bitrate)     # CANFD数据段(经典CAN不用, 初始化需要)
         self.fd = bool(fd)                        # True=CANFD(设置数据段波特率)
+        self.canfd_standard = 1 if int(canfd_standard or 0) else 0   # 0=ISO 1=非ISO
+        self.brs = bool(brs)                      # CANFD加速: 数据域是否使用更快波特率
+        self.abit_sample = (int(abit_sample)
+                            if abit_sample not in (None, "") else None)
+        self.dbit_sample = (int(dbit_sample)
+                            if dbit_sample not in (None, "") else None)
         self.cooldown_s = float(cooldown_s or 0)  # 关闭后冷却秒数(0=不等待)
         try:
             self.retry_delays = tuple(float(x) for x in (retry_delays or ())
@@ -335,6 +351,43 @@ class ZlgCanBus:
         d.ZCAN_Receive.restype = U
         d.ZCAN_GetValue.argtypes = [V, C.c_char_p, C.c_char_p, U]
         d.ZCAN_GetValue.restype = U
+
+    # ------------------------------------------------------------ optional props
+
+    def _set_optional(self, key: bytes, value, label: str) -> bool:
+        """best-effort SetValue: 属性不被固件/DLL支持时仅告警, 不中断打开流程"""
+        if value is None:
+            return False
+        try:
+            r = self._dll.ZCAN_SetValue(
+                self._dev, str(self.channel).encode() + key,
+                str(value).encode())
+        except Exception as e:                    # noqa: BLE001
+            log.warning("%s设置异常(%s=%s): %s — 已忽略", label,
+                        key.decode(errors="replace"), value, e)
+            return False
+        if r != STATUS_OK:
+            log.warning("%s不被固件/DLL支持(%s=%s, ret=%s) — 已忽略, 使用设备默认值",
+                        label, key.decode(errors="replace"), value, r)
+            return False
+        return True
+
+    def _cfg_summary(self, is_fd_dev: bool) -> str:
+        """参数摘要(日志/StartCAN失败信息)"""
+        if not is_fd_dev:
+            return f"abit={self.bitrate}bps(经典CAN设备)"
+        std = "非ISO" if self.canfd_standard else "ISO"
+        abit = f"{self.bitrate}bps" + (
+            f"@{self.abit_sample}%" if self.abit_sample is not None else "")
+        if not self.fd:
+            return f"abit={abit} standard={std}(CANFD设备/经典CAN模式)"
+        dbit = self.data_bitrate if self.brs else self.bitrate
+        d = f"dbit={dbit}bps"
+        if self.brs and self.dbit_sample is not None:
+            d += f"@{self.dbit_sample}%"
+        if not self.brs:
+            d += "(未加速/数据域=仲裁域)"
+        return f"abit={abit} {d} standard={std} brs={'on' if self.brs else 'off'}"
 
     # ------------------------------------------------------------ lifecycle
 
@@ -407,26 +460,39 @@ class ZlgCanBus:
         is_fd_dev = self.device_type in self.CANFD_DEVICE_TYPES
         cfg = ChannelInitConfig()
         if is_fd_dev:
-            # ① ISO模式（必须最先设, 否则StartCAN=0）
-            r = d.ZCAN_SetValue(dev, ch + b"/canfd_standard", b"0")
+            # ① CANFD标准(0=ISO 1=非ISO; 必须最先设, 否则StartCAN=0)
+            r = d.ZCAN_SetValue(dev, ch + b"/canfd_standard",
+                                str(self.canfd_standard).encode())
             if r != STATUS_OK:
                 self.close(record_ts=False)
-                raise RuntimeError("SetValue canfd_standard=0 失败")
-            # ② 仲裁段波特率 = 经典CAN波特率
+                raise RuntimeError(
+                    f"SetValue canfd_standard={self.canfd_standard} 失败({r})"
+                    f" | {self._cfg_summary(is_fd_dev)}")
+            # ② 仲裁段波特率 = 经典CAN波特率 + 仲裁域采样点(best-effort)
             r = d.ZCAN_SetValue(dev, ch + b"/canfd_abit_baud_rate",
                                 str(self.bitrate).encode())
             if r != STATUS_OK:
                 self.close(record_ts=False)
                 raise RuntimeError(f"设置仲裁段波特率({self.bitrate})失败: {r}")
+            self._set_optional(ABIT_SAMPLE_KEY, self.abit_sample, "仲裁域采样点")
             # ②b CANFD数据段波特率(仅FD模式设置; 经典CAN不设dbit)
             #    真机实测: USBCANFD-200U 支持 1M/2M/4M/5M, 8M时StartCAN=0
+            #    加速=否时数据域=仲裁域(与 ZCANPRO 一致)
             if self.fd:
+                dbit = self.data_bitrate if self.brs else self.bitrate
                 r = d.ZCAN_SetValue(dev, ch + b"/canfd_dbit_baud_rate",
-                                    str(self.data_bitrate).encode())
+                                    str(dbit).encode())
                 if r != STATUS_OK:
                     self.close(record_ts=False)
                     raise RuntimeError(
-                        f"设置CANFD数据段波特率({self.data_bitrate})失败: {r}")
+                        f"设置CANFD数据段波特率({dbit})失败: {r}"
+                        f"(brs={'on' if self.brs else 'off'})")
+                if self.brs:
+                    self._set_optional(DBIT_SAMPLE_KEY, self.dbit_sample,
+                                       "数据域采样点")
+                else:
+                    log.info("CANFD加速关闭: 数据域=仲裁域(%d bps), "
+                             "不设独立数据域采样点", dbit)
             # ③ InitCAN: USBCANFD系列用TYPE_CANFD结构
             cfg.can_type = TYPE_CANFD
             cfg.config.canfd.acc_code = 0
@@ -442,7 +508,15 @@ class ZlgCanBus:
                                 str(self.bitrate).encode())
             except Exception:                     # noqa: BLE001
                 pass
-            t0, t1 = CAN_TIMING_TABLE.get(int(self.bitrate), (0x00, 0x1C))
+            timing = CAN_TIMING_TABLE.get(int(self.bitrate))
+            if timing is None:
+                self.close(record_ts=False)
+                supported = ", ".join(str(b) for b in sorted(CAN_TIMING_TABLE))
+                raise RuntimeError(
+                    f"经典CAN设备不支持波特率 {self.bitrate}bps"
+                    f"(支持: {supported} bps)。USBCAN-2E-U/USBCAN2 使用固定 "
+                    "SJA1000 时序表; 如需其它波特率请改用 CANFD 设备")
+            t0, t1 = timing
             cfg.can_type = TYPE_CAN
             cfg.config.can.acc_code = 0
             cfg.config.can.acc_mask = 0xFFFFFFFF
@@ -478,10 +552,11 @@ class ZlgCanBus:
                     hint_txt = (" | 未发现占用进程(固件坏状态: 重插USB或开一次"
                                 "ZCANPRO再关闭)")
                 self.close(record_ts=False)
-                check = ("canfd_standard是否已设0 / 波特率值是否合法"
+                check = ("CANFD标准/加速/波特率/采样点是否被设备支持"
                          if is_fd_dev else "波特率值是否合法/通道是否被占用")
                 raise RuntimeError(
                     f"ZCAN_StartCAN失败 channel={self.channel}(type={self.device_type})"
+                    f" | {self._cfg_summary(is_fd_dev)}"
                     f"（检查: {check}）" + hint_txt)
         _write_owner()
         if is_fd_dev and self.fd:

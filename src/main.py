@@ -371,6 +371,20 @@ def main() -> int:
     ap.add_argument("--dbitrate", type=int, default=None,
                     help="CANFD数据段波特率(bps): 1000000/2000000/4000000/"
                          "5000000; 不传=经典CAN模式")
+    ap.add_argument("--protocol", default=None, choices=["can", "canfd"],
+                    help="协议: can(经典CAN) / canfd; 缺省按是否传dbitrate推导")
+    ap.add_argument("--canfd-standard", default=None,
+                    choices=["iso", "noniso"],
+                    help="CANFD标准: iso(默认) / noniso")
+    _brs = ap.add_mutually_exclusive_group()
+    _brs.add_argument("--brs", dest="brs", action="store_true", default=None,
+                      help="CANFD加速开启: 数据域使用单独波特率(BRS)")
+    _brs.add_argument("--no-brs", dest="brs", action="store_false",
+                      default=None, help="CANFD加速关闭: 数据域=仲裁域")
+    ap.add_argument("--abit-sample", type=int, default=None,
+                    help="仲裁域采样点百分比(1~100); 缺省=设备默认")
+    ap.add_argument("--dbit-sample", type=int, default=None,
+                    help="数据域采样点百分比(1~100); 缺省=设备默认")
     ap.add_argument("--ui", default=None, choices=["simulator", "ocr", "template"],
                     help="弹窗检测模式")
     ap.add_argument("--list", action="store_true", help="仅列出用例")
@@ -412,11 +426,33 @@ def main() -> int:
         log.warning("加载项目档案失败(%s), 回退默认配置", e)
         profile = None
 
+    # CAN/CANFD 参数校验(非法采样点/波特率在此拦截, 提示更友好)
+    try:
+        rt.normalize_can_opts(
+            protocol=args.protocol or "",
+            bitrate=args.bitrate or 500000,
+            dbitrate=args.dbitrate or "",
+            canfd_standard=args.canfd_standard or "",
+            brs=args.brs, abit_sample=args.abit_sample,
+            dbit_sample=args.dbit_sample)
+    except ValueError as e:
+        ap.error(str(e))
     overrides = {"interface": args.interface, "channel": args.channel,
                  "bitrate": args.bitrate}
+    if args.protocol:
+        overrides["fd"] = (args.protocol == "canfd")
+    elif args.dbitrate:
+        overrides["fd"] = True                 # 未显式指定协议时, 传数据段波特率即启用CANFD
     if args.dbitrate:
         overrides["dbitrate"] = args.dbitrate
-        overrides["fd"] = True                     # 传了数据段波特率即启用CANFD
+    if args.canfd_standard:
+        overrides["canfd_standard"] = 0 if args.canfd_standard == "iso" else 1
+    if args.brs is not None:
+        overrides["brs"] = args.brs
+    if args.abit_sample is not None:
+        overrides["abit_sample"] = args.abit_sample
+    if args.dbit_sample is not None:
+        overrides["dbit_sample"] = args.dbit_sample
     cfg = load_config(overrides, profile)
     if args.ui:
         cfg["ui_check"]["mode"] = args.ui
@@ -648,6 +684,12 @@ def main() -> int:
 
     # ---- 4. 报告 ----
     meta = {"interface": cfg["can"]["interface"], "bitrate": cfg["can"]["bitrate"],
+            "fd": bool(cfg["can"].get("fd")),
+            "dbitrate": cfg["can"].get("dbitrate", 0),
+            "canfd_standard": "noniso" if cfg["can"].get("canfd_standard") else "iso",
+            "brs": bool(cfg["can"].get("brs", True)),
+            "abit_sample": cfg["can"].get("abit_sample"),
+            "dbit_sample": cfg["can"].get("dbit_sample"),
             "ui_mode": ("manual" if args.manual else ui_mode),
             "duration_s": round(time.time() - t_start, 1),
             "loops": args.loop,

@@ -143,7 +143,7 @@ IC_AUTOTEST/
 ├── scripts/build_portable.py  # 免安装便携版打包
 ├── cluster_side/drm_grab.py   # 集群端 DRM 抓屏实验脚本（仪表侧辅助）
 ├── tests/test_core.py         # unittest 回归测试（25 类 / 51 用例）
-├── dist/IC_AUTOTEST_PORTABLE/ # 打包产物（约 107MB）
+├── dist/IC_AUTOTEST_PORTABLE/ # 打包产物（约 96MB）
 ├── run_server.bat             # 多实例启动示例
 ├── 启动测试平台.html          # 服务探测/入口页（不启动服务）
 ├── HDMI采集卡接入向导.md      # 画面采集硬件接入与排障
@@ -165,7 +165,7 @@ python src/gui_server.py --stop  # 优雅停止（停止测试→断开 CAN→�
 | 功能 | 说明 |
 |------|------|
 | **项目与数据源** | 顶栏项目下拉切换/`＋` 新建项目（运行或排队中禁止切换）；主页三个独立上传框：`📄 DBC 文件上传`（信号比对基准）、`📊 CAN 矩阵上传`（.json/.xlsx 表头自动识别）、`📂 测试用例导入`（.xlsx 多 sheet → `cases/imported_*.yaml`）；导入后提示导入条数、跳过（含“自动化=否”）、自动操作/人工点、归档份数，并可展开“转换预检”明细 |
-| 运行配置 | CAN 接口 `zlg / zlg_2eu / zlg_usbcan2 / virtual`、波特率（10k~1Mbps）、FD 数据波特率（关闭/1/2/4/5 Mbps）、通道、模式（半自动/全自动模拟闭环/全自动 OCR）；`🔌 连接` / `⏻ 断开` 独立管理 CAN 会话（运行中点击“断开”即停止测试并释放设备），状态行显示连接结果，失败不弹阻塞框并可 `⟳ 重试上次运行` |
+| 运行配置 | CAN 接口 `zlg / zlg_2eu / zlg_usbcan2 / virtual`、**协议 CAN/CAN FD**、**仲裁域波特率**（10k~1Mbps，可自定义 kbps）与**采样点%**、**高级参数折叠区**（CANFD 标准 ISO/非ISO、**CANFD 加速 BRS 是/否**、**数据域波特率** 1/2/4/5 Mbps 或自定义、数据域采样点%）、通道、模式（半自动/全自动模拟闭环/全自动 OCR），下方实时显示配置摘要（如 `CAN FD · ISO · 仲裁 500kbps@80% · 数据 2Mbps@80% · BRS 开`）；经典设备自动锁定为 CAN，加速=否时数据域=仲裁域；`🔌 连接` / `⏻ 断开` 独立管理 CAN 会话（运行中点击“断开”即停止测试并释放设备），状态行显示连接结果，失败不弹阻塞框并可 `⟳ 重试上次运行` |
 | 运行入口 | 顶栏 `📋 全部功能` 或“仪表功能”模块按钮进入模块视图；模块视图 `▶ 运行该模块全部`、用例卡片 `▶ 运行本组(N)` / 单条 `▶`；主页无“开始/停止”按钮 |
 | **用例级确认（半自动模式）** | 每条用例执行后弹确认框 → `✓ 通过(下一条) / ✗ 失败(下一条) / ↻ 重试本条 / ■ 停止测试`，弹窗用虚线箭头指向对应用例卡片并高亮/自动滚动 |
 | 步骤级确认 | 半自动下步骤验证逐条人工判定：`✓ 符合 / ✗ 不符合 / → 跳过` |
@@ -190,7 +190,7 @@ pip install python-can pyyaml openpyxl cantools pillow
 # 模板截取(人工框选): tkinter（Python 自带；Linux 需 python3-tk）
 ```
 
-`src/main.py` 参数：`--case <子串>`、`--interface`、`--channel`、`--bitrate`、`--dbitrate`（传值即 CANFD 模式）、`--ui simulator|ocr|template`、`--list`、`--loop N`、`--selftest`、`--with-selftest`、`--manual`、`--case-confirm`、`--check-bus`、`--project <ID>`、`--data-dir`、`--run-id`、`--cases-file`。
+`src/main.py` 参数：`--case <子串>`、`--interface`、`--channel`、`--bitrate`、`--dbitrate`（传值即 CANFD 模式）、`--protocol can|canfd`、`--canfd-standard iso|noniso`、`--brs/--no-brs`（CANFD 加速）、`--abit-sample`、`--dbit-sample`（采样点 1~100%）、`--ui simulator|ocr|template`、`--list`、`--loop N`、`--selftest`、`--with-selftest`、`--manual`、`--case-confirm`、`--check-bus`、`--project <ID>`、`--data-dir`、`--run-id`、`--cases-file`。
 `src/gui_server.py` 参数：`--host`、`--port`、`--data-dir`、`--project`、`--admin-token`、`--allow-shared-data`、`--no-browser`、`--stop`、`--stop-wait`。
 `src/prepare_templates.py` 参数：`--calibrate`、`--templates`、`--triggers <弹窗文字或规则键子串>`、`--all`、`--verify`。
 `src/migrate_legacy.py` 参数：`--data-dir`、`--dry-run`（只检查不写盘）。
@@ -268,7 +268,7 @@ POPUP_RULES["CCU_VehFltLvl_Msg.CCU_VehFltLvl"] = {
 
 ## 6. 真机接入要点
 
-1. **CAN 硬件**：`config/can_config.yaml` 改 `interface: zlg`（或命令行 `--interface`），默认 500kbps；老设备用 `zlg_2eu`/`zlg_usbcan2`，CANFD 传 `--dbitrate`（1/2/4/5 Mbps，8M 会 StartCAN 失败）；
+1. **CAN 硬件**：`config/can_config.yaml` 改 `interface: zlg`（或命令行 `--interface`），默认 500kbps；老设备用 `zlg_2eu`/`zlg_usbcan2`（经典 CAN，仅支持时序表内的固定波特率）；CANFD 传 `--dbitrate`（1/2/4/5 Mbps，8M 会 StartCAN 失败）或在 GUI 选择协议 CAN FD，并可选 `--canfd-standard noniso`、`--no-brs`（数据域=仲裁域）、`--abit-sample/--dbit-sample` 采样点；
 2. **画面采集**（四选一，`ui_check.capture.source` 配置，可用 `prepare_templates.py --calibrate` 确认）：
    - `screen` — 仪表 HDMI 输出 → 采集卡 → 以"扩展屏"方式接入测试机，mss 抓指定显示器（`capture.monitor`：1=主屏、2=副屏/采集卡扩展屏，默认 1）；或远程桌面场景直接抓屏；
    - `camera` — HDMI采集卡/UVC相机枚举为摄像头，`camera_index` 按实际枚举试 0~3（不同机器差异较大，当前配置默认 0）；
@@ -327,7 +327,7 @@ python src/zlg_interface.py --channel 0 [--dll E:\ZXDoc\zlgcan.dll] [--diag]
 ```
 
 - 接口名与型号：`zlg`/`zlg_usbcanfd`(USBCANFD-200U)、`zlg_usbcanfd_100u`、`zlg_usbcanfd_mini`、`zlg_2eu`/`zlg_usbcan2eu`(USBCAN-2E-U)、`zlg_usbcan2`(USBCAN2)；GUI 下拉提供前三种常用组合（200U / 2E-U / USBCAN2）；
-- FD 设备初始化：ISO模式(`canfd_standard=0`) → 仲裁段500k(`canfd_abit_baud_rate`) → `InitCAN(TYPE_CANFD)` → `StartCAN`；**CANFD 模式会设置数据段波特率** `canfd_dbit_baud_rate`（1/2/4/5 Mbps，8M 会 StartCAN 失败）；经典 CAN 设备走 `TYPE_CAN` + SJA1000 时序寄存器表，不支持 CANFD；
+- FD 设备初始化：CANFD 标准(`canfd_standard`，0=ISO / 1=非ISO，必须最先设) → 仲裁段波特率(`canfd_abit_baud_rate`) → 仲裁域采样点(`canfd_abit_sample_position`，best-effort) → `InitCAN(TYPE_CANFD)` → `StartCAN`；**CANFD 模式会设置数据段波特率** `canfd_dbit_baud_rate`（1/2/4/5 Mbps，8M 会 StartCAN 失败；加速=否时=仲裁段波特率）及数据域采样点(`canfd_dbit_sample_position`，仅加速开，best-effort)；采样点属性在部分固件/DLL 上不存在，设置失败仅告警并使用设备默认值，不阻断连接；经典 CAN 设备走 `TYPE_CAN` + SJA1000 时序寄存器表，不支持 CANFD，且非时序表内波特率会明确报错（不再静默按 500k 打开）；
 - dll 查找顺序：`can.zlg.dll_path` → `E:\ZXDoc\zlgcan.dll` → `E:\ZCANPRO\zlgcan.dll` → PATH；
 - **固件间歇性坏状态**：真机实测设备会偶发进入约1~2分钟自愈的坏状态（表现为 `StartCAN=0`）。`open()` 内置退避重试（默认 1.5/3/6/10s ≈20s，可在 `can_config.yaml: can.zlg.retry_delays` 调长）自动吸收；关闭后 3 秒冷却（`can.zlg.cooldown_s`）。若持续失败：重插 USB，或启动一次 ZCANPRO 上位机再关闭；
 - GUI 连接失败不再弹阻塞框，改状态行红字提示；失败信息附带占用线索（ZCANPRO 等进程 / 另一测试进程 PID / 无占用=固件坏状态），页面提供 `⟳ 重试上次运行`；
@@ -509,7 +509,7 @@ python src/gui_server.py --port 8601 --data-dir D:\bench2_data --project my_proj
 
 ```bash
 python -m pip install pyinstaller
-python scripts/build_portable.py      # 生成 dist/IC_AUTOTEST_PORTABLE/（约 107MB，随数据增长）
+python scripts/build_portable.py      # 生成 dist/IC_AUTOTEST_PORTABLE/（约 96MB，随数据增长）
 ```
 
 - 产物：`IC_AUTOTEST_GUI.exe`（Web GUI 服务）、`main/IC_AUTOTEST_MAIN.exe`（测试执行器，GUI 自动调用）、`_internal/`（含前端与依赖）、`config/`、`projects/`（全部项目档案）、`cases/`（最新导入 + 内置用例）、`uploads/cases/`、`reports/`、`runtime/`、`启动测试平台.html`、`启动测试平台.bat`、`停止测试平台.bat`、`使用说明.txt`。

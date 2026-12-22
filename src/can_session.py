@@ -31,7 +31,10 @@ class CanSession:
         self.connecting = False
         self.error = ""
         self.params = {"iface": "zlg", "ch": "0",
-                       "bitrate": "500000", "dbitrate": ""}
+                       "bitrate": "500000", "dbitrate": "",
+                       "protocol": "", "canfd_standard": "",
+                       "brs": None, "abit_sample": None,
+                       "dbit_sample": None}
         self.want_connected = False                # 用户期望处于"已连接"状态
         self._resume_after_run = False
         self._last_conn_ts = 0.0                   # 最近一次成功连接时间
@@ -39,38 +42,56 @@ class CanSession:
         self.on_connected = None                   # 连接成功后回调(用于清除过期的错误横幅)
 
     # ---- 配置 ----
-    def _load_cfg(self, iface, ch, bitrate, dbitrate) -> dict:
+    def _load_cfg(self, iface, ch, bitrate, dbitrate, *,
+                  protocol="", canfd_standard="", brs=None,
+                  abit_sample=None, dbit_sample=None) -> dict:
         cfg_path = os.path.join(self.data_root, "config", "can_config.yaml")
         if not os.path.isfile(cfg_path):
             cfg_path = _rt.resource_path("config", "can_config.yaml")
         with open(cfg_path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
         can = cfg.setdefault("can", {})
+        # CAN/CANFD 参数归一化(非法输入抛 ValueError, 由 GUI 返回 400)
+        o = _rt.normalize_can_opts(
+            protocol=protocol,
+            bitrate=bitrate or can.get("bitrate", 500000),
+            dbitrate=dbitrate,
+            canfd_standard=canfd_standard,
+            brs=brs,
+            abit_sample=abit_sample,
+            dbit_sample=dbit_sample)
         can["interface"] = str(iface or can.get("interface", "virtual"))
         can["channel"] = str(ch if ch not in (None, "") else can.get("channel", "0"))
-        try:
-            can["bitrate"] = int(bitrate or can.get("bitrate", 500000))
-        except (TypeError, ValueError):
-            pass
-        if dbitrate:
-            try:
-                can["dbitrate"] = int(dbitrate)
-                can["fd"] = True
-            except (TypeError, ValueError):
-                pass
-        else:
-            can["fd"] = False
+        can["bitrate"] = o["bitrate"]
+        can["fd"] = o["fd"]
+        can["dbitrate"] = o["dbitrate"] if o["dbitrate"] else 0
+        can["canfd_standard"] = o["canfd_standard"]
+        can["brs"] = o["brs"]
+        can["abit_sample"] = o["abit_sample"]
+        can["dbit_sample"] = o["dbit_sample"]
         return cfg
 
     # ---- 连接 / 断开 ----
     def connect(self, iface: str = "zlg", ch: str = "0",
-                bitrate: str = "500000", dbitrate: str = "") -> dict:
+                bitrate: str = "500000", dbitrate: str = "",
+                protocol: str = "", canfd_standard: str = "", brs=None,
+                abit_sample=None, dbit_sample=None) -> dict:
         with self.lock:
             if self._tx is not None:
                 return {"ok": True, "connected": True, **self.status()}
             self.connecting = True
             self.error = ""
-        cfg = self._load_cfg(iface, ch, bitrate, dbitrate)
+        try:
+            cfg = self._load_cfg(iface, ch, bitrate, dbitrate,
+                                 protocol=protocol,
+                                 canfd_standard=canfd_standard, brs=brs,
+                                 abit_sample=abit_sample,
+                                 dbit_sample=dbit_sample)
+        except ValueError as e:
+            with self.lock:
+                self.connecting = False
+                self.error = str(e)
+            raise                               # 参数错误 → GUI 返回 400
         tx = None
         try:
             from can_interface import CANSender
@@ -95,10 +116,17 @@ class CanSession:
             self.error = ""
             self.want_connected = True
             self._last_conn_ts = time.time()
-            self.params = {"iface": cfg["can"].get("interface", iface),
-                           "ch": str(cfg["can"].get("channel", ch)),
-                           "bitrate": str(cfg["can"].get("bitrate", bitrate)),
-                           "dbitrate": str(dbitrate or "")}
+            can = cfg["can"]
+            self.params = {"iface": can.get("interface", iface),
+                           "ch": str(can.get("channel", ch)),
+                           "bitrate": str(can.get("bitrate", bitrate)),
+                           "dbitrate": str(can.get("dbitrate") or ""),
+                           "protocol": "canfd" if can.get("fd") else "can",
+                           "canfd_standard": ("noniso" if can.get("canfd_standard")
+                                              else "iso"),
+                           "brs": bool(can.get("brs")),
+                           "abit_sample": can.get("abit_sample"),
+                           "dbit_sample": can.get("dbit_sample")}
         log.info("CAN设备已连接: %s", self.params)
         if self.on_connected:
             try:
@@ -160,5 +188,10 @@ class CanSession:
                 "channel": self.params.get("ch", ""),
                 "bitrate": self.params.get("bitrate", ""),
                 "dbitrate": self.params.get("dbitrate", ""),
+                "protocol": self.params.get("protocol", ""),
+                "canfd_standard": self.params.get("canfd_standard", ""),
+                "brs": self.params.get("brs"),
+                "abit_sample": self.params.get("abit_sample"),
+                "dbit_sample": self.params.get("dbit_sample"),
                 "error": self.error,
             }
