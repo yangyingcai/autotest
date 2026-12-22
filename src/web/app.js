@@ -105,6 +105,7 @@ function canSummaryText(c){
  }
  return t;
 }
+let _lastCanProto='';   // 上一次协议值: 用于检测 切到CAN FD 时自动展开高级参数
 function syncCanUi(){
  const iface=document.getElementById('iface');
  const proto=document.getElementById('protocol');
@@ -113,6 +114,10 @@ function syncCanUi(){
  if(!fdDev){ proto.value='can'; }
  proto.disabled=!fdDev;
  const isFd=proto.value==='canfd';
+ // 选择 CANFD 协议时自动展开"高级参数"折叠区
+ const advEl=document.getElementById('canadv');
+ if(advEl && isFd && _lastCanProto!=='canfd'){ advEl.open=true; }
+ _lastCanProto=isFd?'canfd':'can';
  const brsOn=brs.value==='1';
  const setDis=(id,d)=>{const e=document.getElementById(id); if(e) e.disabled=d;};
  // CANFD 参数对FD设备始终可选(不再要求先切协议): 修改时由 onCanfdFieldChange 自动切到 CAN FD
