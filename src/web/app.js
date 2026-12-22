@@ -355,7 +355,7 @@ function drawConfirmConnector(prompt, isCase){
  const modal=document.getElementById('confirm');
  if(!svg || !modal) return;
  const key=prompt||'';
- if(!prompt){ _lastConfirmKey=''; svg.style.display='none'; svg.innerHTML=''; 
+ if(!prompt){ _lastConfirmKey=''; svg.style.display='none'; svg.innerHTML='';
   document.querySelectorAll('.case-card.conn-hl').forEach(e=>e.classList.remove('conn-hl'));
   return; }
  const cid=_extractConfirmCaseId(prompt);
@@ -363,22 +363,25 @@ function drawConfirmConnector(prompt, isCase){
  const inMod=mv && mv.style.display==='block';
  const card=inMod && cid ? document.querySelector(`.card.case-card[data-case-id="${CSS.escape(cid)}"]`) : null;
  if(!card || !inMod){ svg.style.display='none'; return; }
- // 高亮卡片
+ // 若卡片不在可视区, 或位于弹窗背后, 滚动到弹窗下方可见位置
+ const mvRect=mv.getBoundingClientRect();
+ const mRect=modal.getBoundingClientRect();
+ let cRect=card.getBoundingClientRect();
  if(_lastConfirmKey!==key){
   _lastConfirmKey=key;
-  // 若卡片不在可视区, 滚动到视野内
-  const mvRect=mv.getBoundingClientRect();
-  const cRect=card.getBoundingClientRect();
-  if(cRect.top < mvRect.top+60 || cRect.bottom > mvRect.bottom-10){
-   card.scrollIntoView({block:'center', behavior:'smooth'});
+  if(cRect.top < mvRect.top+60 || cRect.bottom > mvRect.bottom-10
+     || (cRect.top < mRect.bottom+10 && cRect.bottom > mRect.top)){
+   card.scrollIntoView({block:'center', behavior:'auto'});
+   cRect=card.getBoundingClientRect();
+  }
+  if(cRect.top < mRect.bottom+12 && cRect.bottom > mRect.top){
+   mv.scrollTop += (cRect.top - (mRect.bottom+12));
   }
  }
- // 每次都确保高亮落在当前卡片上(搜索/重渲染后卡片DOM会被重建)
  if(!card.classList.contains('conn-hl')){
   document.querySelectorAll('.case-card.conn-hl').forEach(e=>e.classList.remove('conn-hl'));
   card.classList.add('conn-hl');
  }
- // 等滚动稳定后绘制
  requestAnimationFrame(()=>_paintConnector(modal, card, svg, cid, isCase));
 }
 function _paintConnector(modal, card, svg, cid, isCase){
@@ -386,22 +389,39 @@ function _paintConnector(modal, card, svg, cid, isCase){
  if(!mv || mv.style.display!=='block'){ svg.style.display='none'; return; }
  const mRect=modal.getBoundingClientRect();
  const cRect=card.getBoundingClientRect();
- const mvRect=mv.getBoundingClientRect();
- // 弹窗底部中点到卡片顶部中点(卡片在弹窗下方) 或 卡片顶部(在弹窗上方时)
- const fromX=mRect.left+mRect.width/2;
- const fromY=mRect.bottom+2;
- const toX=cRect.left+Math.min(cRect.width/2, 220);
- const toY=cRect.top+ (cRect.top>mRect.bottom ? 2 : 0);
- // 弹窗/卡片都在 fixed 视口坐标; svg 覆盖视口
- svg.style.display='block';
  const color=isCase?'#f5a623':'#2ecc71';
- const midY=(fromY+toY)/2;
- const path=`M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}`;
+ const cX=cRect.left+cRect.width/2;
+ const below=cRect.top >= mRect.bottom-2;
+ const above=cRect.bottom <= mRect.top+2;
+ // 起点: 弹窗底边(卡片在下)或顶边(卡片在上)上最靠近卡片中心的位置, 避免压到弹窗
+ const sx=Math.max(mRect.left+28, Math.min(mRect.right-28, cX));
+ const tx=Math.max(cRect.left+30, Math.min(cRect.right-30, sx));
+ let sy, ty, path;
+ if(below){
+  sy=mRect.bottom+2; ty=cRect.top+2;
+  const midY=sy+Math.max(18, Math.min(70, (ty-sy)/2));
+  // 垂直→水平→垂直 折线(圆角), 全程在弹窗下方走线, 不覆盖弹窗
+  path=`M ${sx} ${sy} L ${sx} ${midY} Q ${sx} ${midY+12} ${sx+(tx>sx?12:-12)} ${midY+12} L ${tx-(tx>sx?12:-12)} ${midY+12} Q ${tx} ${midY+12} ${tx} ${midY+24} L ${tx} ${ty}`;
+ }else if(above){
+  sy=mRect.top-2; ty=cRect.bottom-2;
+  const midY=sy-Math.max(18, Math.min(70, (sy-ty)/2));
+  path=`M ${sx} ${sy} L ${sx} ${midY} Q ${sx} ${midY-12} ${sx+(tx>sx?12:-12)} ${midY-12} L ${tx-(tx>sx?12:-12)} ${midY-12} Q ${tx} ${midY-12} ${tx} ${midY-24} L ${tx} ${ty}`;
+ }else{
+  // 卡片与弹窗水平错开: 从弹窗侧边(左/右)最近处引出
+  const left=cX < mRect.left+mRect.width/2;
+  sx=left?mRect.left-2:mRect.right+2;
+  sy=Math.max(mRect.top+24, Math.min(mRect.bottom-24, cRect.top+Math.min(cRect.height/2, 60)));
+  ty=Math.max(cRect.top+8, Math.min(cRect.bottom-8, sy));
+  const tx2=left?cRect.right+2:cRect.left-2;
+  const midX=left?sx-Math.min(60,(sx-tx2)/2):sx+Math.min(60,(tx2-sx)/2);
+  path=`M ${sx} ${sy} L ${midX} ${sy} Q ${midX+(left?-12:12)} ${sy} ${midX+(left?-12:12)} ${sy+(ty>sy?12:-12)} L ${midX+(left?-12:12)} ${ty-(ty>sy?12:-12)} Q ${midX+(left?-12:12)} ${ty} ${midX+(left?-24:24)} ${ty} L ${tx2} ${ty}`;
+ }
+ svg.style.display='block';
  svg.innerHTML=
   `<defs><marker id="arrhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker></defs>`+
   `<path d="${path}" fill="none" stroke="${color}" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#arrhead)" opacity="0.95"/>`+
-  `<circle cx="${fromX}" cy="${fromY}" r="4" fill="${color}"/>`+
-  `<text x="${(fromX+toX)/2}" y="${midY-8}" fill="${color}" font-size="12" text-anchor="middle" font-weight="bold">当前判定用例: ${esc(cid)}</text>`;
+  `<circle cx="${sx}" cy="${sy}" r="4" fill="${color}"/>`+
+  `<text x="${(sx+tx)/2}" y="${below?sy+26:(above?sy-34:sy-8)}" fill="${color}" font-size="12" text-anchor="middle" font-weight="bold">当前判定用例: ${esc(cid)}</text>`;
 }
 function renderQueue(q){
  const el=document.getElementById('queue');

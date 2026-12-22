@@ -603,6 +603,10 @@ def convert_case(c: dict, module: str, seq_no: int,
     for step_no, st in enumerate(c["steps"], 1):
         act = st["action"].strip()
         exp = st["expect"].strip()
+        # 原文笔误归一: "信号= =0" / "信号 = = 0" 这类中间多一个空格的等号 → "信号 =0"
+        # (否则会被误判成非可模拟/人工步骤, 导致取消步骤只等待不发信号)
+        act = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*=\s*(?=0[xX]|\-?\d)",
+                     lambda m: m.group(1) + " =", act)
         sim = step_simulatable(act)
         act_norm = act
         # "设置信号 = 值"写法 → 归一成"信号 = 值"; 双等号归一成单等号

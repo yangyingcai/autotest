@@ -1550,5 +1550,40 @@ class TestNotEqualCancel(unittest.TestCase):
             self.assertEqual(steps[1]["value"], 0)        # ≠1 → 发 0
 
 
+class TestEqTypoNormalize(unittest.TestCase):
+    """用例笔误 '信号= =0'(中间多空格) → 仍识别为tx步骤"""
+
+    def test_eq_typo(self):
+        import openpyxl
+        import yaml
+        from xlsx_importer import import_xlsx, step_simulatable
+        self.assertTrue(step_simulatable("2.CCU_WhlDftlLockSts =0"))
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = pp.create_project(tmp, "pe", "PE")
+            matrix = {"messages": {"M": {"msg_id": "0x18F34ED0", "cycle_ms": 100,
+                                         "dlc": 8, "signals": {"CCU_WhlDftlLockSts": {
+                                             "start_bit": 38, "length": 1,
+                                             "scale": 1, "offset": 0, "init": 0}}}},
+                      "signal_index": {"CCU_WhlDftlLockSts": "M"}}
+            pp.register_matrix(prof, "m.json", json.dumps(matrix).encode())
+            prof = pp.load_project("pe", tmp, refresh=True)
+            xlsx = os.path.join(tmp, "eq.xlsx")
+            wb = openpyxl.Workbook(); ws = wb.active; ws.title = "IC报警弹窗"
+            ws.append(["用例唯一标识符", "系统需求编号", "类型", "用例名称", "设计方法",
+                       "前提条件", "级别", "测试步骤", "期望结果"])
+            ws.append(["IC报警弹窗-EQ1", "R", "N", "轮间差速锁", "", "1.电压24v", "P0",
+                       "1.CCU_WhlDftlLockSts=0x1\n2.CCU_WhlDftlLockSts= =0",
+                       "1.提示\n2.取消弹窗"])
+            wb.save(xlsx)
+            ctx = cv.ConversionContext.from_profile(prof)
+            r = import_xlsx(xlsx, out_dir=prof.cases_dir,
+                            only_simulatable=False, ctx=ctx)
+            data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+            steps = data["cases"][0]["steps"]
+            self.assertEqual(steps[1]["op"], "tx")
+            self.assertEqual(steps[1]["signal"], "CCU_WhlDftlLockSts")
+            self.assertEqual(steps[1]["value"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
