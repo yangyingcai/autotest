@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from typing import Optional
 
 import yaml
@@ -33,6 +34,9 @@ class CanSession:
                        "bitrate": "500000", "dbitrate": ""}
         self.want_connected = False                # 用户期望处于"已连接"状态
         self._resume_after_run = False
+        self._last_conn_ts = 0.0                   # 最近一次成功连接时间
+        self._release_ts = 0.0                     # 最近一次因测试运行临时释放的时间
+        self.on_connected = None                   # 连接成功后回调(用于清除过期的错误横幅)
 
     # ---- 配置 ----
     def _load_cfg(self, iface, ch, bitrate, dbitrate) -> dict:
@@ -90,11 +94,17 @@ class CanSession:
             self.connecting = False
             self.error = ""
             self.want_connected = True
+            self._last_conn_ts = time.time()
             self.params = {"iface": cfg["can"].get("interface", iface),
                            "ch": str(cfg["can"].get("channel", ch)),
                            "bitrate": str(cfg["can"].get("bitrate", bitrate)),
                            "dbitrate": str(dbitrate or "")}
         log.info("CAN设备已连接: %s", self.params)
+        if self.on_connected:
+            try:
+                self.on_connected()
+            except Exception:                      # noqa: BLE001
+                pass
         return {"ok": True, "connected": True, **self.status()}
 
     def disconnect(self) -> dict:
@@ -122,6 +132,7 @@ class CanSession:
                 return
             self._tx = None
             self._resume_after_run = bool(self.want_connected)
+            self._release_ts = time.time()
         try:
             tx.shutdown()
         except Exception:                          # noqa: BLE001

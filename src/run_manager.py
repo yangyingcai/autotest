@@ -162,6 +162,14 @@ class RunManager:
             n = self._run_seq
         return f"{time.strftime('%Y%m%d_%H%M%S')}_{n:03d}"
 
+    def clear_can_error(self) -> None:
+        """CAN设备已恢复连接(服务端重连/手动连接成功) → 清除过期的通道打开失败提示"""
+        with self.lock:
+            le = self.last_error or ""
+            if le and ("通道打开失败" in le or "CAN通道" in le) and not self.running:
+                self.last_error = ""
+                self.exit_code = None
+
     def busy(self) -> bool:
         with self.lock:
             return self.running or bool(self._queue)
@@ -346,6 +354,14 @@ class RunManager:
 
     # ---- run thread ----
     def _run_thread(self, req: RunRequest, proc: subprocess.Popen) -> None:
+        """包装 _run_once: 测试子进程因"服务端仍持有CAN连接"导致通道打开失败时,
+        自动释放连接并重跑一次(静默, 对用户表现为运行成功)"""
+        with self.lock:
+            self._conn_handover_retry = 0
+        self._run_once(req, proc)
+
+    def _run_once(self, req: RunRequest, proc: subprocess.Popen,
+                  auto_retry_left: int = 1) -> None:
         pending_expects: list = []
         try:
             for raw in iter(proc.stdout.readline, b""):
@@ -418,6 +434,35 @@ class RunManager:
         rc = proc.returncode
         self.log.push(f"(进程结束, 退出码 {rc})")
         self._unregister_pid(proc.pid)
+        # 自动重跑: 子进程因CAN通道打开失败(rc=2)退出时, 释放服务端连接/清理占用,
+        # 等设备交接后重新执行本次测试(最多重试 auto_retry_left 次)
+        if (rc == 2 and auto_retry_left > 0
+                and not self.shutting_down and not self.stopping):
+            self.log.push(f"(CAN通道打开失败, 自动释放设备并重跑本次测试, 剩余重试 {auto_retry_left} 次)")
+            retried = False
+            for attempt in range(auto_retry_left):
+                try:
+                    if self.on_before_run:
+                        self.on_before_run()      # 释放服务端持有的CAN连接
+                    self._cleanup_orphans()       # 清理残留占用
+                except Exception:                 # noqa: BLE001
+                    pass
+                try:
+                    time.sleep(1.5 + attempt)     # 设备交接/冷却等待(Close后需短暂时间)
+                    nproc = self._spawn(req)
+                except Exception as e:            # noqa: BLE001
+                    self.log.push(f"重跑启动失败: {e}")
+                    continue
+                with self.lock:
+                    if self.proc is proc:
+                        self.proc = nproc
+                        self.proc_pipe = nproc.stdin
+                        self._register_pid(nproc.pid, req.run_id)
+                self._run_once(req, nproc, auto_retry_left - attempt - 1)
+                retried = True
+                break
+            if retried:
+                return
         with self.lock:
             self.exit_code = rc
             if rc != 0 and not self.result_line:

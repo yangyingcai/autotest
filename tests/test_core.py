@@ -1368,5 +1368,33 @@ class TestStepConfirmPrompt(unittest.TestCase):
         rm.shutdown()
 
 
+class TestCanBusyAutoRetry(unittest.TestCase):
+    """测试子进程因CAN通道未打开(rc=2)退出时, 服务端自动释放连接并重跑一次"""
+
+    def test_auto_retry_on_can_busy(self):
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        calls = {"n": 0, "before": 0}
+
+        def fake_spawn(req):
+            calls["n"] += 1
+            p = FakeProc(["[错误] CAN通道打开失败: ZCAN_StartCAN失败 channel=0"])
+            p.returncode = 2 if calls["n"] == 1 else 0
+            p.release.set()
+            return p
+
+        rm._spawn = fake_spawn
+        rm.on_before_run = lambda: calls.__setitem__("before",
+                                                     calls["before"] + 1)
+        rm.submit(RunRequest(run_id=rm.new_run_id(), project_id="p",
+                             owner_id="A", owner_label="A"))
+        for _ in range(120):
+            if not rm.running and calls["n"] >= 2:
+                break
+            time.sleep(0.05)
+        self.assertEqual(calls["n"], 2)          # 自动重跑一次
+        self.assertGreaterEqual(calls["before"], 2)
+        rm.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()

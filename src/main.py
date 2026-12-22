@@ -534,7 +534,7 @@ def main() -> int:
         except Exception:                         # noqa: BLE001
             pass
         print(f"\n[错误] CAN通道打开失败: {e}", flush=True)
-        return 3
+        return 2                                  # 2=CAN通道未打开(上层可识别并自动重跑)
 
     # ---- 2. 弹窗检测器 ----
     if profile is not None:

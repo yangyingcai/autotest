@@ -65,6 +65,7 @@ class AppState:
         self.stop_event = threading.Event()       # 设置后服务优雅退出(Ctrl+C / --stop / /api/shutdown)
         self.runs.on_before_run = self.can.release_for_run
         self.runs.on_run_idle = self.can.reconnect_after_run
+        self.can.on_connected = self.runs.clear_can_error
         self.profile = None
         self.store = None
         self.last_precheck: dict = {}
