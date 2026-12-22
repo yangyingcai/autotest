@@ -50,6 +50,7 @@ async function openMod(name){
 function closeMod(){
  document.getElementById('modview').style.display='none';
  document.body.style.overflow='';
+ const svg=document.getElementById('connsvg'); if(svg){ svg.style.display='none'; svg.innerHTML=''; }
 }
 async function openModList(){
  curMod=null; curModData=null;
@@ -108,7 +109,7 @@ function renderMod(){
     const exp=esc((st.expect||'').replace(/^\d+\.\s*/,''));
     return `<div class="cstep"><span class="cno">${st.index}.</span><span class="cact">${act}</span><span class="cexp">${exp||''}</span></div>`;
    }).join('');
-   cards.push(`<div class="card case-card">
+   cards.push(`<div class="card case-card" data-case-id="${esc(c.case_id)}">
     <h4>
      <span class="gname">${esc(g.name)}${c.variant?' <span class="var">['+esc(c.variant)+']</span>':''}</span>
      ${ci===0?`<button class="btn-c y grp-run" title="运行分组『${esc(g.name)}』全部 ${g.count||g.cases.length} 条用例" onclick="runGroup(${gi})">▶ 运行本组(${g.count||g.cases.length})</button>`:''}
@@ -312,6 +313,8 @@ async function poll(){
   document.getElementById('ctag').textContent=isCase?'【用例级判定】':'【步骤级判定】';
   document.getElementById('btns-step').style.display=isCase?'none':'flex';
   document.getElementById('btns-case').style.display=isCase?'flex':'none';
+  // 判定弹窗 → 对应用例卡片的连接线(高亮并画箭头)
+  drawConfirmConnector(showConfirm ? j.confirm_prompt : '', showConfirm ? isCase : null);
   // CAN设备连接状态区(连接/已连接 + 断开)
   const can=j.can||{};
   const conn=!!can.connected;
@@ -338,6 +341,67 @@ async function poll(){
    cs.textContent=t; cs.className=cls;
   }
  }catch(e){}
+}
+/* ---------------- 判定弹窗 → 对应用例 连接线 ---------------- */
+let _lastConfirmKey='';
+function _extractConfirmCaseId(prompt){
+ if(!prompt) return '';
+ // 用例级: "用例 IC常亮-017 名称 — ..."; 步骤级: "用例 IC常亮-017 名称 — 步骤1: ..."
+ const m=String(prompt).match(/用例\s+(\S+)\s/);
+ return m ? m[1] : '';
+}
+function drawConfirmConnector(prompt, isCase){
+ const svg=document.getElementById('connsvg');
+ const modal=document.getElementById('confirm');
+ if(!svg || !modal) return;
+ const key=prompt||'';
+ if(!prompt){ _lastConfirmKey=''; svg.style.display='none'; svg.innerHTML=''; 
+  document.querySelectorAll('.case-card.conn-hl').forEach(e=>e.classList.remove('conn-hl'));
+  return; }
+ const cid=_extractConfirmCaseId(prompt);
+ const mv=document.getElementById('modview');
+ const inMod=mv && mv.style.display==='block';
+ const card=inMod && cid ? document.querySelector(`.card.case-card[data-case-id="${CSS.escape(cid)}"]`) : null;
+ if(!card || !inMod){ svg.style.display='none'; return; }
+ // 高亮卡片
+ if(_lastConfirmKey!==key){
+  _lastConfirmKey=key;
+  // 若卡片不在可视区, 滚动到视野内
+  const mvRect=mv.getBoundingClientRect();
+  const cRect=card.getBoundingClientRect();
+  if(cRect.top < mvRect.top+60 || cRect.bottom > mvRect.bottom-10){
+   card.scrollIntoView({block:'center', behavior:'smooth'});
+  }
+ }
+ // 每次都确保高亮落在当前卡片上(搜索/重渲染后卡片DOM会被重建)
+ if(!card.classList.contains('conn-hl')){
+  document.querySelectorAll('.case-card.conn-hl').forEach(e=>e.classList.remove('conn-hl'));
+  card.classList.add('conn-hl');
+ }
+ // 等滚动稳定后绘制
+ requestAnimationFrame(()=>_paintConnector(modal, card, svg, cid, isCase));
+}
+function _paintConnector(modal, card, svg, cid, isCase){
+ const mv=document.getElementById('modview');
+ if(!mv || mv.style.display!=='block'){ svg.style.display='none'; return; }
+ const mRect=modal.getBoundingClientRect();
+ const cRect=card.getBoundingClientRect();
+ const mvRect=mv.getBoundingClientRect();
+ // 弹窗底部中点到卡片顶部中点(卡片在弹窗下方) 或 卡片顶部(在弹窗上方时)
+ const fromX=mRect.left+mRect.width/2;
+ const fromY=mRect.bottom+2;
+ const toX=cRect.left+Math.min(cRect.width/2, 220);
+ const toY=cRect.top+ (cRect.top>mRect.bottom ? 2 : 0);
+ // 弹窗/卡片都在 fixed 视口坐标; svg 覆盖视口
+ svg.style.display='block';
+ const color=isCase?'#f5a623':'#2ecc71';
+ const midY=(fromY+toY)/2;
+ const path=`M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}`;
+ svg.innerHTML=
+  `<defs><marker id="arrhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker></defs>`+
+  `<path d="${path}" fill="none" stroke="${color}" stroke-width="2.5" stroke-dasharray="6 5" marker-end="url(#arrhead)" opacity="0.95"/>`+
+  `<circle cx="${fromX}" cy="${fromY}" r="4" fill="${color}"/>`+
+  `<text x="${(fromX+toX)/2}" y="${midY-8}" fill="${color}" font-size="12" text-anchor="middle" font-weight="bold">当前判定用例: ${esc(cid)}</text>`;
 }
 function renderQueue(q){
  const el=document.getElementById('queue');
@@ -572,5 +636,7 @@ async function loadModules(){
  }catch(e){}
 }
 setInterval(poll,1000);setInterval(loadReports,15000);setInterval(loadModules,15000);
+window.addEventListener('resize',()=>{const c=document.getElementById('confirm'); const p=document.getElementById('q'); if(c&&c.style.display==='block') drawConfirmConnector(p.textContent, c.querySelector('#ctag').textContent.includes('用例级'));});
+document.addEventListener('scroll',()=>{const c=document.getElementById('confirm'); const p=document.getElementById('q'); if(c&&c.style.display==='block'){const mv=document.getElementById('modview'); if(mv&&mv.style.display==='block'){const cid=_extractConfirmCaseId(p.textContent); const card=document.querySelector(`.card.case-card[data-case-id="${CSS.escape(cid)}"]`); if(card){const svg=document.getElementById('connsvg'); if(svg) _paintConnector(c, card, svg, cid, c.querySelector('#ctag').textContent.includes('用例级'));}}}}, true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();loadModules();}});
 poll();loadReports();loadModules();
