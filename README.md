@@ -327,7 +327,7 @@ python src/zlg_interface.py --channel 0 [--dll E:\ZXDoc\zlgcan.dll] [--diag]
 ```
 
 - 接口名与型号：`zlg`/`zlg_usbcanfd`(USBCANFD-200U)、`zlg_usbcanfd_100u`、`zlg_usbcanfd_mini`、`zlg_2eu`/`zlg_usbcan2eu`(USBCAN-2E-U)、`zlg_usbcan2`(USBCAN2)；GUI 下拉提供前三种常用组合（200U / 2E-U / USBCAN2）；
-- FD 设备初始化：CANFD 标准(`canfd_standard`，0=ISO / 1=非ISO，必须最先设) → 仲裁段波特率(`canfd_abit_baud_rate`) → 仲裁域采样点(`canfd_abit_sample_position`，best-effort) → `InitCAN(TYPE_CANFD)` → `StartCAN`；**CANFD 模式会设置数据段波特率** `canfd_dbit_baud_rate`（1/2/4/5 Mbps，8M 会 StartCAN 失败；加速=否时=仲裁段波特率）及数据域采样点(`canfd_dbit_sample_position`，仅加速开，best-effort)；采样点属性在部分固件/DLL 上不存在，设置失败仅告警并使用设备默认值，不阻断连接；经典 CAN 设备走 `TYPE_CAN` + SJA1000 时序寄存器表，不支持 CANFD，且非时序表内波特率会明确报错（不再静默按 500k 打开）；
+- FD 设备初始化：CANFD 标准(`canfd_standard`，0=ISO / 1=非ISO，必须最先设) → 仲裁段波特率(`canfd_abit_baud_rate`) → 仲裁域采样点(`canfd_abit_sample_position`，best-effort) → `InitCAN(TYPE_CANFD)` → `StartCAN`；**CANFD 模式会设置数据段波特率** `canfd_dbit_baud_rate`（1/2/4/5 Mbps，8M 会 StartCAN 失败；加速=否时=仲裁段波特率）及数据域采样点(`canfd_dbit_sample_position`，仅加速开，best-effort)；采样点仅在 CANFD 模式设置（经典 CAN 模式由时序表决定，不调用该属性）；采样点属性在部分固件/DLL 上不存在，设置失败仅告警并使用设备默认值，不阻断连接；经典 CAN 设备走 `TYPE_CAN` + SJA1000 时序寄存器表，不支持 CANFD，且非时序表内波特率会明确报错（不再静默按 500k 打开）；
 - dll 查找顺序：`can.zlg.dll_path` → `E:\ZXDoc\zlgcan.dll` → `E:\ZCANPRO\zlgcan.dll` → PATH；
 - **固件间歇性坏状态**：真机实测设备会偶发进入约1~2分钟自愈的坏状态（表现为 `StartCAN=0`）。`open()` 内置退避重试（默认 1.5/3/6/10s ≈20s，可在 `can_config.yaml: can.zlg.retry_delays` 调长）自动吸收；关闭后 3 秒冷却（`can.zlg.cooldown_s`）。若持续失败：重插 USB，或启动一次 ZCANPRO 上位机再关闭；
 - GUI 连接失败不再弹阻塞框，改状态行红字提示；失败信息附带占用线索（ZCANPRO 等进程 / 另一测试进程 PID / 无占用=固件坏状态），页面提供 `⟳ 重试上次运行`；

@@ -386,10 +386,11 @@ class ZlgCanBus:
         if not is_fd_dev:
             return f"abit={self.bitrate}bps(经典CAN设备)"
         std = "非ISO" if self.canfd_standard else "ISO"
+        if not self.fd:
+            # 经典CAN模式不设CANFD采样点(由时序表决定), 摘要不显示
+            return f"abit={self.bitrate}bps standard={std}(CANFD设备/经典CAN模式)"
         abit = f"{self.bitrate}bps" + (
             f"@{self.abit_sample}%" if self.abit_sample is not None else "")
-        if not self.fd:
-            return f"abit={abit} standard={std}(CANFD设备/经典CAN模式)"
         dbit = self.data_bitrate if self.brs else self.bitrate
         d = f"dbit={dbit}bps"
         if self.brs and self.dbit_sample is not None:
@@ -477,17 +478,20 @@ class ZlgCanBus:
                 raise RuntimeError(
                     f"SetValue canfd_standard={self.canfd_standard} 失败({r})"
                     f" | {self._cfg_summary(is_fd_dev)}")
-            # ② 仲裁段波特率 = 经典CAN波特率 + 仲裁域采样点(best-effort)
+            # ② 仲裁段波特率 = 经典CAN波特率
             r = d.ZCAN_SetValue(dev, ch + b"/canfd_abit_baud_rate",
                                 str(self.bitrate).encode())
             if r != STATUS_OK:
                 self.close(record_ts=False)
                 raise RuntimeError(f"设置仲裁段波特率({self.bitrate})失败: {r}")
-            self._set_optional(ABIT_SAMPLE_KEY, self.abit_sample, "仲裁域采样点")
-            # ②b CANFD数据段波特率(仅FD模式设置; 经典CAN不设dbit)
+            # ②b CANFD数据段波特率/采样点(仅fd模式设置; 经典CAN由时序表决定)
             #    真机实测: USBCANFD-200U 支持 1M/2M/4M/5M, 8M时StartCAN=0
             #    加速=否时数据域=仲裁域(与 ZCANPRO 一致)
+            #    注: 采样点属性仅 CANFD 模式下设(best-effort); 经典CAN模式下部分
+            #        固件对 canfd_abit_sample_position 返回失败, 避免影响 StartCAN
             if self.fd:
+                self._set_optional(ABIT_SAMPLE_KEY, self.abit_sample,
+                                   "仲裁域采样点")
                 dbit = self.data_bitrate if self.brs else self.bitrate
                 r = d.ZCAN_SetValue(dev, ch + b"/canfd_dbit_baud_rate",
                                     str(dbit).encode())
@@ -562,7 +566,8 @@ class ZlgCanBus:
                                 "ZCANPRO再关闭)")
                 self.close(record_ts=False)
                 check = ("CANFD标准/加速/波特率/采样点是否被设备支持"
-                         if is_fd_dev else "波特率值是否合法/通道是否被占用")
+                         if (is_fd_dev and self.fd)
+                         else "波特率值是否合法/通道是否被占用")
                 raise RuntimeError(
                     f"ZCAN_StartCAN失败 channel={self.channel}(type={self.device_type})"
                     f" | {self._cfg_summary(is_fd_dev)}"

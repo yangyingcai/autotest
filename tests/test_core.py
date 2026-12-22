@@ -818,6 +818,25 @@ class TestZlgCanfdParams(unittest.TestCase):
         finally:
             bus.close()
 
+    def test_classic_mode_on_fd_device_skips_samples(self):
+        """FD设备以经典CAN模式打开: 不设CANFD采样点/数据域(仅标准+仲裁波特率)"""
+        import zlg_interface as z
+        bus = z.ZlgCanBus(device_type=41, cooldown_s=0, bitrate=500000,
+                          fd=False, abit_sample=80, dbit_sample=75)
+        fdll = self._fd_dll(z)
+        bus._load_dll = lambda: fdll
+        bus._bind_api = lambda: None
+        try:
+            bus._open_once()
+            keys = [c[1] for c in fdll.calls if c[0] == "set"]
+            self.assertIn("0/canfd_standard", keys)
+            self.assertIn("0/canfd_abit_baud_rate", keys)
+            self.assertFalse(any("sample_position" in k for k in keys))
+            self.assertNotIn("0/canfd_dbit_baud_rate", keys)
+            self.assertIn(("start",), fdll.calls)
+        finally:
+            bus.close()
+
     def test_sample_position_unsupported_degrades(self):
         import zlg_interface as z
         bus = z.ZlgCanBus(device_type=41, cooldown_s=0, bitrate=500000,
