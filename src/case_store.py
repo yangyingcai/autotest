@@ -214,12 +214,18 @@ class ProjectStore:
                     if dkey in seen_step:
                         continue
                     seen_step.add(dkey)
+                    disp_idx = len(steps_info) + 1
+                    # 展示序号连续(隐藏内部恢复步后不留断号)
+                    act_disp = re.sub(r"^\s*\d+[.、]\s*", f"{disp_idx}.",
+                                      str(act_disp), count=1)
+                    exp_disp = re.sub(r"^\s*\d+[.、]\s*", f"{disp_idx}.",
+                                      str(st.get("expect", "") or ""), count=1)
                     steps_info.append({
-                        "index": len(steps_info) + 1, "op": op,
+                        "index": disp_idx, "op": op,
                         "action": act_disp,
                         "msg": st.get("msg", ""), "signal": s or "",
                         "value": st.get("value", ""),
-                        "expect": st.get("expect", ""),
+                        "expect": exp_disp,
                     })
                 auto_ops = sum(1 for st in steps_info if st["op"] in
                                ("tx", "stop_tx", "resume_tx", "ign_on", "ign_off"))
