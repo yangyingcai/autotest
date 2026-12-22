@@ -104,7 +104,7 @@ function renderMod(){
    const stepsHtml=(c.steps||[]).map(st=>{
     const act=esc((st.action||st.op||'').replace(/^\d+\.\s*/,''));
     const exp=esc((st.expect||'').replace(/^\d+\.\s*/,''));
-    return `<div class="cstep"><span class="cno">${st.index}.</span><span class="cact">${act}</span>${exp?'<span class="cexp">'+exp+'</span>':''}</div>`;
+    return `<div class="cstep"><span class="cno">${st.index}.</span><span class="cact">${act}</span><span class="cexp">${exp||''}</span></div>`;
    }).join('');
    return `<div class="case-item">
     <div class="case-row">
