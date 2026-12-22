@@ -198,6 +198,7 @@ class ProjectStore:
                     group_order.setdefault(module, []).append(base)
                 stats = c.get("_stats", {}) or {}
                 sigs, steps_info = [], []
+                seen_step = set()                 # 展示去重: (op, action, expect) 相同只显一条
                 for st in c.get("steps", []):
                     op = st.get("op", "")
                     act_disp = _display_step_action(op, st.get("action", ""))
@@ -206,6 +207,13 @@ class ProjectStore:
                     s = st.get("signal")
                     if s and s not in sigs:
                         sigs.append(s)
+                    # 同一 Excel 步骤拆出的多个信号 tx 在界面合并为一行展示
+                    # (msg/signal/value 取首个; 中文序号前缀保留原编号)
+                    dkey = (op, re.sub(r"\s+", " ", act_disp).strip(),
+                            re.sub(r"\s+", " ", str(st.get("expect", "") or "")).strip())
+                    if dkey in seen_step:
+                        continue
+                    seen_step.add(dkey)
                     steps_info.append({
                         "index": len(steps_info) + 1, "op": op,
                         "action": act_disp,

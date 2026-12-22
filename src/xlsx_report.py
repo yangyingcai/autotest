@@ -36,15 +36,21 @@ _FAIL_FONT = "9C0006"
 
 
 def _case_map_from_xlsx(xlsx_path: str) -> Dict[str, dict]:
-    """重新解析源xlsx, 按导入顺序还原 case_id → 定位信息"""
-    from xlsx_importer import parse_xlsx
+    """重新解析源xlsx, 按导入顺序还原 case_id → 定位信息
+    (case_id 规则与 xlsx_importer 一致: 优先 Excel 用例唯一标识符 uid,
+     uid 重复时追加 -2/-3...)"""
+    from xlsx_importer import parse_xlsx, valid_uid
     sheets = parse_xlsx(xlsx_path)
     out: Dict[str, dict] = {}
     seq = 0
+    used: Dict[str, int] = {}
     for module, cases in sheets.items():
         for c in cases:
             seq += 1
-            cid = f"{module}-{seq:03d}"
+            base = valid_uid(c.get("uid", "")) or f"{module}-{seq:03d}"
+            n = used.get(base, 0)
+            cid = base if n == 0 else f"{base}-{n + 1}"
+            used[base] = n + 1
             out[cid] = {"sheet": module, "row": c.get("_row"),
                         "step_rows": list(c.get("_step_rows") or []),
                         "header_row": c.get("_header_row", 1)}

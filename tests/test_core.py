@@ -1396,5 +1396,119 @@ class TestCanBusyAutoRetry(unittest.TestCase):
         rm.shutdown()
 
 
+class TestStepDedupe(unittest.TestCase):
+    """提取/导入步骤去重: 相同步骤只保留一条(忽略编号/空白); 同一步多个信号tx合并展示"""
+
+    def test_dedupe_identical_steps_ignore_numbering(self):
+        from xlsx_importer import _dedupe_steps
+        steps = [
+            {"op": "tx", "action": "1.模拟发送A=1", "expect": "1.亮",
+             "msg": "M", "signal": "A", "value": 1},
+            {"op": "tx", "action": "1.模拟发送A=1", "expect": "1.亮",
+             "msg": "M", "signal": "A", "value": 1},
+            {"op": "tx", "action": "2.模拟发送A=2", "expect": "2.灭",
+             "msg": "M", "signal": "A", "value": 2},
+            {"op": "tx", "action": "2.模拟发送A=2", "expect": "2.灭",
+             "msg": "M", "signal": "A", "value": 2},
+            {"op": "tx", "action": "2.模拟发送A=2", "expect": "2.灭",
+             "msg": "M", "signal": "A", "value": 2},
+        ]
+        out = _dedupe_steps(steps)
+        self.assertEqual(len(out), 2)
+        self.assertEqual([x["value"] for x in out], [1, 2])
+        # 重新编号连续
+        self.assertTrue(out[0]["action"].startswith("1."))
+        self.assertTrue(out[1]["action"].startswith("2."))
+
+    def test_multi_signal_same_step_grouped(self):
+        """同一步骤拆出的多个信号 tx 视为同一逻辑步骤(共享序号)"""
+        from xlsx_importer import _dedupe_steps
+        steps = [
+            {"op": "tx", "action": "1.模拟发送A=1且B=1", "expect": "1.亮",
+             "msg": "M", "signal": "A", "value": 1},
+            {"op": "tx", "action": "1.模拟发送A=1且B=1", "expect": "1.亮",
+             "msg": "M", "signal": "B", "value": 1},
+            {"op": "tx", "action": "2.模拟发送A=0", "expect": "2.灭",
+             "msg": "M", "signal": "A", "value": 0},
+        ]
+        out = _dedupe_steps(steps)
+        self.assertEqual(len(out), 3)               # 不同信号都保留
+        self.assertTrue(out[0]["action"].startswith("1."))
+        self.assertTrue(out[1]["action"].startswith("1."))  # 同一步共享编号
+        self.assertTrue(out[2]["action"].startswith("2."))
+
+    def test_case_store_display_merges_duplicates(self):
+        """模块视图展示: 重复步骤(不同编号同内容)合并为一行"""
+        import tempfile, shutil, yaml
+        tmp = tempfile.mkdtemp(prefix="ic_dd_")
+        try:
+            prof = pp.create_project(tmp, "pd", "PD")
+            cases = {"cases": [
+                {"case_id": "D-001", "name": "去重", "module": "M", "type": "N",
+                 "level": "P0", "steps": [
+                     {"op": "tx", "action": "1.发送A=1", "expect": "1.亮",
+                      "msg": "MSG_1", "signal": "A", "value": 1},
+                     {"op": "tx", "action": "1.发送A=1", "expect": "1.亮",
+                      "msg": "MSG_1", "signal": "A", "value": 1},
+                     {"op": "tx", "action": "1.发送A=1", "expect": "1.亮",
+                      "msg": "MSG_1", "signal": "A", "value": 1},
+                     {"op": "tx", "action": "2.发送A=0", "expect": "2.灭",
+                      "msg": "MSG_1", "signal": "A", "value": 0},
+                 ]}]}
+            os.makedirs(prof.cases_dir, exist_ok=True)
+            with open(os.path.join(prof.cases_dir,
+                                   "imported_20260101_000000.yaml"), "w",
+                      encoding="utf-8") as f:
+                yaml.safe_dump(cases, f, allow_unicode=True)
+            store = ProjectStore(prof, OverridesStore(prof.overrides_path))
+            det = store.module_detail("M")
+            c = det["groups"][0]["cases"][0]
+            self.assertEqual(c["step_count"], 2)    # 重复的合并为一行
+            self.assertEqual([s["index"] for s in c["steps"]], [1, 2])
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class TestCaseIdFromUid(unittest.TestCase):
+    """用例唯一标识符(uid)映射: 导入用例 case_id 使用 Excel 的'用例唯一标识符'列,
+    重复时追加 -2; 无效uid(如单字母)回退 module-序号; 回填映射与导入一致"""
+
+    def test_valid_uid(self):
+        from xlsx_importer import valid_uid
+        self.assertEqual(valid_uid("IC常显-001"), "IC常显-001")
+        self.assertEqual(valid_uid("IPC常显-012"), "IPC常显-012")
+        self.assertEqual(valid_uid("d"), "")
+        self.assertEqual(valid_uid(""), "")
+
+    def test_import_uses_uid_and_dedupe(self):
+        import openpyxl
+        import yaml
+        from xlsx_importer import import_xlsx
+        from xlsx_report import _case_map_from_xlsx
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = pp.create_project(tmp, "pu", "PU")
+            xlsx = os.path.join(tmp, "u.xlsx")
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "IC常显"
+            ws.append(["用例唯一标识符", "系统需求编号", "类型", "用例名称", "设计方法",
+                       "前提条件", "级别", "测试步骤", "期望结果", "P/F"])
+            ws.append(["IC常显-101", "R", "N", "温度A", "", "", "P0",
+                       "1.模拟发送X = 1\n1.模拟发送X = 1",
+                       "1.显示1\n1.显示1", "NT"])
+            ws.append(["IC常显-102", "R", "N", "温度B", "", "", "P0",
+                       "1.模拟发送X = 2", "1.显示2", "NT"])
+            wb.save(xlsx)
+            ctx = cv.ConversionContext.from_profile(prof)
+            r = import_xlsx(xlsx, out_dir=prof.cases_dir,
+                            only_simulatable=False, ctx=ctx)
+            data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+            ids = [c["case_id"] for c in data["cases"]]
+            self.assertEqual(ids, ["IC常显-101", "IC常显-102"])   # 使用Excel uid
+            cmap = _case_map_from_xlsx(xlsx)
+            self.assertIn("IC常显-101", cmap)
+            self.assertEqual(cmap["IC常显-102"]["row"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()

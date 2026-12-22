@@ -168,6 +168,16 @@ def _header_row_of(ws, default: int = 1) -> int:
     return default
 
 
+_UID_RE = re.compile(r"^(?=.*[0-9\-])[A-Za-z0-9_\-一-鿿]{3,40}$")
+
+
+def valid_uid(uid: str) -> str:
+    """校验Excel'用例唯一标识符': 需至少3字符且含数字或'-'(过滤误填的单个字母如'd')。
+    有效返回原值, 否则返回'' (由调用方回退 module-序号)"""
+    u = str(uid or "").strip()
+    return u if u and _UID_RE.match(u) else ""
+
+
 def _parse_sheet_A(ws, sheet_name: str, auto_col=None,
                    header_row: int = 8) -> List[dict]:
     """布局A: 用例/步骤分层（弹窗xlsx）—— 逻辑同generate_from_xlsx.parse_cases
@@ -182,6 +192,7 @@ def _parse_sheet_A(ws, sheet_name: str, auto_col=None,
             auto_val = (row[auto_col] if auto_col is not None
                         and auto_col < len(row) else None)
             cur = {
+                "uid": str(a or "").strip(),
                 "req": str(b or "").strip(), "name": str(d or "").strip(),
                 "method": str(e or "").strip(), "pre": str(f or ""),
                 "level": str(g or "").strip(), "strategy": str(h or ""),
@@ -217,6 +228,7 @@ def _parse_sheet_B(ws, sheet_name: str, auto_col=None,
         auto_val = (row[auto_col] if auto_col is not None
                     and auto_col < len(row) else None)
         cur = {
+            "uid": str(a or "").strip(),
             "req": str(b or "").strip(), "name": name,
             "method": str(e or "").strip(), "pre": str(f or ""),
             "level": str(g or "").strip(), "strategy": str(a or sheet_name),
@@ -497,6 +509,48 @@ def _pc_add(precheck, case_id, case_name, module, step_no, action,
                      "expect": expect, "reason": reason, "detail": detail})
 
 
+def _step_fingerprint(st: dict) -> tuple:
+    """步骤内容指纹(忽略 action/expect 的序号前缀, 空白折叠)"""
+    act = re.sub(r"^\s*\d+[.、]\s*", "", str(st.get("action", "") or ""))
+    exp = re.sub(r"^\s*\d+[.、]\s*", "", str(st.get("expect", "") or ""))
+    norm = lambda x: re.sub(r"\s+", " ", x).strip()
+    return (st.get("op", ""), norm(act), norm(exp),
+            st.get("msg", ""), st.get("signal", ""), str(st.get("value", "")))
+
+
+def _dedupe_steps(steps: List[dict]) -> List[dict]:
+    """用例步骤去重: 同一步骤拆分/重复采集可能生成完全相同(忽略编号)的多条 → 保留首次。
+    去重后按原 Excel 步骤(同 action+expect 视为同一逻辑步骤)重排 'N.' 序号前缀。"""
+    out: List[dict] = []
+    seen = set()
+    logical: Dict[tuple, int] = {}       # (action, expect) → 分配的步骤序号
+    for st in steps:
+        fp = _step_fingerprint(st)
+        if fp in seen:
+            continue
+        seen.add(fp)
+        # 同一逻辑步骤(同原文 action/expect)的多个信号 tx 共享序号
+        lk = _step_fingerprint_no_detail(st)
+        if lk not in logical:
+            logical[lk] = len(logical) + 1
+        num = logical[lk]
+        for field in ("action", "expect"):
+            v = st.get(field)
+            if v:
+                st[field] = re.sub(r"^\d+[.、]\s*", f"{num}.",
+                                   str(v), count=1)
+        out.append(st)
+    return out
+
+
+def _step_fingerprint_no_detail(st: dict) -> tuple:
+    """逻辑步骤指纹: 只看 op/action/expect(同一步拆出的多个信号 tx 归为同一步)"""
+    act = re.sub(r"^\s*\d+[.、]\s*", "", str(st.get("action", "") or ""))
+    exp = re.sub(r"^\s*\d+[.、]\s*", "", str(st.get("expect", "") or ""))
+    norm = lambda x: re.sub(r"\s+", " ", x).strip()
+    return (st.get("op", ""), norm(act), norm(exp))
+
+
 def convert_case(c: dict, module: str, seq_no: int,
                  dbc=None, dbc_out: dict = None,
                  ctx: ConversionContext = None,
@@ -505,7 +559,9 @@ def convert_case(c: dict, module: str, seq_no: int,
         ctx = ConversionContext.from_builtin()
         if dbc is not None:
             ctx.dbc = dbc
-    case_id = f"{module}-{seq_no:03d}"
+    # 用例唯一标识符: 优先使用上传Excel的"用例唯一标识符"列(uid), 保持与原始用例一致
+    uid = valid_uid(c.get("uid", ""))
+    case_id = uid or f"{module}-{seq_no:03d}"
     case_name = c["name"]
     steps_out: List[dict] = []
     manual_points: List[str] = []
@@ -748,6 +804,8 @@ def convert_case(c: dict, module: str, seq_no: int,
             steps_out.append({"op": "wait", "action": act, "duration_ms": 10,
                               "expect": exp or ""})
 
+    # ---- 步骤去重: 同一步骤拆分后可能生成完全相同的多条(如多信号 tx) → 只保留首个 ----
+    steps_out = _dedupe_steps(steps_out)
     n_auto = sum(1 for s in steps_out if s["op"] in ("tx", "stop_tx", "resume_tx",
                                                      "ign_on", "ign_off"))
     case_doc = {
@@ -838,6 +896,7 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
     modules: Dict[str, int] = {}
     dbc_msgs: Dict[str, dict] = {}                # 导入产物需要的报文定义
     seq = 0
+    used_ids: Dict[str, int] = {}                  # 用例ID去重: uid重复时追加序号
     for module, cases in sheet_cases.items():
         # 自动化列有取值时, 只提取"自动化=是"的用例(旧模板该列为空→不过滤)
         has_auto = any(c.get("automated") in ("yes", "no") for c in cases)
@@ -852,6 +911,11 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
             try:
                 cc = convert_case(c, module, seq, dbc, dbc_msgs,
                                   ctx=ctx, precheck=precheck)
+                base_cid = cc["case_id"]
+                n_dup = used_ids.get(base_cid, 0)
+                if n_dup:
+                    cc["case_id"] = f"{base_cid}-{n_dup + 1}"
+                used_ids[base_cid] = n_dup + 1
             except Exception as e:                # noqa: BLE001
                 skipped.append((c.get("name", f"用例{seq}"), str(e)))
                 continue
