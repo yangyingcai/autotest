@@ -92,8 +92,10 @@ function renderMod(){
   '</span> 个功能 / '+j.total+' 条用例';
  const el=document.getElementById('mvbody');
  if(!shownGroups.length){el.innerHTML='<div class="mv-empty">'+(kw?'无匹配结果':'该模块下暂无用例, 请先导入xlsx')+'</div>';return;}
- el.innerHTML='<div class="cards">'+shownGroups.map((g,gi)=>{
-  const rows=g.cases.map((c,ci)=>{
+ // 每条用例单独一张卡片(不再把同一分组的多条用例合并在一个卡片里)
+ const cards=[];
+ shownGroups.forEach((g,gi)=>{
+  g.cases.forEach((c,ci)=>{
    let meta='';
    if(c.pre) meta+='<div class="meta">前提: '+esc(c.pre)+'</div>';
    if(c.signals.length) meta+='<div class="meta">信号: '+esc(c.signals.join(', '))+'</div>';
@@ -106,23 +108,26 @@ function renderMod(){
     const exp=esc((st.expect||'').replace(/^\d+\.\s*/,''));
     return `<div class="cstep"><span class="cno">${st.index}.</span><span class="cact">${act}</span><span class="cexp">${exp||''}</span></div>`;
    }).join('');
-   return `<div class="case-item">
-    <div class="case-row">
-     <span style="flex:1"><span class="cid">${esc(c.case_id)}</span>
-      ${c.variant?'<span class="var">['+esc(c.variant)+']</span>':''}
-      <span class="badge">${esc(c.level)}</span><span class="badge">${esc(c.type)}</span>
-      <span class="badge">${c.step_count||0}步</span>${ov}${meta}</span>
-     <button onclick="runCaseIds(['${esc(c.case_id).replace(/'/g,"\\'")}'],true)">▶</button>
-     <button class="editbtn" title="修改模拟信号(报文/信号/值)" onclick="toggleEdit(this,${gi},${ci})">✎</button>
+   cards.push(`<div class="card case-card">
+    <h4>
+     <span class="gname">${esc(g.name)}${c.variant?' <span class="var">['+esc(c.variant)+']</span>':''}</span>
+     ${ci===0?`<button class="btn-c y grp-run" title="运行分组『${esc(g.name)}』全部 ${g.count||g.cases.length} 条用例" onclick="runGroup(${gi})">▶ 运行本组(${g.count||g.cases.length})</button>`:''}
+    </h4>
+    <div class="case-item" data-gi="${gi}" data-ci="${ci}">
+     <div class="case-row">
+      <span style="flex:1"><span class="cid">${esc(c.case_id)}</span>
+       <span class="badge">${esc(c.level)}</span><span class="badge">${esc(c.type)}</span>
+       <span class="badge">${c.step_count||0}步</span>${ov}${meta}</span>
+      <button title="运行本条用例" onclick="runCaseIds(['${esc(c.case_id).replace(/'/g,"\\'")}'],true)">▶</button>
+      <button class="editbtn" title="修改步骤/期望/模拟信号" onclick="toggleEdit(this,${gi},${ci})">✎</button>
+     </div>
+     ${stepsHtml?'<div class="case-steps">'+stepsHtml+'</div>':''}
+     <div class="step-ed" style="display:none"></div>
     </div>
-    ${stepsHtml?'<div class="case-steps">'+stepsHtml+'</div>':''}
-    <div class="step-ed" style="display:none"></div>
-   </div>`;
-  }).join('');
-  return `<div class="card">
-   <h4><span>${esc(g.name)} <span class="badge">${g.count}</span></span>
-    <button class="btn-c y" onclick="runGroup(${gi})">▶ 运行</button></h4>${rows}</div>`;
- }).join('')+'</div>';
+   </div>`);
+  });
+ });
+ el.innerHTML='<div class="cards">'+cards.join('')+'</div>';
 }
 function toggleEdit(btn, gi, ci){
  const item=btn.closest('.case-item');
