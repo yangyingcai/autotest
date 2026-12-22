@@ -667,6 +667,13 @@ class TestCanParams(unittest.TestCase):
         self.assertTrue(rt.normalize_can_opts(dbitrate=1000000)["fd"])
         self.assertFalse(rt.normalize_can_opts(dbitrate="")["fd"])
 
+    def test_normalize_fractional_sample(self):
+        o = rt.normalize_can_opts(protocol="canfd", dbitrate=2000000,
+                                  abit_sample="87.5", dbit_sample=80)
+        self.assertEqual(o["abit_sample"], 87.5)
+        self.assertEqual(o["dbit_sample"], 80)
+        self.assertIsInstance(o["dbit_sample"], int)
+
     def test_normalize_standard_noniso(self):
         o = rt.normalize_can_opts(protocol="canfd", dbitrate=2000000,
                                   canfd_standard="noniso")
@@ -721,6 +728,30 @@ class TestCanParams(unittest.TestCase):
         self.assertIn("--no-brs", joined)
         self.assertIn("--abit-sample 80", joined)
         self.assertIn("--dbit-sample 75", joined)
+
+    def test_build_cmd_frozen_single_exe(self):
+        """便携版单exe: 冻结模式下用自身 exe + --executor 启动测试执行器"""
+        import sys as _sys
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        old_frozen = getattr(_sys, "frozen", None)
+        old_exe = _sys.executable
+        try:
+            _sys.frozen = True
+            _sys.executable = r"C:\app\IC_AUTOTEST.exe"
+            req = RunRequest(run_id="x", project_id="p", owner_id="c",
+                             owner_label="l", mode="manual", interface="zlg")
+            cmd = rm._build_cmd(req)
+            self.assertEqual(cmd[0], r"C:\app\IC_AUTOTEST.exe")
+            self.assertEqual(cmd[1], "--executor")
+        finally:
+            if old_frozen is None:
+                try:
+                    delattr(_sys, "frozen")
+                except AttributeError:
+                    pass
+            else:
+                _sys.frozen = old_frozen
+            _sys.executable = old_exe
 
     def test_run_cmd_brs_on(self):
         rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
@@ -800,6 +831,22 @@ class TestZlgCanfdParams(unittest.TestCase):
                 bus._open_once()
             self.assertTrue(any("采样点" in s for s in cm.output))
             self.assertIn(("start",), fdll.calls)
+        finally:
+            bus.close()
+
+    def test_fractional_sample_setvalue(self):
+        import zlg_interface as z
+        bus = z.ZlgCanBus(device_type=41, cooldown_s=0, bitrate=500000,
+                          data_bitrate=2000000, fd=True,
+                          abit_sample=87.5, dbit_sample=80)
+        fdll = self._fd_dll(z)
+        bus._load_dll = lambda: fdll
+        bus._bind_api = lambda: None
+        try:
+            bus._open_once()
+            sets = {(c[1], c[2]) for c in fdll.calls if c[0] == "set"}
+            self.assertIn(("0/canfd_abit_sample_position", "87.5"), sets)
+            self.assertIn(("0/canfd_dbit_sample_position", "80"), sets)
         finally:
             bus.close()
 

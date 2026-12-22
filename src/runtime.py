@@ -378,16 +378,16 @@ def _as_int(v, default=0):
 
 
 def _as_sample(v, label: str):
-    """采样点: None/空 → None(不下发); 否则必须是 1~100 的整数百分比"""
+    """采样点: None/空 → None(不下发); 否则为 1~100 的百分比(支持 87.5 小数)"""
     if v is None or v == "":
         return None
     try:
-        n = int(v)
+        f = float(v)
     except (TypeError, ValueError):
-        raise ValueError(f"{label}采样点必须是 1~100 的整数(%): {v!r}")
-    if not 1 <= n <= 100:
-        raise ValueError(f"{label}采样点必须在 1~100 之间: {n}")
-    return n
+        raise ValueError(f"{label}采样点必须是 1~100 的数值(%): {v!r}")
+    if not 1 <= f <= 100:
+        raise ValueError(f"{label}采样点必须在 1~100 之间: {f:g}")
+    return int(f) if float(f).is_integer() else f
 
 
 def normalize_can_opts(*, protocol: str = "", bitrate=500000, dbitrate="",

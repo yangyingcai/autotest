@@ -57,7 +57,9 @@
     <select id="bitrate" onchange="syncCanUi()">
      <option value="10000">10 kbps 80%</option>
      <option value="20000">20 kbps 80%</option>
+     <option value="33333">33.33 kbps 80%</option>
      <option value="50000">50 kbps 80%</option>
+     <option value="83333">83.33 kbps 80%</option>
      <option value="100000">100 kbps 80%</option>
      <option value="125000">125 kbps 80%</option>
      <option value="250000">250 kbps 80%</option>
@@ -68,31 +70,41 @@
     </select>
     <span id="abit_custom_wrap" style="display:none">
      <input id="abit_custom" type="number" min="1" value="500" style="width:72px" oninput="syncCanUi()"> kbps</span></div>
-   <div style="width:110px">采样点%<input id="abit_sample" type="number" min="1" max="100" value="80" oninput="syncCanUi()"></div></div>
+   <div style="width:110px">采样点%<input id="abit_sample" type="number" min="1" max="100" step="0.1" list="sp_list" value="80" oninput="syncCanUi()"></div></div>
   <details id="canadv" class="canadv">
    <summary>高级参数（CANFD 标准 / 加速 / 数据域） <span id="canadvsum"></span></summary>
    <div class="row"><div style="flex:1">CANFD标准
-     <select id="canfd_std" onchange="syncCanUi()">
+     <select id="canfd_std" onchange="onCanfdFieldChange()">
       <option value="iso">CAN FD ISO</option>
       <option value="noniso">CAN FD 非ISO</option>
      </select></div>
     <div style="flex:1">CANFD加速(BRS)
-     <select id="brs" onchange="syncCanUi()">
+     <select id="brs" onchange="onCanfdFieldChange()">
       <option value="1">是(数据域加速)</option>
       <option value="0">否(数据域=仲裁域)</option>
      </select></div></div>
    <div class="row"><div style="flex:1">数据域波特率
-     <select id="dbitrate" onchange="syncCanUi()">
+     <select id="dbitrate" onchange="onCanfdFieldChange()">
+      <option value="500000">500 kbps 80%</option>
       <option value="1000000">1 Mbps 80%</option>
       <option value="2000000" selected>2 Mbps 80%</option>
+      <option value="3000000">3 Mbps 80%</option>
       <option value="4000000">4 Mbps 80%</option>
       <option value="5000000">5 Mbps 80%</option>
       <option value="custom">自定义…</option>
      </select>
      <span id="dbit_custom_wrap" style="display:none">
       <input id="dbit_custom" type="number" min="1" value="2000" style="width:72px" oninput="syncCanUi()"> kbps</span></div>
-    <div style="width:110px">采样点%<input id="dbit_sample" type="number" min="1" max="100" value="80" oninput="syncCanUi()"></div></div>
+    <div style="width:110px">采样点%<input id="dbit_sample" type="number" min="1" max="100" step="0.1" list="sp_list" value="80" onchange="onCanfdFieldChange()"></div></div>
   </details>
+  <datalist id="sp_list">
+   <option value="70"></option>
+   <option value="75"></option>
+   <option value="80"></option>
+   <option value="85"></option>
+   <option value="87.5"></option>
+   <option value="90"></option>
+  </datalist>
   <div id="cansummary" class="cansummary"></div>
   <div class="row"><div style="flex:1">模式
    <select id="mode"><option value="manual">半自动(信号模拟+人工判定)</option>

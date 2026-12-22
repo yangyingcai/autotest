@@ -27,14 +27,15 @@ import can
 log = logging.getLogger("ic_popup.can")
 
 
-def _opt_int(v) -> Optional[int]:
-    """可空整数: None/空串 → None(使用设备默认), 其余尽量转 int"""
+def _opt_num(v):
+    """可空数值(采样点): None/空串 → None(设备默认), 支持 87.5 这类小数"""
     if v is None or v == "":
         return None
     try:
-        return int(v)
+        f = float(v)
     except (TypeError, ValueError):
         return None
+    return int(f) if f.is_integer() else f
 
 
 # ---------------------------------------------------------------- data model
@@ -128,8 +129,8 @@ class CANSender:
         # CANFD 参数: 标准(0=ISO 1=非ISO) / 加速(BRS) / 仲裁·数据域采样点(%)
         self.canfd_standard: int = int(can_cfg.get("canfd_standard", 0) or 0)
         self.brs: bool = bool(can_cfg.get("brs", True))
-        self.abit_sample = _opt_int(can_cfg.get("abit_sample"))
-        self.dbit_sample = _opt_int(can_cfg.get("dbit_sample"))
+        self.abit_sample = _opt_num(can_cfg.get("abit_sample"))
+        self.dbit_sample = _opt_num(can_cfg.get("dbit_sample"))
         self.task_period_ms: int = int(can_cfg.get("tx", {}).get("task_period_ms", 10))
         self.padding: bool = bool(can_cfg.get("padding", True))
 

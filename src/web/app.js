@@ -37,6 +37,10 @@ function _num(id,fb){
  const el=document.getElementById(id); if(!el) return fb;
  const v=parseInt(el.value,10); return isFinite(v)?v:fb;
 }
+function _fnum(id,fb){               // 采样点: 允许小数(如 87.5%)
+ const el=document.getElementById(id); if(!el) return fb;
+ const v=parseFloat(el.value); return isFinite(v)?v:fb;
+}
 function _selBps(selId,customId,fbKbps){
  const sel=document.getElementById(selId);
  if(!sel) return fbKbps*1000;
@@ -56,20 +60,27 @@ function collectCanCfg(){
   dbitrate:(protocol==='canfd'?String(dbit):''),
   canfd_standard:document.getElementById('canfd_std').value,
   brs:(protocol==='canfd'?brs:false),
-  abit_sample:_num('abit_sample',80),
-  dbit_sample:(protocol==='canfd'?(_num('dbit_sample',80)):null)};
+  abit_sample:_fnum('abit_sample',80),
+  dbit_sample:(protocol==='canfd'?(_fnum('dbit_sample',80)):null)};
+}
+function onCanfdFieldChange(){
+ // 选择了 CANFD 专属参数 → 协议自动切换为 CAN FD(免去先切协议)
+ const iface=document.getElementById('iface');
+ const proto=document.getElementById('protocol');
+ if(isFdIface(iface.value) && proto.value!=='canfd'){ proto.value='canfd'; }
+ syncCanUi();
 }
 function validateCanUi(cfg){
- if(cfg.protocol==='canfd' && !cfg.brs){
-   return true;                               // 加速=否: 数据域=仲裁域, 无需数据域波特率
- }
- if(cfg.protocol==='canfd' && !parseInt(cfg.dbitrate,10)){
-   alert('CAN FD 加速开启时必须选择数据域波特率'); return false;
- }
  if(!(cfg.abit_sample>=1 && cfg.abit_sample<=100)){
    alert('仲裁域采样点必须在 1~100 之间'); return false;
  }
- if(cfg.protocol==='canfd' && cfg.brs && !(cfg.dbit_sample>=1 && cfg.dbit_sample<=100)){
+ if(cfg.protocol!=='canfd' || !cfg.brs){
+   return true;                               // 经典CAN / 加速=否: 数据域=仲裁域
+ }
+ if(!parseInt(cfg.dbitrate,10)){
+   alert('CAN FD 加速开启时必须选择数据域波特率'); return false;
+ }
+ if(!(cfg.dbit_sample>=1 && cfg.dbit_sample<=100)){
    alert('数据域采样点必须在 1~100 之间'); return false;
  }
  return true;
@@ -77,7 +88,8 @@ function validateCanUi(cfg){
 function fmtBps(v){
  const n=Number(v)||0;
  if(n>=1000000){ const m=n/1000000; return (m%1===0?m:m.toFixed(2))+'Mbps'; }
- return (n/1000)+'kbps';
+ const k=n/1000;
+ return (k%1===0?k:k.toFixed(2))+'kbps';
 }
 function canSummaryText(c){
  const fd=!!(c.fd || c.protocol==='canfd' || c.dbitrate);
@@ -103,8 +115,9 @@ function syncCanUi(){
  const isFd=proto.value==='canfd';
  const brsOn=brs.value==='1';
  const setDis=(id,d)=>{const e=document.getElementById(id); if(e) e.disabled=d;};
- ['canfd_std','brs'].forEach(id=>setDis(id,!isFd));
- const dataOn=isFd&&brsOn;
+ // CANFD 参数对FD设备始终可选(不再要求先切协议): 修改时由 onCanfdFieldChange 自动切到 CAN FD
+ ['canfd_std','brs'].forEach(id=>setDis(id,!fdDev));
+ const dataOn=fdDev&&brsOn;
  ['dbitrate','dbit_custom','dbit_sample'].forEach(id=>setDis(id,!dataOn));
  document.getElementById('abit_custom_wrap').style.display=
    (document.getElementById('bitrate').value==='custom')?'':'none';
@@ -112,15 +125,18 @@ function syncCanUi(){
    (dataOn && document.getElementById('dbitrate').value==='custom')?'':'none';
  const c=collectCanCfg();
  const sum=document.getElementById('cansummary');
- if(sum){ sum.textContent=canSummaryText({fd:c.protocol==='canfd',
-   bitrate:c.bitrate, dbitrate:c.dbitrate,
-   canfd_standard:c.canfd_standard, brs:c.brs,
-   abit_sample:c.abit_sample, dbit_sample:c.dbit_sample})+
-   (fdDev?'':'（经典设备不支持CANFD）'); }
+ if(sum){
+   const tail=!fdDev?'（经典设备不支持CANFD）'
+     :(isFd?'':'（经典CAN模式；设置上方CANFD参数将自动切换为CAN FD）');
+   sum.textContent=canSummaryText({fd:c.protocol==='canfd',
+     bitrate:c.bitrate, dbitrate:c.dbitrate,
+     canfd_standard:c.canfd_standard, brs:c.brs,
+     abit_sample:c.abit_sample, dbit_sample:c.dbit_sample})+tail;
+ }
  const adv=document.getElementById('canadvsum');
- if(adv){ adv.textContent=isFd?
-   ((document.getElementById('canfd_std').value==='noniso'?'非ISO':'ISO')+
-    ' · '+(brsOn?'加速 是':'加速 否')):''; }
+ if(adv && fdDev){ adv.textContent=
+   (document.getElementById('canfd_std').value==='noniso'?'非ISO':'ISO')+
+   ' · '+(brsOn?'加速 是':'加速 否'); }
 }
 
 async function openMod(name){

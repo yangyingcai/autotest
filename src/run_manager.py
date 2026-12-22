@@ -181,11 +181,9 @@ class RunManager:
 
     def _build_cmd(self, req: RunRequest) -> List[str]:
         if getattr(sys, "frozen", False):
-            # 打包版: 同目录 main/ 下的测试执行程序
-            exe = os.path.join(self.code_root, "main", "IC_AUTOTEST_MAIN.exe")
-            if not os.path.isfile(exe):
-                exe = os.path.join(self.code_root, "IC_AUTOTEST_MAIN.exe")
-            cmd = [exe]
+            # 便携版单exe: 以 --executor 启动自身作为测试执行器(launcher.py 分发)
+            exe = sys.executable or os.path.join(self.code_root, "IC_AUTOTEST.exe")
+            cmd = [exe, "--executor"]
         else:
             cmd = [sys.executable, "-X", "utf8",
                    os.path.join(self.code_root, "src", "main.py")]

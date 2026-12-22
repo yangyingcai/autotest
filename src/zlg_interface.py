@@ -215,6 +215,17 @@ CAN_TIMING_TABLE = {
 ABIT_SAMPLE_KEY = b"/canfd_abit_sample_position"
 DBIT_SAMPLE_KEY = b"/canfd_dbit_sample_position"
 
+
+def _num_or_none(v):
+    """采样点数值: None/空 → None; 整数保持 int(如80), 小数保留(如87.5)"""
+    if v is None or v == "":
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return int(f) if f.is_integer() else f
+
 _DLL_CANDIDATES = [
     r"E:\ZXDoc\zlgcan.dll",       # x64（本机实测）
     r"E:\ZCANPRO\zlgcan.dll",     # 32位兜底
@@ -292,10 +303,8 @@ class ZlgCanBus:
         self.fd = bool(fd)                        # True=CANFD(设置数据段波特率)
         self.canfd_standard = 1 if int(canfd_standard or 0) else 0   # 0=ISO 1=非ISO
         self.brs = bool(brs)                      # CANFD加速: 数据域是否使用更快波特率
-        self.abit_sample = (int(abit_sample)
-                            if abit_sample not in (None, "") else None)
-        self.dbit_sample = (int(dbit_sample)
-                            if dbit_sample not in (None, "") else None)
+        self.abit_sample = _num_or_none(abit_sample)
+        self.dbit_sample = _num_or_none(dbit_sample)
         self.cooldown_s = float(cooldown_s or 0)  # 关闭后冷却秒数(0=不等待)
         try:
             self.retry_delays = tuple(float(x) for x in (retry_delays or ())

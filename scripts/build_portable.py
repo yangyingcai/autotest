@@ -5,10 +5,8 @@ IC自动化测试平台 - 免安装便携版打包脚本 (PyInstaller)
 把平台打成"免安装 Python、双击即用"的便携目录:
 
     dist/IC_AUTOTEST_PORTABLE/
-      IC_AUTOTEST_GUI.exe       # 双击启动: 自动开浏览器 + 控制台显示局域网地址
-      _internal/                # GUI 运行库
-      main/IC_AUTOTEST_MAIN.exe # 测试执行子进程(由GUI自动调用)
-      main/_internal/
+      IC_AUTOTEST.exe           # 唯一程序(双击=GUI; GUI 内部以 --executor 启动自身做测试执行)
+      _internal/                # 运行库
       config/                   # can_config.yaml / server.yaml / signal_overrides.yaml
       projects/                 # 默认项目档案(徐工E20 legacy)
       cases/                    # 默认用例(最新导入 + 内置)
@@ -98,15 +96,12 @@ def main() -> int:
         if os.path.isdir(d):
             shutil.rmtree(d)
 
-    print("== [1/3] 打包 GUI (IC_AUTOTEST_GUI.exe) ==")
-    gui_dir = pyinstaller("IC_AUTOTEST_GUI", os.path.join("src", "gui_server.py"),
-                          extra_hidden=[])
-    print("== [2/3] 打包测试执行器 (IC_AUTOTEST_MAIN.exe) ==")
-    main_dir = pyinstaller("IC_AUTOTEST_MAIN", os.path.join("src", "main.py"))
+    print("== [1/2] 打包单exe (IC_AUTOTEST.exe: GUI + 测试执行器) ==")
+    app_dir = pyinstaller("IC_AUTOTEST", os.path.join("src", "launcher.py"),
+                          extra_hidden=["gui_server", "main"])
 
-    print("== [3/3] 组装便携目录 ==")
-    copy_tree(gui_dir, OUT)                              # GUI exe + _internal
-    copy_tree(main_dir, os.path.join(OUT, "main"))       # 执行器子目录
+    print("== [2/2] 组装便携目录 ==")
+    copy_tree(app_dir, OUT)                              # IC_AUTOTEST.exe + _internal
 
     # 配置/项目/用例数据(数据根 = exe 所在目录)
     os.makedirs(os.path.join(OUT, "config"), exist_ok=True)
@@ -154,7 +149,7 @@ def main() -> int:
         f.write("@echo off\r\n"
                 "chcp 65001 >nul\r\n"
                 "cd /d \"%~dp0\"\r\n"
-                "\"%~dp0IC_AUTOTEST_GUI.exe\" %*\r\n"
+                "\"%~dp0IC_AUTOTEST.exe\" %*\r\n"
                 "if errorlevel 1 (\r\n"
                 "  echo.\r\n"
                 "  echo [启动失败] 服务已退出, 上方为错误原因。\r\n"
@@ -166,7 +161,7 @@ def main() -> int:
               encoding="utf-8", newline="\n") as f:
         f.write("@echo off\r\n"
                 "cd /d \"%~dp0\"\r\n"
-                "\"%~dp0IC_AUTOTEST_GUI.exe\" --stop %*\r\n"
+                "\"%~dp0IC_AUTOTEST.exe\" --stop %*\r\n"
                 "if errorlevel 1 (\r\n"
                 "  echo [提示] 若服务仍未退出, 请直接关闭黑色控制台窗口\r\n"
                 ")\r\n"
@@ -177,7 +172,7 @@ def main() -> int:
             "IC_AUTOTEST 自动化测试平台 - 便携免安装版\n"
             "==========================================\n\n"
             "1. 启动平台（无需安装 Python）——双击以下任一文件：\n"
-            "   · IC_AUTOTEST_GUI.exe   或  · 启动测试平台.bat\n"
+            "   · IC_AUTOTEST.exe   或  · 启动测试平台.bat\n"
             "   启动后会自动打开浏览器 http://127.0.0.1:8600；黑色控制台窗口显示状态与局域网地址"
             "（关闭控制台=停止服务）。\n"
             "   ※ 不要只双击『启动测试平台.html』——它只是入口/检测页，不会启动服务；\n"
@@ -192,15 +187,14 @@ def main() -> int:
             "4. 真机测试：需安装周立功 USBCANFD 驱动（zlgcan.dll 默认查找 E:\\ZXDoc\\ 或\n"
             "   E:\\ZCANPRO\\，也可在 config\\can_config.yaml 的 can.zlg.dll_path 指定）。\n"
             "   无硬件可在\"运行配置→CAN接口\"选 virtual 验证用例流程。\n"
-            "5. 多实例：命令行运行 IC_AUTOTEST_GUI.exe --port 8601 --data-dir D:\\bench2_data\n"
+            "5. 多实例：命令行运行 IC_AUTOTEST.exe --port 8601 --data-dir D:\\bench2_data\n"
             "6. 首次运行若被 Windows SmartScreen 拦截：点\"更多信息\"→\"仍要运行\"。\n"
             "7. 浏览器建议使用 Edge / Chrome（需支持 ES6）。\n"
         )
 
     # 清理 PyInstaller 中间目录
-    for d in (gui_dir, main_dir):
-        if os.path.isdir(d) and os.path.abspath(d) != os.path.abspath(OUT):
-            shutil.rmtree(d, ignore_errors=True)
+    if os.path.isdir(app_dir) and os.path.abspath(app_dir) != os.path.abspath(OUT):
+        shutil.rmtree(app_dir, ignore_errors=True)
     if os.path.isdir(BUILD):
         shutil.rmtree(BUILD, ignore_errors=True)
 
@@ -209,7 +203,7 @@ def main() -> int:
     print("=" * 56)
     print(f"打包完成: {OUT}")
     print(f"目录大小: {total / 1048576:.1f} MB")
-    print("双击运行: IC_AUTOTEST_GUI.exe")
+    print("双击运行: IC_AUTOTEST.exe")
     return 0
 
 
