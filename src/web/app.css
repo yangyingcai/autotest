@@ -96,6 +96,17 @@ button{padding:9px 16px;border:0;border-radius:7px;cursor:pointer;font-size:14px
 .btn-c.s{background:var(--btn-s);color:#fff}
 .btn-c.r{background:var(--accent);color:var(--accent-text)}
 button:disabled{opacity:.4;cursor:not-allowed}
+/* 文件选择框: 内层"选择文件"按钮与上传按钮统一跟随主题变量(深色/浅色切换) */
+.upload-box input[type=file]{padding:2px 0;background:transparent;cursor:pointer;
+  border:1px solid var(--border-input);border-radius:6px}
+.upload-box input[type=file]::file-selector-button{
+  background:var(--bg-elev2);color:var(--text);border:1px solid var(--border);border-radius:5px;
+  padding:4px 12px;margin-right:10px;font-size:12px;font-weight:bold;cursor:pointer}
+.upload-box input[type=file]:hover::file-selector-button{background:var(--accent);color:var(--accent-text)}
+.upload-box .btn-c{border:1px solid var(--border)}
+.upload-box .btn-c:hover{background:var(--bg-elev2)}
+.upload-box .btn-c.r{border-color:var(--accent)}
+.upload-box .btn-c.r:hover{filter:brightness(1.08)}
 #confirm{background:var(--bg-confirm);border:1px solid var(--accent);border-radius:8px;padding:12px;
          display:none;position:fixed;top:16px;left:50%;transform:translateX(-50%);
          width:min(640px,92vw);box-sizing:border-box;z-index:300;
