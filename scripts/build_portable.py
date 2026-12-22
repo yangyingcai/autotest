@@ -147,13 +147,21 @@ def main() -> int:
     html = os.path.join(ROOT, "启动测试平台.html")
     if os.path.isfile(html):
         shutil.copy2(html, os.path.join(OUT, "启动测试平台.html"))
-    # 双击即可启动服务的 bat(推荐入口; 直接打开 启动测试平台.html 只是入口页, 不会启动服务)
-    # 启动/停止脚本(注意 newline="\r\n" 会与写入的 \r\n 叠加成 \r\r\n, 应使用 "\n")
+    # 启动脚本: 直接在本控制台窗口运行服务(同窗口便于看到地址/错误; 闪退时也能看到原因并停住)
+    # 不用 start 后台方式: exe 启动失败(如端口被占用)时窗口一闪而过看不到任何提示
     with open(os.path.join(OUT, "启动测试平台.bat"), "w",
               encoding="utf-8", newline="\n") as f:
         f.write("@echo off\r\n"
+                "chcp 65001 >nul\r\n"
                 "cd /d \"%~dp0\"\r\n"
-                "start \"IC_AUTOTEST\" \"%~dp0IC_AUTOTEST_GUI.exe\" %*\r\n")
+                "\"%~dp0IC_AUTOTEST_GUI.exe\" %*\r\n"
+                "if errorlevel 1 (\r\n"
+                "  echo.\r\n"
+                "  echo [启动失败] 服务已退出, 上方为错误原因。\r\n"
+                "  echo   常见: 已有平台在运行(端口8600被占用) → 先双击『停止测试平台.bat』再启动\r\n"
+                "  echo   按任意键关闭此窗口...\r\n"
+                "  pause >nul\r\n"
+                ")\r\n")
     with open(os.path.join(OUT, "停止测试平台.bat"), "w",
               encoding="utf-8", newline="\n") as f:
         f.write("@echo off\r\n"
