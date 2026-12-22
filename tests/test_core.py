@@ -1510,5 +1510,45 @@ class TestCaseIdFromUid(unittest.TestCase):
             self.assertEqual(cmap["IC常显-102"]["row"], 3)
 
 
+class TestNotEqualCancel(unittest.TestCase):
+    """步骤 '信号 ≠ N' 的转换: 识别为可模拟tx, 发送 N-1(≠1→0, ≠3→2), ≠0→1"""
+
+    def test_ne_cancel_value(self):
+        import openpyxl
+        import yaml
+        from xlsx_importer import import_xlsx, step_simulatable
+        self.assertTrue(step_simulatable("2.BMS_PackFireAlarm≠ 0x1"))
+        self.assertTrue(step_simulatable("2.BMS_BMSFltLvl ≠ 0x3"))
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = pp.create_project(tmp, "pn", "PN")
+            matrix = {"messages": {"M": {"msg_id": "0x18FF09F3", "cycle_ms": 100,
+                                         "dlc": 8, "signals": {"BMS_PackFireAlarm": {
+                                             "start_bit": 0, "length": 1,
+                                             "scale": 1, "offset": 0, "init": 0}}}},
+                      "signal_index": {"BMS_PackFireAlarm": "M"}}
+            pp.register_matrix(prof, "m.json", json.dumps(matrix).encode())
+            prof = pp.load_project("pn", tmp, refresh=True)
+            xlsx = os.path.join(tmp, "ne.xlsx")
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "IC报警弹窗"
+            ws.append(["用例唯一标识符", "系统需求编号", "类型", "用例名称", "设计方法",
+                       "前提条件", "级别", "测试步骤", "期望结果"])
+            ws.append(["IC报警弹窗-NE1", "R", "N", "热失控", "", "1.电压24v", "P0",
+                       "1.BMS_PackFireAlarm= 0x1\n2.BMS_PackFireAlarm≠ 0x1",
+                       "1.一直提示\n2.取消弹窗"])
+            wb.save(xlsx)
+            ctx = cv.ConversionContext.from_profile(prof)
+            r = import_xlsx(xlsx, out_dir=prof.cases_dir,
+                            only_simulatable=False, ctx=ctx)
+            data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+            steps = data["cases"][0]["steps"]
+            self.assertEqual(steps[0]["op"], "tx")
+            self.assertEqual(steps[0]["value"], 1)
+            self.assertEqual(steps[1]["op"], "tx")        # 不再是 wait
+            self.assertEqual(steps[1]["signal"], "BMS_PackFireAlarm")
+            self.assertEqual(steps[1]["value"], 0)        # ≠1 → 发 0
+
+
 if __name__ == "__main__":
     unittest.main()

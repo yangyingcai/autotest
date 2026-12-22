@@ -41,8 +41,8 @@ _SIM_PATTERNS = (
     re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)"),
     # 阈值/范围置值: "模拟发送CCU_ExtAmbT ＞ 85℃" / "CCU_x >= 0" / "CCU_x < 5"
     re.compile(r"[A-Za-z_][A-Za-z0-9_]*\s*(?:＞|≥|≧|＜|≤|≦|>=|<=|>|<)\s*-?\d+(?:\.\d+)?"),
-    # 取消置值: "1.CCU_x = ≠0x2"
-    re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*≠"),
+    # 取消置值: "1.CCU_x = ≠0x2" / "2.BMS_PackFireAlarm≠ 0x1"(≠ 直接接在信号名后)
+    re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=?\s*≠"),
     # 报文超时/丢失: "报文0x18FF0F19超时<200ms" / "空调报文18FF0F19丢失或超时"(无0x前缀)
     re.compile(r"报文\s*(?:0[xX])?[0-9A-Fa-f]{8}.*(?:超时|丢失)"),
     # 报文超时(无报文ID写法): "2.报文超时＜TMsg_Cyclex10（1000ms）" / "3.报文超时≥ 1000ms" / "18F34ED0报文超时＜5000ms"
@@ -551,6 +551,36 @@ def _step_fingerprint_no_detail(st: dict) -> tuple:
     return (st.get("op", ""), norm(act), norm(exp))
 
 
+def _neq_send_value(act: str, m_cancel) -> int:
+    """'信号 ≠ N' / '信号 ≠ N1/N2/N3' 取一个"不在排除集合内"的值:
+    解析 ≠ 后的所有数值(支持 0x 和 / 、 或 空格分隔); 取 0 起第一个不在集合内的值;
+    集合为空(如 ≠?)默认 0。例: ≠1→0; ≠0→1; ≠0x1/0x2/0x3→0; ≠3/4/98/163→0"""
+    # 取 "≠" 之后紧跟的连续数值/分隔符片段
+    seg = ""
+    m_seg = re.search(r"≠\s*((?:0[xX][0-9A-Fa-f]+|\d+)(?:\s*(?:[/、,，]|或者?|或|和|\s)\s*(?:0[xX][0-9A-Fa-f]+|\d+))*)", act)
+    if m_seg:
+        seg = m_seg.group(1)
+    nums = set()
+    for t in re.findall(r"0[xX][0-9A-Fa-f]+|\d+", seg or ""):
+        try:
+            nums.add(int(t, 0))
+        except ValueError:
+            pass
+    if not nums and m_cancel is not None:
+        tok = None
+        if m_cancel.lastindex and m_cancel.lastindex >= 2:
+            tok = m_cancel.group(2)
+        if tok:
+            try:
+                nums.add(int(tok, 0))
+            except ValueError:
+                pass
+    v = 0
+    while v in nums:
+        v += 1
+    return v
+
+
 def convert_case(c: dict, module: str, seq_no: int,
                  dbc=None, dbc_out: dict = None,
                  ctx: ConversionContext = None,
@@ -591,10 +621,19 @@ def convert_case(c: dict, module: str, seq_no: int,
             m_loose = re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)", act_norm)
             if m_loose:
                 m = m_loose
-        m_cancel = re.match(r"\d+\.([\w]+)\s*=\s*≠", act_norm)
+        m_cancel = re.match(r"\d+\.([\w]+)\s*=?\s*≠\s*(0x[0-9A-Fa-f]+|\d+)?",
+                            act_norm)
         if not m_cancel:
-            m_cancel = re.search(r"设置?\s*([A-Za-z][\w]{2,})\s*=\s*≠", act) or \
-                (re.search(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*≠\s*(0x[0-9A-Fa-f]+|\d+)?", act) or None)
+            m_cancel = re.search(
+                r"设置?\s*([A-Za-z][\w]{2,})\s*=\s*≠\s*(0x[0-9A-Fa-f]+|\d+)?",
+                act) or re.search(
+                r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*≠\s*(0x[0-9A-Fa-f]+|\d+)?",
+                act)
+        if not m_cancel:
+            # 写法: "2.BMS_PackFireAlarm≠ 0x1" / "CCU_VehFltLvl ≠0x4" (≠ 前无 =)
+            m_cancel = re.search(
+                r"([A-Za-z_][A-Za-z0-9_]*)\s*≠\s*(0x[0-9A-Fa-f]+|\d+)?",
+                act_norm)
         # 阈值写法: "模拟发送CCU_ExtAmbT ＞ 85℃" / "CCU_x >= 5"
         m_thr = None if m else _THRESH_RE.search(act_norm)
         # 报文超时: 0x前缀或裸8位hex("空调报文18FF0F19丢失或超时")
@@ -755,8 +794,11 @@ def convert_case(c: dict, module: str, seq_no: int,
             if mn:
                 real = _normalize_signal(real, mn, ctx, dbc_out)
             if mn and real:
+                # "信号 ≠ N" → 发送与原值不同的具体值: N>0 时取 N-1(如 ≠1→0, ≠0x3→2);
+                # N=0(如 ≠0) 时取 1。不能一律发0(否则 "≠1" 会被误写成"发送0")
+                send_val = _neq_send_value(act, m_cancel)
                 steps_out.append({"op": "tx", "action": act, "msg": mn,
-                                  "signal": real, "value": 0,
+                                  "signal": real, "value": send_val,
                                   "expect": exp or "取消弹窗/报警音"})
                 last_tx_msg = mn
             else:
