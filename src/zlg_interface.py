@@ -31,8 +31,12 @@ python-can 无ZLG官方后端, 本模块用 ctypes 直接加载 zlgcan.dll。
   · InitCAN第三参必须传完整结构体指针, 传NULL会access violation;
   · USBCANFD系列 can_type 用 TYPE_CANFD=1（TYPE_CAN=0是老USBCAN-2E的）;
   · 波特率走 SetValue 属性而非时序寄存器, 且需先设 canfd_standard='0';
-  · 若 ZCAN_OpenDevice 返回0且无进程占用: 启动一次ZCANPRO上位机再关闭,
-    可复位被异常退出锁死的固件状态。
+  · 若 ZCAN_OpenDevice 返回0且无进程占用: 固件锁死 → 重插USB;
+  · StartCAN 失败后【本进程内】重试几乎总是继续失败(实测 8/8, >150秒不恢复),
+    而全新进程常能立刻成功 —— DLL/驱动进程内状态被 StartCAN 失败污染;
+    因此兜底是上层失败(rc=2)后换全新进程重跑(见 run_manager 自动重跑),
+    此处进程内重试只吸收偶发抖动;
+  · 测试期间勿同时开 ZCANPRO/ZXDoc 等上位机: 它们独占通道会让 OpenDevice 失败。
 
 dll查找顺序: cfg指定 → E:\\ZXDoc\\zlgcan.dll(x64) → E:\\ZCANPRO\\zlgcan.dll
 → PATH/工作目录 zlgcan.dll。64位Python必须配64位dll。
@@ -306,6 +310,7 @@ class ZlgCanBus:
         self.abit_sample = _num_or_none(abit_sample)
         self.dbit_sample = _num_or_none(dbit_sample)
         self.cooldown_s = float(cooldown_s or 0)  # 关闭后冷却秒数(0=不等待)
+        self._poisoned = False                    # StartCAN失败后本进程实例不可信
         try:
             self.retry_delays = tuple(float(x) for x in (retry_delays or ())
                                       ) or tuple(self.RETRY_DELAYS)
@@ -404,9 +409,12 @@ class ZlgCanBus:
     def open(self, retries: Optional[int] = None) -> None:
         """打开设备→ISO模式→波特率→InitCAN(TYPE_CANFD)→StartCAN（实测序列）
 
-        真机实测: 设备固件存在间歇性坏状态(约1~2分钟自愈), 表现为
-        StartCAN=0 —— 退避重试约20秒(1.5/3/6/10s)后快速失败并给出处理提示,
-        不再静默等待2分钟; 等待过程可被 request_cancel()(GUI"停止")打断。
+        真机实测: 设备固件存在间歇性坏状态(约1~2分钟自愈), 表现为 StartCAN=0。
+        进一步实测发现: StartCAN 失败后【本进程内】后续重试往往持续失败
+        (DLL/驱动进程内状态被污染), 而全新进程常能立刻成功 —— 所以原地退避
+        重试只作为"偶发抖动"的快速吸收(约20秒), 真正的兜底是上层失败后
+        重启测试进程重跑(覆盖固件自愈窗口), 见 run_manager 的自动重跑。
+        等待全程可被 request_cancel()(GUI"停止")打断。
         """
         if self._chn is not None:
             return
@@ -424,6 +432,11 @@ class ZlgCanBus:
         delays = list(self.retry_delays)
         if retries is not None:
             delays = delays[:max(1, int(retries))]
+        if self._poisoned:
+            # 本实例此前已因 StartCAN 失败进入坏状态: 原地重试无效, 直接单次尝试
+            log.warning("本进程此前已出现 StartCAN 失败(进程内状态已污染) — "
+                        "跳过退避重试, 直接单次尝试")
+            delays = delays[:1]
         total = len(delays)
         last_err: Optional[Exception] = None
         for attempt, delay in enumerate(delays, 1):
@@ -431,6 +444,7 @@ class ZlgCanBus:
                 raise ZlgCancelled("ZLG通道打开已取消")
             try:
                 self._open_once()
+                self._poisoned = False            # 打开成功: 清除坏状态标记
                 return
             except RuntimeError as e:
                 last_err = e
@@ -442,12 +456,20 @@ class ZlgCanBus:
                         raise ZlgCancelled("ZLG通道打开已取消")
         if _CANCEL.is_set():
             raise ZlgCancelled("ZLG通道打开已取消")
-        if last_err:
+        if last_err is not None:
+            # 本进程实例已因 StartCAN 失败进入坏状态(继续原地重试无效):
+            # 标记为不可信, 提示上层换全新进程重跑
+            self._poisoned = True
+            holders = _device_holders()
+            if holders:
+                advice = ("检测到占用进程(" + "；".join(holders)
+                          + ") — 请先关闭该程序后重试")
+            else:
+                advice = ("设备可能处于固件异常状态 — 请等待1~2分钟自愈, "
+                          "或重新插拔USB; 如 ZCANPRO/ZXDoc 等上位机正在运行请先关闭")
             raise RuntimeError(
                 f"{last_err} | 已重试{total}次(约{sum(delays):.0f}秒)仍失败: "
-                "设备可能处于固件异常状态 — 请等待1~2分钟自愈, "
-                "或重新插拔USB, 或打开一次ZCANPRO再关闭后重试; "
-                "仅验证用例流程可在运行配置中切换为 virtual 接口")
+                f"{advice}; 仅验证用例流程可在运行配置中切换为 virtual 接口")
         raise RuntimeError("open失败")
 
     def _open_once(self) -> None:
@@ -459,7 +481,7 @@ class ZlgCanBus:
             holders = _device_holders()
             other = _other_owner()
             hint = ("；".join(holders) if holders
-                    else "无可见占用进程(固件坏状态: 重插USB或开一次ZCANPRO再关闭)")
+                    else "无可见占用进程(固件坏状态: 请等待1~2分钟自愈或重插USB)")
             if other:
                 hint += f"；另一测试进程占用({other})"
             raise RuntimeError(
@@ -562,8 +584,8 @@ class ZlgCanBus:
                 if hints:
                     hint_txt = " | " + " | ".join(hints)
                 else:
-                    hint_txt = (" | 未发现占用进程(固件坏状态: 重插USB或开一次"
-                                "ZCANPRO再关闭)")
+                    hint_txt = (" | 未发现占用进程(固件坏状态: 请等待1~2分钟自愈"
+                                "或重插USB)")
                 self.close(record_ts=False)
                 check = ("CANFD标准/加速/波特率/采样点是否被设备支持"
                          if (is_fd_dev and self.fd)

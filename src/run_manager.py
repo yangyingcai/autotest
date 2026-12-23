@@ -368,13 +368,19 @@ class RunManager:
     # ---- run thread ----
     def _run_thread(self, req: RunRequest, proc: subprocess.Popen) -> None:
         """包装 _run_once: 测试子进程因"服务端仍持有CAN连接"导致通道打开失败时,
-        自动释放连接并重跑一次(静默, 对用户表现为运行成功)"""
+        自动释放连接并重跑(静默, 对用户表现为运行成功)"""
         with self.lock:
             self._conn_handover_retry = 0
-        self._run_once(req, proc)
+        self._run_once(req, proc,
+                       auto_retry_left=len(self.CAN_AUTO_RETRY_DELAYS))
+
+    #: 子进程因CAN通道打开失败(rc=2)退出后的重跑间隔(秒)。
+    #  真机实测: ZLG StartCAN 失败后本进程内重试无效, 且设备固件坏状态需
+    #  约1~2分钟自愈 —— 必须换全新进程并等过自愈窗口, 故用逐步拉长的退避。
+    CAN_AUTO_RETRY_DELAYS = (2.0, 6.0, 12.0, 20.0, 30.0, 30.0)
 
     def _run_once(self, req: RunRequest, proc: subprocess.Popen,
-                  auto_retry_left: int = 1) -> None:
+                  auto_retry_left: int = 0) -> None:
         pending_expects: list = []
         try:
             for raw in iter(proc.stdout.readline, b""):
@@ -448,21 +454,30 @@ class RunManager:
         self.log.push(f"(进程结束, 退出码 {rc})")
         self._unregister_pid(proc.pid)
         # 自动重跑: 子进程因CAN通道打开失败(rc=2)退出时, 释放服务端连接/清理占用,
-        # 等设备交接后重新执行本次测试(最多重试 auto_retry_left 次)
+        # 等待设备交接后【换全新进程】重跑。ZLG 实测 StartCAN 失败后本进程内
+        # DLL 状态已被污染(原地重试无效), 设备固件还需约1~2分钟自愈, 因此
+        # 用逐步拉长的退避(总和≈100秒)覆盖自愈窗口。
         if (rc == 2 and auto_retry_left > 0
                 and not self.shutting_down and not self.stopping):
             self.log.push(f"(CAN通道打开失败, 自动释放设备并重跑本次测试, 剩余重试 {auto_retry_left} 次)")
             retried = False
-            for attempt in range(auto_retry_left):
+            delays = self.CAN_AUTO_RETRY_DELAYS[-auto_retry_left:]
+            for attempt, delay in enumerate(delays):
                 try:
                     if self.on_before_run:
                         self.on_before_run()      # 释放服务端持有的CAN连接
                     self._cleanup_orphans()       # 清理残留占用
                 except Exception:                 # noqa: BLE001
                     pass
+                # 可被"停止"打断的分片等待(避免睡死 30s 无法停)
+                end = time.time() + delay
+                while time.time() < end and not self.stopping \
+                        and not self.shutting_down:
+                    time.sleep(0.2)
+                if self.stopping or self.shutting_down:
+                    break
                 try:
-                    time.sleep(1.5 + attempt)     # 设备交接/冷却等待(Close后需短暂时间)
-                    nproc = self._spawn(req)
+                    nproc = self._spawn(req)      # 全新子进程(摆脱进程内坏状态)
                 except Exception as e:            # noqa: BLE001
                     self.log.push(f"重跑启动失败: {e}")
                     continue

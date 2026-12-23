@@ -39,6 +39,9 @@ class CanSession:
         self._resume_after_run = False
         self._last_conn_ts = 0.0                   # 最近一次成功连接时间
         self._release_ts = 0.0                     # 最近一次因测试运行临时释放的时间
+        self._run_ended_ts = 0.0                   # 最近一次测试结束(空闲)时间
+        self.reconnect_delay_s = 5.0               # 测试结束后自动重连的宽限期(秒)
+        self._pending_cancel = threading.Event()   # 置位=取消尚未执行的后台重连
         self.on_connected = None                   # 连接成功后回调(用于清除过期的错误横幅)
 
     # ---- 配置 ----
@@ -75,10 +78,14 @@ class CanSession:
     def connect(self, iface: str = "zlg", ch: str = "0",
                 bitrate: str = "500000", dbitrate: str = "",
                 protocol: str = "", canfd_standard: str = "", brs=None,
-                abit_sample=None, dbit_sample=None) -> dict:
+                abit_sample=None, dbit_sample=None,
+                _auto: bool = False) -> dict:
         with self.lock:
             if self._tx is not None:
                 return {"ok": True, "connected": True, **self.status()}
+            if _auto and self._pending_cancel.is_set():
+                return {"ok": False, "connected": False,
+                        **{**self.status(), "error": "cancelled"}}
             self.connecting = True
             self.error = ""
         try:
@@ -106,27 +113,44 @@ class CanSession:
             with self.lock:
                 self.connecting = False
                 self.error = str(e)
-                self.want_connected = False
+                if not _auto:                      # 自动重连失败不覆盖用户的"已连接"期望
+                    self.want_connected = False
             log.warning("CAN设备连接失败: %s", e)
             return {"ok": False, "connected": False, "error": str(e),
                     **self.status()}
         with self.lock:
-            self._tx = tx
-            self.connecting = False
-            self.error = ""
-            self.want_connected = True
-            self._last_conn_ts = time.time()
-            can = cfg["can"]
-            self.params = {"iface": can.get("interface", iface),
-                           "ch": str(can.get("channel", ch)),
-                           "bitrate": str(can.get("bitrate", bitrate)),
-                           "dbitrate": str(can.get("dbitrate") or ""),
-                           "protocol": "canfd" if can.get("fd") else "can",
-                           "canfd_standard": ("noniso" if can.get("canfd_standard")
-                                              else "iso"),
-                           "brs": bool(can.get("brs")),
-                           "abit_sample": can.get("abit_sample"),
-                           "dbit_sample": can.get("dbit_sample")}
+            if _auto and self._pending_cancel.is_set():
+                # 打开设备期间用户已发起新运行(要接管设备) → 本次自动重连作废
+                self.connecting = False
+                cancelled = True
+            else:
+                cancelled = False
+                self._tx = tx
+                self.connecting = False
+                self.error = ""
+                self.want_connected = True
+                if not _auto:
+                    self._pending_cancel.clear()   # 手动连接成功: 清旧取消信号
+                self._last_conn_ts = time.time()
+                can = cfg["can"]
+                self.params = {"iface": can.get("interface", iface),
+                               "ch": str(can.get("channel", ch)),
+                               "bitrate": str(can.get("bitrate", bitrate)),
+                               "dbitrate": str(can.get("dbitrate") or ""),
+                               "protocol": "canfd" if can.get("fd") else "can",
+                               "canfd_standard": ("noniso" if can.get("canfd_standard")
+                                                  else "iso"),
+                               "brs": bool(can.get("brs")),
+                               "abit_sample": can.get("abit_sample"),
+                               "dbit_sample": can.get("dbit_sample")}
+        if cancelled:
+            try:
+                tx.shutdown()                      # 立即释放, 把设备留给测试子进程
+            except Exception:                      # noqa: BLE001
+                pass
+            log.info("CAN自动重连作废(新运行已接管设备)")
+            return {"ok": False, "connected": False,
+                    **{**self.status(), "error": "cancelled"}}
         log.info("CAN设备已连接: %s", self.params)
         if self.on_connected:
             try:
@@ -141,6 +165,7 @@ class CanSession:
             self._tx = None
             self.want_connected = False
             self._resume_after_run = False
+            self._pending_cancel.set()            # 同时取消待执行的后台重连
             self.error = ""
             self.connecting = False
         if tx is not None:
@@ -153,30 +178,58 @@ class CanSession:
 
     # ---- 与测试运行协同 ----
     def release_for_run(self) -> None:
-        """测试子进程启动前: 释放服务端持有的CAN连接(设备交给测试进程)"""
+        """测试子进程启动前: 释放服务端持有的CAN连接(设备交给测试进程)。
+        同时置位取消事件: 若上一次运行结束时排上的"后台自动重连"线程还没打开设备,
+        让它直接放弃 —— 否则它会和测试子进程抢同一个ZLG通道, 造成
+        "打开→关闭→打开"的设备反复操作, 触发固件 StartCAN=0 坏状态。"""
         with self.lock:
+            self._pending_cancel.set()            # 取消尚未执行的后台重连
+            if self.want_connected:
+                # 保持"运行后自动重连"意图: 即使上一轮 reconnect_after_run 已
+                # 把 _resume_after_run 消费掉(处于宽限期), 新运行结束后仍要恢复
+                self._resume_after_run = True
             tx = self._tx
-            if tx is None:
-                return
-            self._tx = None
-            self._resume_after_run = bool(self.want_connected)
-            self._release_ts = time.time()
-        try:
-            tx.shutdown()
-        except Exception:                          # noqa: BLE001
-            pass
-        log.info("测试运行: 临时释放CAN连接(结束后自动重连)")
+            if tx is not None:
+                self._tx = None
+                self._release_ts = time.time()
+        if tx is not None:
+            try:
+                tx.shutdown()
+            except Exception:                      # noqa: BLE001
+                pass
+            log.info("测试运行: 临时释放CAN连接(结束后自动重连)")
 
     def reconnect_after_run(self) -> None:
-        """测试结束且无排队: 若之前为已连接状态, 后台自动重连"""
+        """测试结束且无排队: 若之前为已连接状态, 后台自动重连。
+
+        宽限期(reconnect_delay_s): 用户很可能在停止后立刻再运行(手动重试/换用例)。
+        若一结束就自动打开ZLG设备, 下一次运行的 release_for_run 会立刻把它关掉,
+        形成"打开→关闭→打开"—— 正是 ZLG 固件 StartCAN=0 坏状态的触发条件。
+        因此先等一个宽限期, 期间若被 release_for_run 取消(置位 _pending_cancel)
+        就不重连, 把设备留给即将启动的测试子进程。"""
         with self.lock:
             if not (self._resume_after_run and self.want_connected) \
                     or self._tx is not None:
                 return
-            self._resume_after_run = False
+            self._pending_cancel.clear()           # 新一轮重连: 清掉旧取消信号
             params = dict(self.params)
-        threading.Thread(target=lambda: self.connect(**params),
-                         daemon=True, name="can-reconnect").start()
+        self._run_ended_ts = time.time()
+        wait = float(self.reconnect_delay_s or 0)
+
+        def _worker():
+            if wait > 0 and self._pending_cancel.wait(wait):
+                log.info("CAN自动重连已取消(有新的测试运行要接管设备)")
+                return
+            with self.lock:
+                if self._pending_cancel.is_set() or self._tx is not None:
+                    return
+                if not self.want_connected:
+                    return
+                self._resume_after_run = False     # 真正执行重连才消费恢复意图
+            self.connect(_auto=True, **params)
+
+        threading.Thread(target=_worker, daemon=True,
+                         name="can-reconnect").start()
 
     def status(self) -> dict:
         with self.lock:

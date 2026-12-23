@@ -16,7 +16,7 @@
 | **xlsx用例导入** | [src/xlsx_importer.py](src/xlsx_importer.py) | 解析多 sheet xlsx → 框架步骤（项目别名/矩阵/DBC 信号兜底），按“自动化=否”过滤，步骤去重，用例 ID 取“用例唯一标识符”，`≠`/`= =` 等写法归一，无定义 tx 降级人工；生成 `cases/imported_*.yaml`、转换预检报告并归档旧快照 |
 | **结果回填** | [src/xlsx_report.py](src/xlsx_report.py) | 运行结束后将 P/F 写回上传的源 xlsx，并生成 `reports/report_<时间戳>_cases.xlsx`（含“测试结果明细”sheet），可从历史报告表下载 |
 | **多项目档案** | [src/project_profile.py](src/project_profile.py) + [projects/](projects/) | 数据源、模块白名单、弹窗规则、转换规则、报告保留策略全部项目化；`registry.yaml` 已注册 `xcmg_e20` / `xeazon` |
-| **CAN 会话与排队** | [src/can_session.py](src/can_session.py) + [src/run_manager.py](src/run_manager.py) | GUI 独立连接/断开 CAN；运行前释放已有连接、结束且队列空时自动重连；多人共享时 FIFO 排队、归属人判定、通道占用失败自动重跑一次 |
+| **CAN 会话与排队** | [src/can_session.py](src/can_session.py) + [src/run_manager.py](src/run_manager.py) | GUI 独立连接/断开 CAN；运行前释放已有连接、结束且队列空时（宽限期后）自动重连；多人共享时 FIFO 排队、归属人判定、通道占用失败自动换新进程重跑（退避覆盖ZLG固件自愈窗口） |
 | **ZLG CAN后端** | [src/zlg_interface.py](src/zlg_interface.py) | 周立功多型号适配（USBCANFD-200U/100U/MINI、USBCAN-2E-U、USBCAN2，共 7 个接口名）：ctypes 直调 zlgcan.dll，支持经典 CAN 与 CANFD；真机已验证收发 |
 | **cluster采集源** | [src/cluster_capture.py](src/cluster_capture.py) | 仪表Linux内部抓屏：adb→telnet→dd fb0→NFS→adb pull 链路真机验证可用（写入彩条可完整读回）。⚠️当前Kanzi HMI走GPU scanout不写fb0故平时黑屏，BSP开放fbdev镜像后零改动生效——见向导§0.1 |
 | 画面采集层 | [src/ui_capture.py](src/ui_capture.py) | 四源抽象：`screen`(mss屏幕)、`camera`(HDMI采集卡UVC)、`cluster`(仪表内部抓屏)、`image`(静态图回放——离线调试真机代码路径) |
@@ -329,8 +329,9 @@ python src/zlg_interface.py --channel 0 [--dll E:\ZXDoc\zlgcan.dll] [--diag]
 - 接口名与型号：`zlg`/`zlg_usbcanfd`(USBCANFD-200U)、`zlg_usbcanfd_100u`、`zlg_usbcanfd_mini`、`zlg_2eu`/`zlg_usbcan2eu`(USBCAN-2E-U)、`zlg_usbcan2`(USBCAN2)；GUI 下拉提供前三种常用组合（200U / 2E-U / USBCAN2）；
 - FD 设备初始化：CANFD 标准(`canfd_standard`，0=ISO / 1=非ISO，必须最先设) → 仲裁段波特率(`canfd_abit_baud_rate`) → 仲裁域采样点(`canfd_abit_sample_position`，best-effort) → `InitCAN(TYPE_CANFD)` → `StartCAN`；**CANFD 模式会设置数据段波特率** `canfd_dbit_baud_rate`（1/2/4/5 Mbps，8M 会 StartCAN 失败；加速=否时=仲裁段波特率）及数据域采样点(`canfd_dbit_sample_position`，仅加速开，best-effort)；采样点仅在 CANFD 模式设置（经典 CAN 模式由时序表决定，不调用该属性）；采样点属性在部分固件/DLL 上不存在，设置失败仅告警并使用设备默认值，不阻断连接；经典 CAN 设备走 `TYPE_CAN` + SJA1000 时序寄存器表，不支持 CANFD，且非时序表内波特率会明确报错（不再静默按 500k 打开）；
 - dll 查找顺序：`can.zlg.dll_path` → `E:\ZXDoc\zlgcan.dll` → `E:\ZCANPRO\zlgcan.dll` → PATH；
-- **固件间歇性坏状态**：真机实测设备会偶发进入约1~2分钟自愈的坏状态（表现为 `StartCAN=0`）。`open()` 内置退避重试（默认 1.5/3/6/10s ≈20s，可在 `can_config.yaml: can.zlg.retry_delays` 调长）自动吸收；关闭后 3 秒冷却（`can.zlg.cooldown_s`）。若持续失败：重插 USB，或启动一次 ZCANPRO 上位机再关闭；
+- **固件间歇性坏状态**：真机实测设备会偶发进入约1~2分钟自愈的坏状态（表现为 `StartCAN=0`）。实测进一步发现：`StartCAN` 失败后**本进程内**后续重试往往持续失败（DLL/驱动进程内状态被污染），而**全新进程**常能立刻成功。因此采用两段策略：① `open()` 内置退避重试（默认 1.5/3/6/10s ≈20s，可在 `can_config.yaml: can.zlg.retry_delays` 调整）吸收偶发抖动；② 测试子进程因通道打开失败（`rc=2`）退出后，服务端释放设备并**换全新进程重跑**，退避逐步拉长（`run_manager.CAN_AUTO_RETRY_DELAYS` 默认 2/6/12/20/30/30s，总和≈100s）以覆盖固件自愈窗口；关闭后 3 秒冷却（`can.zlg.cooldown_s`）。若持续失败：重插 USB 或等待 1~2 分钟自愈；**注意：不要在测试期间同时打开 ZCANPRO/ZXDoc 等上位机占用同一通道**（会直接导致 `ZCAN_OpenDevice` 失败，占用线索会出现在错误信息里）；
 - GUI 连接失败不再弹阻塞框，改状态行红字提示；失败信息附带占用线索（ZCANPRO 等进程 / 另一测试进程 PID / 无占用=固件坏状态），页面提供 `⟳ 重试上次运行`；
+- **停止后立刻再运行**：此前"测试结束空闲→服务端自动重连 CAN"会在用户接着点运行时立刻释放重连，形成 `打开→关闭→打开` 的设备反复操作（ZLG 固件叫坏的触发条件之一）。现自动重连加宽限期（`can_session.reconnect_delay_s` 默认 5s），期间有新运行接管则取消重连，把设备直接留给测试子进程；
 - 排障记录详见 zlg_interface.py 文件头注释（InitCAN空指针会access violation、can_type语义、dll位数匹配等）。
 
 ### 8.2 一键流程
@@ -371,7 +372,7 @@ python src/zlg_interface.py --channel 0 [--dll E:\ZXDoc\zlgcan.dll] [--diag]
 | 现象 | 原因 → 处置 |
 |------|------------|
 | check-bus rx_frames=0 | 终端电阻/接线/波特率 → 120Ω×2、查CAN_H/L、确认500k |
-| ZLG StartCAN失败/间歇打不开 | ① 单次打开内先 ResetCAN+StartCAN 重试一次; ② 退避重试默认 1.5/3/6/10s≈20秒快速失败(可被"停止"打断), 可在 `can_config.yaml: can.zlg.retry_delays` 调长以自动等自愈; ③ 失败信息会附带占用线索(ZCANPRO等进程 / 另一测试进程PID / 无占用=固件坏状态); ④ 页面顶部红色横幅显示重试进度, 失败后提供 **⟳ 重试上次运行** 按钮(参数不变一键重跑)与"查看运行日志"; ⑤ 关闭后 3 秒冷却(`can.zlg.cooldown_s`); ⑥ 诊断命令 `python src/zlg_interface.py --diag`(查占用进程+单次打开测试); 持续失败: 等1~2分钟自愈/重插USB/开一次ZCANPRO再关, 或运行配置切 virtual 仅验证用例流程 |
+| ZLG StartCAN失败/间歇打不开 | ① 单次打开内先 ResetCAN+StartCAN 重试一次; ② 进程内退避重试默认 1.5/3/6/10s≈20秒快速失败(可被"停止"打断), 可在 `can_config.yaml: can.zlg.retry_delays` 调整; ③ 实测 StartCAN 失败后**本进程内重试几乎无效**(DLL进程内状态被污染), 故测试子进程失败(rc=2)后由服务端释放设备并**换全新进程重跑**, 退避总和≈100秒(`run_manager.CAN_AUTO_RETRY_DELAYS`), 覆盖固件1~2分钟自愈; ④ 失败信息附占用线索(ZCANPRO等进程 → 先关该程序 / 另一测试进程PID / 无占用=固件坏状态); ⑤ 页面顶部红色横幅显示重试进度, 失败后提供 **⟳ 重试上次运行** 按钮与"查看运行日志"; ⑥ 关闭后 3 秒冷却(`can.zlg.cooldown_s`), 停止后自动重连有5秒宽限期(期间新运行则取消重连, 避免设备反复开关); ⑦ 诊断命令 `python src/zlg_interface.py --diag`(查占用进程+单次打开测试); 持续失败: 等1~2分钟自愈/重插USB, 或运行配置切 virtual 仅验证用例流程. **勿在测试期间开 ZCANPRO/ZXDoc 占用同一通道** |
 | ZLG ZCAN_OpenDevice=0且无进程占用 | 固件锁死 → 重插USB（软件复位手段有限） |
 | check-bus 采集失败 | source配错/采集卡未识别 → `--calibrate`逐项查, camera模式试遍 index 0~3 |
 | OCR永远检不到弹窗 | Tesseract缺chi_sim / ROI偏移 → `tesseract --list-langs`确认; 去掉roi_hint回落整屏 |
@@ -486,7 +487,7 @@ projects/<新项目>/
 - 运行中再次提交 → 进入 FIFO 队列（`config/server.yaml: queue.enabled/max_len`），当前测试子进程真正退出后才启动下一条（防止CAN设备冲突）；排队者可在页面取消自己的排队。
 - 停止/步骤判定/用例判定仅归属人可操作，其他人返回 `NOT_OWNER`；管理员可传 `X-Admin-Token`（`--admin-token` 或 `IC_AUTOTEST_ADMIN_TOKEN`）强制操作。
 - 运行/排队期间禁止导入、上传DBC/矩阵、修改信号修正、切换/新建项目（返回 409 `READ_ONLY_DURING_RUN`/`BUSY`）。
-- **CAN 连接与停止**：GUI 主页 `🔌 连接` / `⏻ 断开` 由 `can_session.py` 独立管理；运行前服务端先释放已连接设备，结束且队列空时自动重连。运行中点 `⏻ 断开` 或用例级确认点 `■ 停止测试`，子进程优雅退出并关闭 ZLG 设备（超时强杀）；`runtime/run_pids/` 中的残留进程与失效占用标记在服务启动时、每次新运行前自动清理（空闲时点 `⏻ 断开` 仅关闭当前连接）。通道打开失败（`rc=2`）会释放设备并自动重跑一次。
+- **CAN 连接与停止**：GUI 主页 `🔌 连接` / `⏻ 断开` 由 `can_session.py` 独立管理；运行前服务端先释放已连接设备，结束且队列空时（宽限期 `reconnect_delay_s` 默认5秒后）自动重连（期间有新运行则取消重连，避免ZLG设备反复开关）。运行中点 `⏻ 断开` 或用例级确认点 `■ 停止测试`，子进程优雅退出并关闭 ZLG 设备（超时强杀）；`runtime/run_pids/` 中的残留进程与失效占用标记在服务启动时、每次新运行前自动清理（空闲时点 `⏻ 断开` 仅关闭当前连接）。通道打开失败（`rc=2`）会释放设备并换全新进程重跑（退避总和≈100秒，覆盖ZLG固件1~2分钟自愈窗口）。
 - **通过后自动下一条**：模块视图点 `▶ 运行该模块全部` / `▶ 运行本组(N)` / 单条 `▶` 时，会把该用例及其后（同模块、按显示顺序）的用例一并放入本次运行（日志显示 `用例进度 i/N`）；用例级确认点 `✓ 通过(下一条)` 后自动开始下一条，`✗ 失败(下一条)` 同样继续，`↻ 重试本条` 重跑当前，`■ 停止测试` 结束整批；判定弹窗有虚线箭头指向当前用例卡片并高亮/自动滚动。
 
 ### 12.4 多实例部署（多台架）

@@ -576,6 +576,56 @@ class TestZlgRetry(unittest.TestCase):
             self.z._clear_owner()
         self.assertFalse(os.path.exists(self.z._OWNER_FILE))
 
+    def test_poisoned_flag_after_exhausted(self):
+        """重试耗尽后标记 _poisoned(本进程DLL状态已污染, 上层应换新进程重跑)"""
+        bus = self.z.ZlgCanBus(cooldown_s=0)
+        self.assertFalse(bus._poisoned)
+
+        def fake_open():
+            raise RuntimeError("ZCAN_StartCAN失败")
+
+        bus._open_once = fake_open
+        with self.assertRaises(RuntimeError):
+            bus.open(retries=2)
+        self.assertTrue(bus._poisoned)
+
+    def test_exhausted_message_no_zcanpro_advice(self):
+        """无占用进程时不再建议"打开一次ZCANPRO"(会误导去找上位机)"""
+        bus = self.z.ZlgCanBus(cooldown_s=0)
+        orig = self.z._device_holders
+        self.z._device_holders = lambda: []
+        try:
+            def fake_open():
+                raise RuntimeError("ZCAN_StartCAN失败")
+
+            bus._open_once = fake_open
+            with self.assertRaises(RuntimeError) as cm:
+                bus.open(retries=1)
+            msg = str(cm.exception)
+            self.assertIn("固件异常状态", msg)
+            self.assertNotIn("打开一次ZCANPRO", msg)
+            self.assertIn("重新插拔USB", msg)
+        finally:
+            self.z._device_holders = orig
+
+    def test_exhausted_message_with_holder(self):
+        """检测到占用进程时提示先关闭该程序"""
+        bus = self.z.ZlgCanBus(cooldown_s=0)
+        orig = self.z._device_holders
+        self.z._device_holders = lambda: ["ZCANPRO"]
+        try:
+            def fake_open():
+                raise RuntimeError("ZCAN_OpenDevice失败")
+
+            bus._open_once = fake_open
+            with self.assertRaises(RuntimeError) as cm:
+                bus.open(retries=1)
+            msg = str(cm.exception)
+            self.assertIn("检测到占用进程", msg)
+            self.assertIn("ZCANPRO", msg)
+        finally:
+            self.z._device_holders = orig
+
     def test_device_model_compat(self):
         z = self.z
         self.assertEqual(z.DEVICE_TYPES["USBCAN-2E-U"], 21)
@@ -1205,6 +1255,7 @@ class TestCanSession(unittest.TestCase):
     def test_release_and_reconnect(self):
         from can_session import CanSession
         cs = CanSession(rt.CODE_ROOT)
+        cs.reconnect_delay_s = 0.05          # 测试中缩短重连宽限期
         try:
             cs.connect(iface="virtual", ch="0", bitrate="500000", dbitrate="")
             cs.release_for_run()                  # 测试开始: 释放设备
@@ -1216,6 +1267,79 @@ class TestCanSession(unittest.TestCase):
                     break
                 time.sleep(0.05)
             self.assertTrue(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
+    def test_reconnect_cancelled_by_new_run(self):
+        """停止后立刻再运行: 宽限期内的自动重连应被取消, 不与测试子进程抢设备"""
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        cs.reconnect_delay_s = 30.0           # 宽限期很长, 确保不会真去连
+        try:
+            cs.connect(iface="virtual", ch="0", bitrate="500000", dbitrate="")
+            cs.release_for_run()
+            cs.reconnect_after_run()          # 排上后台自动重连(等30s)
+            time.sleep(0.1)
+            self.assertFalse(cs.status()["connected"])
+            cs.release_for_run()              # 新运行接管: 取消待执行的重连
+            self.assertTrue(cs._pending_cancel.is_set())
+            time.sleep(0.2)
+            self.assertFalse(cs.status()["connected"])
+            self.assertEqual(cs.status()["error"], "")
+        finally:
+            cs.disconnect()
+
+    def test_reconnect_delay_default_positive(self):
+        """自动重连默认要有宽限期(避免停止后立刻再运行导致设备反复开关)"""
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        self.assertGreater(cs.reconnect_delay_s, 0)
+        self.assertLessEqual(cs.reconnect_delay_s, 10)
+
+    def test_auto_connect_refused_when_cancelled(self):
+        """自动重连(_auto=True)在取消信号已置位时直接放弃, 不打开设备"""
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        try:
+            cs._pending_cancel.set()
+            res = cs.connect(iface="virtual", ch="0", bitrate="500000",
+                             dbitrate="", _auto=True)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res.get("error"), "cancelled")
+            self.assertFalse(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
+    def test_disconnect_cancels_pending_reconnect(self):
+        """手动断开应同时取消待执行的后台自动重连"""
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        cs.reconnect_delay_s = 30.0
+        try:
+            cs.connect(iface="virtual", ch="0", bitrate="500000", dbitrate="")
+            cs.release_for_run()
+            cs.reconnect_after_run()
+            time.sleep(0.05)
+            cs.disconnect()
+            self.assertTrue(cs._pending_cancel.is_set())
+            self.assertFalse(cs._resume_after_run)
+            time.sleep(0.15)
+            self.assertFalse(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
+    def test_release_for_run_preserves_resume_intent(self):
+        """宽限期内被新运行取消后, 新运行结束仍应自动重连(恢复意图不丢失)"""
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        cs.reconnect_delay_s = 30.0
+        try:
+            cs.connect(iface="virtual", ch="0", bitrate="500000", dbitrate="")
+            cs.release_for_run()
+            cs.reconnect_after_run()          # 进入宽限期
+            cs.release_for_run()              # 新运行接管(取消本轮重连)
+            self.assertTrue(cs._resume_after_run)   # 恢复意图保留
+            self.assertTrue(cs.want_connected)
         finally:
             cs.disconnect()
 
@@ -1638,10 +1762,12 @@ class TestStepConfirmPrompt(unittest.TestCase):
 
 
 class TestCanBusyAutoRetry(unittest.TestCase):
-    """测试子进程因CAN通道未打开(rc=2)退出时, 服务端自动释放连接并重跑一次"""
+    """测试子进程因CAN通道未打开(rc=2)退出时, 服务端自动释放连接并换新进程重跑"""
 
     def test_auto_retry_on_can_busy(self):
         rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        # 测试中缩短退避(生产默认总和≈100s覆盖ZLG固件自愈窗口)
+        rm.CAN_AUTO_RETRY_DELAYS = (0.05, 0.05)
         calls = {"n": 0, "before": 0}
 
         def fake_spawn(req):
@@ -1662,6 +1788,39 @@ class TestCanBusyAutoRetry(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(calls["n"], 2)          # 自动重跑一次
         self.assertGreaterEqual(calls["before"], 2)
+        rm.shutdown()
+
+    def test_auto_retry_delays_cover_heal_window(self):
+        """自动重跑退避总和需覆盖 ZLG 固件 1~2分钟自愈窗口"""
+        total = sum(RunManager.CAN_AUTO_RETRY_DELAYS)
+        self.assertGreaterEqual(total, 80.0)
+        self.assertEqual(RunManager.CAN_AUTO_RETRY_DELAYS,
+                         tuple(sorted(RunManager.CAN_AUTO_RETRY_DELAYS)))
+
+    def test_auto_retry_exhausted_reports_error(self):
+        """所有重跑都失败(rc=2) → 最终给出错误横幅, 不会无限重试"""
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        rm.CAN_AUTO_RETRY_DELAYS = (0.02, 0.02)
+        calls = {"n": 0}
+
+        def fake_spawn(req):
+            calls["n"] += 1
+            p = FakeProc(["[错误] CAN通道打开失败: ZCAN_StartCAN失败 channel=0"])
+            p.returncode = 2
+            p.release.set()
+            return p
+
+        rm._spawn = fake_spawn
+        rm.submit(RunRequest(run_id=rm.new_run_id(), project_id="p",
+                             owner_id="A", owner_label="A"))
+        for _ in range(200):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        self.assertEqual(calls["n"], 1 + len(rm.CAN_AUTO_RETRY_DELAYS))
+        s = rm.snapshot("A", 0)
+        self.assertIn("通道打开失败", s["last_error"])
+        self.assertFalse(s["running"])
         rm.shutdown()
 
 
