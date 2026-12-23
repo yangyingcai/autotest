@@ -19,8 +19,9 @@ sheet自动识别: 跳过封面/相关说明/测试清单等非用例sheet;
 
 步骤文本→op映射与ALIAS复用generate_from_xlsx。
 步骤"可模拟"判定: 信号置值/取消/报文超时/IGN; 其余(OK键/故障列表/蜂鸣等)→人工点。
-自动化列: 表头区识别"自动化/是否自动化"列(如v3.7模板M列 是/否),
-         有取值时仅提取"是"的用例; 旧模板该列为空则不过滤。
+自动化列: 表头区识别"自动化/是否自动化"列(如v3.7模板M列 是/否);
+         不再按该列过滤 —— 全部用例都转换(自动化=否 的也转换,
+         不可模拟的步骤自动转人工验证点)。
 """
 from __future__ import annotations
 
@@ -661,10 +662,17 @@ def convert_case(c: dict, module: str, seq_no: int,
                     "manual_point", "无自动可模拟操作, 转人工验证", exp)
             continue
 
-        if m_ign_off:
-            steps_out.append({"op": "ign_off", "action": act, "expect": exp})
-        elif m_ign_on:
-            steps_out.append({"op": "ign_on", "action": act, "expect": exp})
+        if m_ign_off or m_ign_on:
+            # 同一步里还带信号置值(如 "IG OFF && BDM_VehLockSt ==1:Locked"、
+            # "配置字：ABSCtrlrCfg ==01:科密，整车上电") → 先发信号, 再切 IGN
+            extra = _build_tx_steps(act, act_norm, exp, pre_sigs, ctx, dbc_out)
+            if extra:
+                steps_out.extend(extra)
+                last_tx_msg = extra[-1].get("msg") or last_tx_msg
+            if m_ign_off:
+                steps_out.append({"op": "ign_off", "action": act, "expect": exp})
+            else:
+                steps_out.append({"op": "ign_on", "action": act, "expect": exp})
         elif m_t_less or m_t_over or m_to:
             # 报文超时/丢失: 停发报文模拟
             #   ＜/≤ 阈值: 停发时长 = 阈值×0.6(不触发被测件超时判定, 保持原显示)
@@ -915,7 +923,7 @@ def _archive_old_imports(out_dir: str, archive_dir: str,
 
 
 def import_xlsx(xlsx_path: str, out_dir: str = None,
-                only_simulatable: bool = True, dbc_path: str = None,
+                only_simulatable: bool = False, dbc_path: str = None,
                 ctx: ConversionContext = None,
                 archive_dir: str = None, keep_snapshots: int = 0,
                 precheck_dir: str = None) -> dict:
@@ -939,21 +947,18 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
     dbc = ctx.dbc
     out, skipped, precheck = [], [], []
     skipped_auto = 0
+    auto_no_converted = 0          # 自动化=否 但仍被转换的用例数(不再过滤)
     modules: Dict[str, int] = {}
     dbc_msgs: Dict[str, dict] = {}                # 导入产物需要的报文定义
     seq = 0
     used_ids: Dict[str, int] = {}                  # 用例ID去重: uid重复时追加序号
     for module, cases in sheet_cases.items():
-        # 自动化列有取值时, 只提取"自动化=是"的用例(旧模板该列为空→不过滤)
-        has_auto = any(c.get("automated") in ("yes", "no") for c in cases)
+        # 不再按"自动化"列过滤: 全部用例都转换(自动化=否 的也转换;
+        # 无法模拟的步骤在 convert_case 里自动转人工验证点)
         for c in cases:
             seq += 1
-            if has_auto and c.get("automated") != "yes":
-                skipped_auto += 1
-                reason = ("自动化=否(非自动化用例)" if c.get("automated") == "no"
-                          else "自动化列未标记")
-                skipped.append((c.get("name", f"用例{seq}"), reason))
-                continue
+            if c.get("automated") == "no":
+                auto_no_converted += 1
             try:
                 cc = convert_case(c, module, seq, dbc, dbc_msgs,
                                   ctx=ctx, precheck=precheck)
@@ -1042,8 +1047,8 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
     header = (f"# 由xlsx导入生成: {os.path.basename(xlsx_path)}\n"
               f"# 导入时间: {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
               f"# 模块(sheet): {', '.join(sheet_cases)}\n"
-              f"# 用例数: {len(out)} (跳过{len(skipped)}条, "
-              f"其中自动化=否 {skipped_auto}条)\n"
+              f"# 用例数: {len(out)} (跳过{len(skipped)}条; "
+              f"自动化=否 {auto_no_converted}条也已转换)\n"
               f"# DBC兜底报文: {len(msgs_yaml)}个 ← "
               f"{os.path.basename(dbc_path) if dbc_path else '-'}\n")
     payload = {"cases": out,
@@ -1066,6 +1071,7 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
         "imported": len(out),
         "skipped": len(skipped),
         "skipped_auto": skipped_auto,
+        "auto_no_converted": auto_no_converted,
         "degraded": n_degraded,
         "by_reason": by_reason,
         "total_items": len(precheck),
@@ -1098,6 +1104,7 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
         "imported": len(out),
         "skipped": skipped,
         "skipped_auto": skipped_auto,
+        "auto_no_converted": auto_no_converted,
         "total_auto_ops": total_auto,
         "total_manual_points": total_manual,
         "modules": module_counts,

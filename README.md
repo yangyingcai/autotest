@@ -167,7 +167,7 @@ python src/gui_server.py --stop  # 优雅停止（停止测试→断开 CAN→�
 | **项目与数据源** | 顶栏项目下拉切换/`＋` 新建项目（运行或排队中禁止切换）；主页三个独立上传框：`📄 DBC 文件上传`（信号比对基准）、`📊 CAN 矩阵上传`（.json/.xlsx 表头自动识别）、`📂 测试用例导入`（.xlsx 多 sheet → `cases/imported_*.yaml`）；导入后提示导入条数、跳过（含“自动化=否”）、自动操作/人工点、归档份数，并可展开“转换预检”明细 |
 | 运行配置 | CAN 接口 `zlg / zlg_2eu / zlg_usbcan2 / virtual`、**协议 CAN/CAN FD**、**仲裁域波特率**（参照 ZCANPRO 预设 1M/800k/500k/250k/125k/100k/50k，可自定义 kbps）与**采样点%**（支持 70/75/80/85/87.5/90 等主流值）、**高级参数折叠区**（CANFD 标准 ISO/非ISO、**CANFD 加速 BRS 是/否**、**数据域波特率** 500k/1M/2M/3M/4M/5M 或自定义、数据域采样点%）、通道、模式（半自动/全自动模拟闭环/全自动 OCR），下方实时显示配置摘要（如 `CAN FD · ISO · 仲裁 500kbps@80% · 数据 2Mbps@80% · BRS 开`）；经典设备自动锁定为 CAN；CANFD 参数无需先切协议（修改任一 CANFD 项会自动切换为 CAN FD），加速=否时数据域=仲裁域；`🔌 连接` / `⏻ 断开` 独立管理 CAN 会话（运行中点击“断开”即停止测试并释放设备），状态行显示连接结果，失败不弹阻塞框并可 `⟳ 重试上次运行` |
 | 运行入口 | 顶栏 `📋 全部功能` 或“仪表功能”模块按钮进入模块视图；模块视图 `▶ 运行该模块全部`、用例卡片 `▶ 运行本组(N)` / 单条 `▶`；主页无“开始/停止”按钮 |
-| **用例级确认（半自动模式）** | 每条用例执行后弹确认框 → `✓ 通过(下一条) / ✗ 失败(下一条) / ↻ 重试本条 / ■ 停止测试`，弹窗用虚线箭头指向对应用例卡片并高亮/自动滚动 |
+| **用例级确认（半自动模式）** | 每条用例执行后弹确认框 → `✓ 通过(下一条) / ✗ 失败(下一条) / ↻ 重试本条 / ■ 停止测试`，弹窗用虚线箭头指向对应用例卡片并高亮/自动滚动；**弹窗期间暂停CAN周期发送（停止自动测试），判定提交后恢复** |
 | 步骤级确认 | 半自动下步骤验证逐条人工判定：`✓ 符合 / ✗ 不符合 / → 跳过` |
 | **模块/用例视图** | 每条用例独立卡片，显示分组/变体、case_id、等级/类型/步数、前提/信号/伴随持续发送/弹窗文案、三列步骤与期望（序号 / 测试步骤 / 期望结果）；支持搜索；`✎` 可编辑步骤/期望/模拟信号（保存修改写入 `config/signal_overrides.yaml`，project 模式为 `projects/<id>/overrides.yaml`；可“恢复默认”，卡片显示“已修改”） |
 | 实时日志 / 历史报告 | 顶栏 `📜 运行日志` 打开日志视图：实时日志每秒增量刷新、着色；历史报告表列“时间/通过/模式/接口/结果xlsx”，点行打开 HTML，`📊` 下载 `report_<时间戳>_cases.xlsx` |
@@ -237,7 +237,7 @@ python src/main.py --loop 3
 
 **两种执行模式**：
 - **全自动**（默认）：信号模拟+画面检测+断言全自动化（需画面采集：camera/ocr/template）
-- **半自动 `--manual`**：框架只负责**信号模拟与步骤时序**（tx/stop_tx/resume_tx/ign/wait 自动执行），验证类步骤转控制台人工确认（打印期望结果 → 测试员看实机仪表屏 y/n 判定，120s 超时=n）。**无需任何画面采集**——Kanzi scanout 限制/无采集卡都不影响，真机测试可立即开展；报告 `ui_mode=manual`，人工判定记入步骤明细。
+- **半自动 `--manual`**：框架只负责**信号模拟与步骤时序**（tx/stop_tx/resume_tx/ign/wait 自动执行），验证类步骤转控制台人工确认（打印期望结果 → 测试员看实机仪表屏 y/n 判定，120s 超时=n）。**无需任何画面采集**——Kanzi scanout 限制/无采集卡都不影响，真机测试可立即开展；报告 `ui_mode=manual`，人工判定记入步骤明细。**判定弹窗（步骤级 符合/不符合、用例级 通过/失败）出现时暂停 CAN 周期发送（停止自动测试，总线静默、指示灯不再被持续驱动），提交判定后自动恢复发送**。
 
 | 手工用例类型 | 自动化时序（op原语） |
 |-------------|---------------------|
@@ -275,7 +275,7 @@ POPUP_RULES["CCU_VehFltLvl_Msg.CCU_VehFltLvl"] = {
    - `cluster` — 仪表 Linux 内部抓屏（adb→telnet→dd fb0→NFS→adb pull）；当前 Kanzi HMI 走 GPU scanout，fb0 抓黑屏，仅作预留链路；
    - `image` — 静态图回放，不接硬件即可调试 OCR/模板 检测代码路径；
 3. **弹窗识别**：`--ui ocr`（**弹窗文字池匹配**：画面文字与当前项目弹窗规则的文字做相似度比对，≥0.75 才判弹出——车速/时间等常显文字不会误报）或 `--ui template`（先 `prepare_templates.py --templates` 截模板）；
-4. **IGN 电源**：P类用例 `ign_off/ign_on` 由 [ign_power.py](src/ign_power.py) 驱动——`manual`(控制台人工确认，默认)/`relay`(USB串口继电器)/`psu`(程控电源SCPI)/`can`(CAN控电源柜)，`ign.enabled: true` 启用；
+4. **IGN 电源**：P类用例 `ign_off/ign_on` 由 [ign_power.py](src/ign_power.py) 驱动——`manual`(控制台人工确认)/`relay`(USB串口继电器, **COM口自动探测**)/`psu`(程控电源SCPI)/`can`(CAN控电源柜)，`ign.enabled: true` 启用。`relay` 支持 `protocol: ascii`(指令 `A<通道><动作>T`：A11T=继电器1开/A10T=继电器1关/A21T=继电器2开/A20T=继电器2关，模块应答 `OUT<通道> ON/OFF` 并校验)、`ab`、`modbus`；`ign.relay.channel` 选通道(KL15 默认接继电器2)，`port: auto` 逐个串口试发“关”指令探测继电器口；GUI 运行配置区有「IGN 电源 (KL15) 串口继电器」面板：串口/通道/指令 + `🔍 检测继电器` / `🔌 IG ON` / `⏻ IG OFF` / `💾 保存`（保存到 `config/can_config.yaml`）；ign 动作失败时步骤判 FAIL 并在 detail 写明原因；
 5. **OCR时序补偿**：真机OCR单帧识别 ~80-300ms，框架自动放宽容差（duration_tolerance→800ms、popup_settle→800ms），启动日志会打印补偿明细；
 6. **结果回填**：运行结束后自动写回上传 xlsx 的 P/F 列并生成 `report_<时间戳>_cases.xlsx`（见 §11）。
 
@@ -515,7 +515,7 @@ python scripts/build_portable.py      # 生成 dist/IC_AUTOTEST_PORTABLE/（约 
 - 产物：**`IC_AUTOTEST.exe`（唯一程序：双击=Web GUI 服务；GUI 内部以 `--executor` 启动自身作为测试执行器，无需第二个 exe）**、`_internal/`（含前端与依赖）、`config/`、`projects/`（全部项目档案）、`cases/`（最新导入 + 内置用例）、`uploads/cases/`、`reports/`、`runtime/`、`启动测试平台.html`、`启动测试平台.bat`、`停止测试平台.bat`、`使用说明.txt`。
 - 目标电脑**无需安装 Python**；整个目录即数据目录（拷贝目录即可迁移/备份）；压缩成 zip 发给对方解压后双击 exe 或 bat 即可。
 - **启动**：双击 `IC_AUTOTEST.exe` 或 `启动测试平台.bat`（同窗口前台运行，启动失败会打印原因并暂停；自动打开 `http://127.0.0.1:8600`，控制台显示局域网地址）。
-- **停止**：双击 `停止测试平台.bat`（等价 `IC_AUTOTEST.exe --stop`，优雅停止并释放 CAN），或直接关闭黑色控制台窗口；控制台中 `Ctrl+C` 被忽略，可用 `Ctrl+Pause/Break`。
+- **停止**：双击 `停止测试平台.bat`（等价 `IC_AUTOTEST.exe --stop`，优雅停止并释放 CAN），或直接关闭黑色控制台窗口（`SetConsoleCtrlHandler` 接管 `CTRL_CLOSE_EVENT`：先停测试子进程/断 CAN/释放实例锁再退出），或点页面右上角 `⏻ 关闭平台`；控制台中 `Ctrl+C` 被忽略，可用 `Ctrl+Pause/Break`。
 - **不要只双击** `启动测试平台.html`——它只是入口/检测页，不会启动服务；服务已启动或要连接局域网其它主机时才用。
 - 打包已剔除 `cv2/numpy/pandas/lxml/mss/pytesseract` 等重型可选依赖（**Pillow 保留**）：半自动人工判定、virtual 闭环、用例导入/DBC/矩阵上传、报告均可用；真机 OCR/template 全自动模式需在装有这些依赖的源码环境运行。
 - 真机 ZLG 仍需安装周立功驱动（zlgcan.dll 默认找 `E:\ZXDoc\` 或 `E:\ZCANPRO\`，可在 `can_config.yaml: can.zlg.dll_path` 指定）。

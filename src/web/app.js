@@ -114,9 +114,12 @@ function syncCanUi(){
  if(!fdDev){ proto.value='can'; }
  proto.disabled=!fdDev;
  const isFd=proto.value==='canfd';
- // 选择 CANFD 协议时自动展开"高级参数"折叠区
+ // 选择 CANFD 协议时自动展开"高级参数"折叠区; 切回 CAN 时折叠
  const advEl=document.getElementById('canadv');
- if(advEl && isFd && _lastCanProto!=='canfd'){ advEl.open=true; }
+ if(advEl){
+  if(isFd && _lastCanProto!=='canfd'){ advEl.open=true; }
+  else if(!isFd && _lastCanProto==='canfd'){ advEl.open=false; }
+ }
  _lastCanProto=isFd?'canfd':'can';
  const brsOn=brs.value==='1';
  const setDis=(id,d)=>{const e=document.getElementById(id); if(e) e.disabled=d;};
@@ -443,6 +446,17 @@ async function poll(){
    cd.disabled = !(conn || j.running) || (j.running && !IS_OWNER);
    cd.title = j.running ? '停止测试并断开CAN设备' : '断开CAN设备连接';
   }
+  // IGN 串口继电器连接状态: 已连接 → 按钮显示"✔ 已连接"并禁用
+  const ig=j.ign||{};
+  const ic=document.getElementById('ignconn');
+  if(ic){
+   ic.textContent = ig.connected ? '✔ 已连接' : '🔌 连接';
+   ic.disabled = !!ig.connected || !!j.running;
+   ic.title = ig.connected ? ('已连接: '+(ig.port||'')+' (串口继电器)')
+                           : '打开串口继电器(按上方串口/波特率)';
+  }
+  const idb=document.getElementById('igndisc');
+  if(idb){ idb.disabled = !ig.connected; }
   const cs=document.getElementById('canstate');
   if(cs){
    let t, cls='canstate';
@@ -729,7 +743,7 @@ async function doImport(){
    const mods=Object.entries(j.modules||{}).map(([k,v])=>k+'('+v+')');
    const modList=mods.slice(0,6).join('、');
    msg.innerHTML=`✅ 导入${j.imported}条 (跳过${j.skipped.length}`+
-    (j.skipped_auto?`, 其中自动化=否 ${j.skipped_auto}条`:'')+`) |`+
+    (j.auto_no_converted?`, 自动化=否 ${j.auto_no_converted}条也已转换`:'')+`) |`+
     ` 自动操作<b>${j.total_auto_ops}</b> / 人工点<b>${j.total_manual_points}</b>`+
     (j.archived&&j.archived.length?` | 归档旧快照${j.archived.length}份`:'')+`<br>`+
     ` 已解析<b>${mods.length}</b>个模块: ${modList} ...→ 点击顶部"全部功能"查看并运行`;
@@ -772,3 +786,115 @@ window.addEventListener('resize',()=>{const c=document.getElementById('confirm')
 document.addEventListener('scroll',()=>{const c=document.getElementById('confirm'); const p=document.getElementById('q'); if(c&&c.style.display==='block'){const mv=document.getElementById('modview'); if(mv&&mv.style.display==='block'){const cid=_extractConfirmCaseId(p.textContent); const card=document.querySelector(`.card.case-card[data-case-id="${CSS.escape(cid)}"]`); if(card){const svg=document.getElementById('connsvg'); if(svg) _paintConnector(c, card, svg, cid, c.querySelector('#ctag').textContent.includes('用例级'));}}}}, true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();loadModules();}});
 poll();loadReports();loadModules();
+/* ---------------- 关闭平台(停止服务, 等同关闭控制台窗口) ---------------- */
+async function shutdownPlatform(){
+ if(CUR_BUSY && !confirm('当前有测试正在运行/等待判定。\n关闭平台将停止测试并释放CAN设备，确定关闭吗?')) return;
+ if(!CUR_BUSY && !confirm('确定关闭测试平台服务吗?\n(关闭后需重新双击 启动测试平台.bat 启动)')) return;
+ try{ await fetch('/api/shutdown',{cache:'no-store'}); }catch(e){}
+ document.body.innerHTML='<div style="padding:48px;text-align:center;font-size:16px;color:#9fd49f">✅ 测试平台服务已停止，可以关闭本页面了。</div>';
+}
+/* ---------------- IGN 电源 (KL15) 串口继电器 ---------------- */
+function _ignSetState(txt, cls){
+ const el=document.getElementById('ignstate');
+ if(el){ el.textContent=txt; el.className='canstate'+(cls?(' '+cls):''); }
+}
+function _ignVal(id){ return (document.getElementById(id)||{}).value||''; }
+function ignParams(){
+ return {
+  port: _ignVal('ign_port'),
+  baudrate: parseInt(_ignVal('ign_baud')||'9600',10)||9600,
+  channel: parseInt(_ignVal('ign_ch')||'1',10)||1,
+  ch_cmds: {
+   '1': {on_cmd: _ignVal('ign_c1_on'), off_cmd: _ignVal('ign_c1_off')},
+   '2': {on_cmd: _ignVal('ign_c2_on'), off_cmd: _ignVal('ign_c2_off')}
+  },
+  protocol: 'ascii', enabled: true, type: 'relay'
+ };
+}
+function onIgnFieldChange(){ _ignSetState('○ IGN 继电器未检测'); }
+async function loadIgnCfg(){
+ try{
+  const j=await (await api('/api/ign/status')).json();
+  const r=((j.ign||{}).relay)||{};
+  const chs=((r.ascii||{}).channels)||{};
+  const d={'1':{on:'A11T',off:'A10T'},'2':{on:'A21T',off:'A20T'}};
+  for(const k of ['1','2']){
+   const v=chs[k]||{};
+   const on=document.getElementById('ign_c'+k+'_on');
+   const off=document.getElementById('ign_c'+k+'_off');
+   if(on && !on.value) on.value=v.on_cmd||d[k].on;
+   if(off && !off.value) off.value=v.off_cmd||d[k].off;
+  }
+  if(j.connected) _ignSetState('● 已连接: '+(j.port||''), 'ok');
+ }catch(e){}
+}
+async function ignRelay(ch, on){
+ _ignSetState('◌ 继电器'+ch+(on?' 开':' 关')+'…','warn');
+ try{
+  const p=ignParams(); p.channel=ch; p.on=!!on;
+  const r=await api('/api/ign/relay',{method:'POST',body:JSON.stringify(p)});
+  const j=await r.json();
+  if(j.ok) _ignSetState('● 继电器'+ch+(on?' 开':' 关')+': '+(j.detail||'完成'),'ok');
+  else _ignSetState('✗ 继电器'+ch+(on?' 开':' 关')+' 失败: '+(j.error||j.detail||'未知错误'),'bad');
+ }catch(e){ _ignSetState('✗ 请求失败: '+e,'bad'); }
+}
+async function refreshIgnPorts(){
+ try{
+  const j=await (await api('/api/ign/ports')).json();
+  const sel=document.getElementById('ign_port');
+  if(!sel) return;
+  const cur=sel.value||'auto';
+  const ports=j.ports||[];
+  sel.innerHTML='<option value="auto">自动探测 (auto)</option>'+ports.map(p=>{
+   const nm=p.device+' — '+(p.description||'')+(p.in_use?' [占用中]':'');
+   return `<option value="${esc(p.device)}">${esc(nm)}</option>`;
+  }).join('');
+  if(cur==='auto' || ports.some(p=>p.device===cur)) sel.value=cur;
+  else sel.value='auto';
+ }catch(e){ _ignSetState('✗ 枚举串口失败: '+e,'bad'); }
+}
+async function ignProbe(){
+ _ignSetState('◌ 检测中…','warn');
+ try{
+  const r=await api('/api/ign/probe',{method:'POST',body:JSON.stringify(ignParams())});
+  const j=await r.json();
+  if(j.ok){
+   _ignSetState(`● 检测通过: ${j.port} 通道${j.channel} 开=${j.on_cmd} 关=${j.off_cmd} 应答=${j.reply_on}/${j.reply_off} (${j.elapsed_ms}ms)`,'ok');
+  }else{
+   _ignSetState('✗ 检测失败: '+(j.error||'未知错误'),'bad');
+  }
+ }catch(e){ _ignSetState('✗ 检测请求失败: '+e,'bad'); }
+}
+async function ignSet(on){
+ _ignSetState(on?'◌ IG ON 发送中…':'◌ IG OFF 发送中…','warn');
+ try{
+  const r=await api(on?'/api/ign/on':'/api/ign/off',{method:'POST',body:JSON.stringify(ignParams())});
+  const j=await r.json();
+  if(j.ok) _ignSetState((on?'● IG ON: ':'● IG OFF: ')+(j.detail||'完成'),'ok');
+  else _ignSetState('✗ '+(on?'IG ON':'IG OFF')+' 失败: '+(j.error||j.detail||'未知错误'),'bad');
+ }catch(e){ _ignSetState('✗ 请求失败: '+e,'bad'); }
+}
+async function ignConnect(){
+ _ignSetState('◌ 连接串口继电器…','warn');
+ try{
+  const r=await api('/api/ign/connect',{method:'POST',body:JSON.stringify(ignParams())});
+  const j=await r.json();
+  if(j.ok) _ignSetState('● 已连接: '+(j.port||''), 'ok');
+  else _ignSetState('✗ 连接失败: '+(j.error||'未知错误'),'bad');
+ }catch(e){ _ignSetState('✗ 连接请求失败: '+e,'bad'); }
+}
+async function ignDisconnect(){
+ try{
+  await api('/api/ign/disconnect',{method:'POST',body:'{}'});
+  _ignSetState('○ 已断开', '');
+ }catch(e){ _ignSetState('✗ 断开请求失败: '+e,'bad'); }
+}
+async function saveIgnCfg(){
+ try{
+  const r=await api('/api/ign/config',{method:'POST',body:JSON.stringify(ignParams())});
+  const j=await r.json();
+  if(j.ok) _ignSetState('● IGN 配置已保存 (config/can_config.yaml)','ok');
+  else _ignSetState('✗ 保存失败: '+(j.error||''),'bad');
+ }catch(e){ _ignSetState('✗ 保存请求失败: '+e,'bad'); }
+}
+refreshIgnPorts();loadIgnCfg();

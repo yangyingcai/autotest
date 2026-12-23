@@ -37,7 +37,7 @@ from popup_detector import create_detector                      # noqa: E402
 from runner import PopupTestRunner, CaseResult, STOP_REQUESTED  # noqa: E402
 from evidence import EvidenceChain, sha256_file                 # noqa: E402
 from html_report import write_html_report                       # noqa: E402
-from ign_power import create_ign_controller                     # noqa: E402
+from ign_power import create_ign_controller, probe_ign    # noqa: E402
 import runtime as rt                                            # noqa: E402
 import project_profile as pp                                    # noqa: E402
 
@@ -494,26 +494,46 @@ def main() -> int:
                 print(f"  => ❌ 采集源异常: {e}")
             all_ok &= ok_cap
         # [3/3] IGN控制适配器（未启用则提示）
-        try:
-            ign_chk = create_ign_controller(cfg, None)
-        except Exception as e:                  # noqa: BLE001
-            ign_chk = None
-            print(f"[3/3] IGN控制: ❌ 创建失败: {e}")
-            all_ok = False
-        if ign_chk is None:
+        ign_cfg = cfg.get("ign", {}) or {}
+        if not ign_cfg.get("enabled", False):
             print("[3/3] IGN控制: — (ign.enabled=false, P类用例将退化为人工提示)")
-        else:
-            print(f"[3/3] IGN控制: ✅ 已接入 {type(ign_chk).__name__} "
-                  f"(执行一次off/on自检动作)")
+        elif str(ign_cfg.get("type", "")).lower() == "relay":
+            print("[3/3] IGN控制 (串口继电器检测)")
             try:
-                ign_chk.off()
-                time.sleep(0.5)
-                ign_chk.on()
-                ign_chk.close()
-                print("  => ✅ off/on 动作完成")
+                pr = probe_ign(cfg)
+                print("  " + json.dumps(pr, ensure_ascii=False))
+                if pr.get("ok"):
+                    print(f"  => ✅ 检测通过: {pr.get('port')} 通道{pr.get('channel')} "
+                          f"开={pr.get('on_cmd')} 关={pr.get('off_cmd')} "
+                          f"应答={pr.get('reply_on')}/{pr.get('reply_off')} "
+                          f"耗时{pr.get('elapsed_ms')}ms")
+                else:
+                    print(f"  => ❌ 检测失败: {pr.get('error')}")
+                    all_ok = False
             except Exception as e:              # noqa: BLE001
-                print(f"  => ❌ IGN动作失败: {e}")
+                print(f"  => ❌ 检测异常: {e}")
                 all_ok = False
+        else:
+            try:
+                ign_chk = create_ign_controller(cfg, None)
+            except Exception as e:              # noqa: BLE001
+                ign_chk = None
+                print(f"[3/3] IGN控制: ❌ 创建失败: {e}")
+                all_ok = False
+            if ign_chk is not None:
+                print(f"[3/3] IGN控制: ✅ 已接入 {type(ign_chk).__name__} "
+                      f"(执行一次off/on自检动作)")
+                try:
+                    ok1, d1 = ign_chk.off()
+                    time.sleep(0.5)
+                    ok2, d2 = ign_chk.on()
+                    ign_chk.close()
+                    print(f"  => {'✅' if (ok1 and ok2) else '❌'} off/on: "
+                          f"{d1} / {d2}")
+                    all_ok &= bool(ok1 and ok2)
+                except Exception as e:          # noqa: BLE001
+                    print(f"  => ❌ IGN动作失败: {e}")
+                    all_ok = False
         print("=" * 46)
         print("真机预检:", "✅ 全部通过, 可开始冒烟: python main.py --case smoke_real"
               if all_ok else "❌ 存在未通过项, 先排查再测")
@@ -592,7 +612,9 @@ def main() -> int:
     try:
         ign = create_ign_controller(cfg, can_tx)
     except Exception as e:                # noqa: BLE001
-        log.error("IGN控制器创建失败(P类用例将退化): %s", e)
+        log.error("IGN控制器创建失败(ign_on/ign_off 步骤将判失败): %s", e)
+        from ign_power import UnavailableIgnController
+        ign = UnavailableIgnController(str(e))
     if ign:
         log.info("IGN控制已接入: %s", type(ign).__name__)
 

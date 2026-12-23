@@ -138,6 +138,7 @@ class CANSender:
         self._state: Dict[str, Dict[str, float]] = {}
         self._enabled: Dict[str, bool] = {}          # 报文是否在发（False=模拟超时）
         self._dirty: Dict[str, bool] = {}            # 数据是否变化需重打包
+        self._paused: Optional[Dict[str, bool]] = None   # pause() 时的启用快照(None=未暂停)
         self._lock = threading.RLock()
         # E2证据链: 信号值变化回调 fn(msg, signal, old, new, rel_ms)
         self.on_signal_change = None
@@ -324,6 +325,7 @@ class CANSender:
         reset=False: 保留当前信号值(用例结束后保持末态供人工确认)。"""
         keep = set(names or ())
         with self._lock:
+            self._paused = None                   # 新用例范围: 清掉暂停快照
             for name, msg in self._messages.items():
                 self._enabled[name] = name in keep
                 if reset:
@@ -331,6 +333,31 @@ class CANSender:
                     self._dirty[name] = True
         self._record("TX_SCOPE", ",".join(sorted(keep)) or "-",
                      "仅启用用例相关报文")
+
+    def pause(self) -> None:
+        """暂停周期发送(人工判定弹窗出现时: 停止自动测试, 总线静默)。
+        记住暂停前的启用状态, resume() 时原样恢复; 可重入(已暂停则忽略)。"""
+        with self._lock:
+            if self._paused is not None:
+                return
+            self._paused = dict(self._enabled)
+            for name in self._enabled:
+                self._enabled[name] = False
+        self._record("TX_PAUSE", "*", "人工判定弹窗: 暂停自动发送")
+
+    def resume(self) -> None:
+        """恢复 pause() 之前的发送状态(人工判定提交后继续自动测试)"""
+        with self._lock:
+            snap = self._paused
+            self._paused = None
+            if snap is None:
+                return
+            for name, en in snap.items():
+                if name in self._enabled:
+                    self._enabled[name] = en
+                    if en:
+                        self._dirty[name] = True
+        self._record("TX_RESUME", "*", "人工判定后恢复发送")
 
     def clear_signals(self, msg_name: str) -> None:
         """将报文所有信号恢复为初始值（取消触发条件）"""

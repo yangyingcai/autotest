@@ -12,6 +12,7 @@
   <a class="nav-btn" href="javascript:void(0)" onclick="openModList()">📋 全部功能 <span id="nmod"></span></a>
   <a class="nav-btn" href="javascript:void(0)" onclick="openLog()">📜 运行日志</a>
   <button class="nav-btn" id="themebtn" onclick="toggleTheme()" title="切换浅色/深色主题">🌙 深色</button>
+  <button class="nav-btn" onclick="shutdownPlatform()" title="停止服务并退出平台(等同关闭控制台窗口)">⏻ 关闭平台</button>
  </nav>
  <small>徐工座舱IC · ZLG CAN · 信号模拟 + 人工判定</small></header>
 <div id="alert" class="alert" style="display:none"></div>
@@ -109,6 +110,52 @@
   <div class="row"><button class="btn-run" id="canconn" onclick="doConnect()">🔌 连接</button>
    <button class="btn-stop" id="candisc" onclick="doDisconnect()">⏻ 断开</button></div>
   <div id="canstate" class="canstate">○ CAN 未连接</div>
+  <div class="ignbox" id="ignbox">
+   <h4>IGN 电源 (KL15) 串口继电器 <span class="ub-hint">IG ON 上电 / IG OFF 下电</span></h4>
+   <div class="row">
+    <div style="flex:1">串口 <select id="ign_port" onchange="onIgnFieldChange()"><option value="auto">自动探测 (auto)</option></select></div>
+    <button class="btn-c ignrbtn" style="align-self:flex-end" onclick="refreshIgnPorts()" title="刷新串口列表">⟳</button>
+    <div style="width:92px">波特率<input id="ign_baud" value="9600" oninput="onIgnFieldChange()"></div>
+   </div>
+   <div class="row">
+    <button class="btn-c y" id="ignconn" onclick="ignConnect()" title="打开串口继电器(按上方串口/波特率)">🔌 连接</button>
+    <button class="btn-c n" id="igndisc" onclick="ignDisconnect()" title="关闭串口继电器(释放串口)">⏻ 断开</button>
+   </div>
+   <div class="row">
+    <div style="flex:1">KL15 通道
+     <select id="ign_ch" onchange="onIgnFieldChange()">
+      <option value="1">继电器1</option>
+      <option value="2">继电器2</option>
+     </select></div>
+   </div>
+   <div class="ignhdr">
+    <div class="ignrlbl"></div>
+    <div class="igncol">开指令</div>
+    <div class="igncol">关指令</div>
+    <div class="ignbtncol"></div>
+   </div>
+   <div class="row ignrow">
+    <div class="ignrlbl">继电器1</div>
+    <input id="ign_c1_on" class="igninp" placeholder="A11T" oninput="onIgnFieldChange()">
+    <input id="ign_c1_off" class="igninp" placeholder="A10T" oninput="onIgnFieldChange()">
+    <button class="btn-c y ignrbtn" onclick="ignRelay(1,true)" title="继电器1 开 (A11T)">开</button>
+    <button class="btn-c n ignrbtn" onclick="ignRelay(1,false)" title="继电器1 关 (A10T)">关</button>
+   </div>
+   <div class="row ignrow">
+    <div class="ignrlbl">继电器2</div>
+    <input id="ign_c2_on" class="igninp" placeholder="A21T" oninput="onIgnFieldChange()">
+    <input id="ign_c2_off" class="igninp" placeholder="A20T" oninput="onIgnFieldChange()">
+    <button class="btn-c y ignrbtn" onclick="ignRelay(2,true)" title="继电器2 开 (A21T)">开</button>
+    <button class="btn-c n ignrbtn" onclick="ignRelay(2,false)" title="继电器2 关 (A20T)">关</button>
+   </div>
+   <div class="row">
+    <button class="btn-c" onclick="ignProbe()">🔍 检测继电器</button>
+    <button class="btn-c y" onclick="ignSet(true)">🔌 IG ON</button>
+    <button class="btn-c n" onclick="ignSet(false)">⏻ IG OFF</button>
+    <button class="btn-c s" onclick="saveIgnCfg()" title="保存到 config/can_config.yaml (测试运行时使用)">💾 保存</button>
+   </div>
+   <div id="ignstate" class="canstate">○ IGN 继电器未检测</div>
+  </div>
   <div id="queue"></div>
   <div id="confirm">
     <div class="tag" id="ctag"></div>

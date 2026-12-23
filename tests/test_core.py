@@ -1854,5 +1854,372 @@ class TestEqTypoNormalize(unittest.TestCase):
             self.assertEqual(steps[1]["value"], 0)
 
 
+class TestPauseAutoTx(unittest.TestCase):
+    """人工判定弹窗出现时停止自动测试: 暂停CAN周期发送, 判定后恢复"""
+
+    @staticmethod
+    def _make_sender():
+        from can_interface import CANSender, MessageDef, SignalDef
+        cfg = {"can": {"interface": "virtual", "channel": "0", "bitrate": 500000,
+                       "tx": {"task_period_ms": 5}}}
+        tx = CANSender(cfg)
+        sent = []
+
+        class FakeBus:
+            def send(self, frame):
+                sent.append(bytes(frame.data))
+
+        tx.bus = FakeBus()                # 不走真实设备, 只记录发送帧
+        tx.register_message(MessageDef(
+            name="MSG_1", msg_id=0x18F348D0, cycle_ms=10,
+            signals={"S": SignalDef(start_bit=44, length=3, init=0)}))
+        tx.register_message(MessageDef(
+            name="MSG_2", msg_id=0x18F34ED0, cycle_ms=10,
+            signals={"S2": SignalDef(start_bit=0, length=1, init=0)}))
+        return tx, sent
+
+    def test_pause_stops_sending_and_resume_restores(self):
+        tx, sent = self._make_sender()
+        tx.enable_only(["MSG_1"], reset=True)
+        tx.tx_signal("MSG_1", "S", 3)
+        tx.start()
+        try:
+            time.sleep(0.1)
+            self.assertGreater(len(sent), 0)
+            tx.pause()
+            time.sleep(0.05)              # 等在途周期结束
+            n = len(sent)
+            time.sleep(0.1)
+            self.assertEqual(len(sent), n)      # 暂停期间不再发送
+            tx.resume()
+            time.sleep(0.1)
+            self.assertGreater(len(sent), n)    # 判定后恢复发送
+        finally:
+            tx.shutdown()
+
+    def test_resume_restores_scope_only(self):
+        tx, _sent = self._make_sender()
+        tx.enable_only(["MSG_1"], reset=True)
+        tx.pause()
+        self.assertFalse(tx.is_enabled("MSG_1"))
+        tx.resume()
+        self.assertTrue(tx.is_enabled("MSG_1"))
+        self.assertFalse(tx.is_enabled("MSG_2"))   # 用例范围外的仍保持停发
+
+    def test_runner_pauses_tx_around_confirms(self):
+        from runner import PopupTestRunner, CaseResult
+        events = []
+
+        class FakeCan:
+            def enable_only(self, names, reset=True):
+                pass
+
+            def pause(self):
+                events.append("pause")
+
+            def resume(self):
+                events.append("resume")
+
+            def tx_signal(self, *a):
+                pass
+
+            def clear_signals(self, msg):
+                pass
+
+            registered = []
+
+        can = FakeCan()
+        runner = PopupTestRunner(
+            can, None, {"step_interval_ms": 0}, manual=True, case_confirm=True,
+            case_confirm_cb=lambda *a: (events.append("case_confirm"), "pass")[1])
+        runner._ask_yn = lambda: "y"       # 步骤级确认直接给"符合", 不读stdin
+        cr = CaseResult(case_id="X-1", name="n", case_type="N", level="P0")
+        steps = [
+            {"op": "tx", "action": "1.发送", "msg": "M", "signal": "S",
+             "value": 1, "expect": "1.亮"},
+            {"op": "wait", "action": "2.人工验证点", "duration_ms": 1,
+             "expect": "2.亮", "manual": True},
+        ]
+        runner.run_case(cr, steps)
+        self.assertEqual(events, ["pause", "resume", "pause", "case_confirm",
+                                  "resume"])
+
+
+class TestIgnRelayAscii(unittest.TestCase):
+    """IGN 串口继电器: ascii 协议 A<通道><动作>T + 应答校验 + 自动探测"""
+
+    @staticmethod
+    def _cfg(**relay):
+        rc = {"port": "COM9", "baudrate": 9600, "protocol": "ascii",
+              "channel": 2,
+              "ascii": {"expect_reply": True, "reply_timeout_ms": 200},
+              "on_is_closed": True, "action_delay_s": 0, "settle_s": 0}
+        rc.update(relay)
+        return {"ign": {"enabled": True, "type": "relay", "relay": rc}}
+
+    def test_ascii_commands_and_reply(self):
+        import types
+        from unittest import mock
+        import ign_power
+        sent = []
+
+        class FakeSer:
+            def __init__(self, *a, **k):
+                self.buf = b""
+
+            def reset_input_buffer(self):
+                self.buf = b""
+
+            def write(self, data):
+                data = bytes(data)
+                sent.append(data)
+                self.buf = {b"A21T\n": b"OUT2 ON\r\n",
+                            b"A20T\n": b"OUT2 OFF\r\n"}.get(data, b"")
+
+            def flush(self):
+                pass
+
+            def read(self, n=1):
+                d, self.buf = self.buf[:n], self.buf[n:]
+                return d
+
+            def close(self):
+                pass
+
+        port = types.SimpleNamespace(device="COM9", description="USB Serial",
+                                     hwid="", vid=None, pid=None,
+                                     manufacturer="")
+        with mock.patch("serial.Serial", FakeSer), \
+                mock.patch("serial.tools.list_ports.comports",
+                           lambda: [port]):
+            ctl = ign_power.RelayIgnController(self._cfg())
+            ok, detail = ctl.on()
+            self.assertTrue(ok)
+            self.assertIn("OUT2 ON", detail)
+            ok, detail = ctl.off()
+            self.assertTrue(ok)
+            self.assertIn("OUT2 OFF", detail)
+            ctl.close()
+        self.assertEqual(sent, [b"A21T\n", b"A20T\n"])
+
+    def test_channel1_commands(self):
+        import types
+        from unittest import mock
+        import ign_power
+        sent = []
+
+        class FakeSer:
+            def __init__(self, *a, **k):
+                self.buf = b""
+
+            def reset_input_buffer(self):
+                self.buf = b""
+
+            def write(self, data):
+                data = bytes(data)
+                sent.append(data)
+                self.buf = {b"A11T\n": b"OUT1 ON\r\n",
+                            b"A10T\n": b"OUT1 OFF\r\n"}.get(data, b"")
+
+            def flush(self):
+                pass
+
+            def read(self, n=1):
+                d, self.buf = self.buf[:n], self.buf[n:]
+                return d
+
+            def close(self):
+                pass
+
+        port = types.SimpleNamespace(device="COM9", description="USB Serial",
+                                     hwid="", vid=None, pid=None,
+                                     manufacturer="")
+        with mock.patch("serial.Serial", FakeSer), \
+                mock.patch("serial.tools.list_ports.comports",
+                           lambda: [port]):
+            ctl = ign_power.RelayIgnController(self._cfg(channel=1))
+            ok, _ = ctl.on()
+            self.assertTrue(ok)
+            ok, _ = ctl.off()
+            self.assertTrue(ok)
+            ctl.close()
+        self.assertEqual(sent, [b"A11T\n", b"A10T\n"])
+
+    def test_reply_mismatch_fails(self):
+        import types
+        from unittest import mock
+        import ign_power
+
+        class FakeSer:
+            def __init__(self, *a, **k):
+                self.buf = b""
+
+            def reset_input_buffer(self):
+                pass
+
+            def write(self, data):
+                self.buf = b"OUT1 ON\r\n"          # 通道不符(期望 OUT2 ON)
+
+            def flush(self):
+                pass
+
+            def read(self, n=1):
+                d, self.buf = self.buf[:n], self.buf[n:]
+                return d
+
+            def close(self):
+                pass
+
+        port = types.SimpleNamespace(device="COM9", description="USB Serial",
+                                     hwid="", vid=None, pid=None,
+                                     manufacturer="")
+        with mock.patch("serial.Serial", FakeSer), \
+                mock.patch("serial.tools.list_ports.comports",
+                           lambda: [port]):
+            ctl = ign_power.RelayIgnController(self._cfg())
+            ok, detail = ctl.on()
+            self.assertFalse(ok)
+            self.assertIn("应答不符", detail)
+            ctl.close()
+
+    def test_auto_detect_port(self):
+        import types
+        from unittest import mock
+        import ign_power
+
+        class FakeSer:
+            def __init__(self, port, *a, **k):
+                self.port = port
+                self.buf = b""
+
+            def reset_input_buffer(self):
+                self.buf = b""
+
+            def write(self, data):
+                # COM7 是继电器(对"关"指令应答), 其它口无应答
+                if self.port == "COM7" and bytes(data) == b"A20T\n":
+                    self.buf = b"OUT2 OFF\r\n"
+
+            def flush(self):
+                pass
+
+            def read(self, n=1):
+                d, self.buf = self.buf[:n], self.buf[n:]
+                return d
+
+            def close(self):
+                pass
+
+        def fake_ports():
+            return [types.SimpleNamespace(
+                device=d, description="USB Serial", hwid="", vid=None,
+                pid=None, manufacturer="") for d in ("COM7", "COM8")]
+
+        with mock.patch("serial.Serial", FakeSer), \
+                mock.patch("serial.tools.list_ports.comports", fake_ports):
+            ctl = ign_power.RelayIgnController(self._cfg(port="auto"))
+            self.assertEqual(ctl.port, "COM7")      # 自动探测到继电器口
+            self.assertTrue(any(d["device"] == "COM7" and "继电器" in d["result"]
+                                for d in ctl.detect_log))
+            ctl.close()
+
+    def test_decode_escape(self):
+        from ign_power import _decode_escape
+        self.assertEqual(_decode_escape("A21T\\n"), b"A21T\n")
+        self.assertEqual(_decode_escape("A21T \\r\\n"), b"A21T \r\n")
+
+    def test_runner_ign_step_uses_result(self):
+        from runner import PopupTestRunner, CaseResult
+
+        class Ign:
+            settle_s = 0
+
+            def on(self):
+                return True, "OUT2 ON"
+
+            def off(self):
+                return False, "串口 COM13 被占用"
+
+        can = type("C", (), {"enable_only": lambda self, n, reset=True: None,
+                             "registered": []})()
+        r = PopupTestRunner(can, None, {"step_interval_ms": 0}, manual=True,
+                            ign=Ign())
+        cr = CaseResult(case_id="P-1", name="p", case_type="P", level="P0")
+        steps = [{"op": "ign_off", "action": "IGN OFF", "expect": "下电"},
+                 {"op": "ign_on", "action": "IGN ON", "expect": "上电"}]
+        r.run_case(cr, steps)
+        self.assertFalse(cr.steps[0].passed)       # off 失败 → 步骤 FAIL
+        self.assertIn("被占用", cr.steps[0].detail)
+        self.assertEqual(len(cr.steps), 1)         # 步骤失败后中止用例
+
+
+class TestIgnOffGatewayMsg(unittest.TestCase):
+    """与IGN交互的用例: IG(IGN) OFF 时同时发送网关报文 0x18FFA0D0, IG(IGN) ON 后停止"""
+
+    @staticmethod
+    def _fake_can():
+        class FakeCan:
+            registered = ["MSG_18FFA0D0", "MSG_OTHER"]
+
+            def __init__(self):
+                self.enabled = {}
+                self.resumed = []
+                self.stopped = []
+
+            def enable_only(self, names, reset=True):
+                self.enabled = {n: (n in names) for n in self.registered}
+
+            def is_enabled(self, name):
+                return self.enabled.get(name, False)
+
+            def resume_tx(self, name):
+                self.resumed.append(name)
+                self.enabled[name] = True
+
+            def stop_tx(self, name):
+                self.stopped.append(name)
+                self.enabled[name] = False
+
+            def tx_signal(self, msg, sig, val):
+                pass
+
+        return FakeCan()
+
+    def test_ign_off_enables_gw_msg(self):
+        from runner import PopupTestRunner, CaseResult
+        can = self._fake_can()
+        r = PopupTestRunner(can, None, {"step_interval_ms": 0}, manual=True)
+        cr = CaseResult(case_id="P-1", name="p", case_type="P", level="P0")
+        r.run_case(cr, [{"op": "ign_on", "action": "IGN ON", "expect": ""}])
+        self.assertEqual(can.resumed, [])          # IG ON 不发网关报文
+        cr2 = CaseResult(case_id="P-2", name="p", case_type="P", level="P0")
+        r.run_case(cr2, [{"op": "ign_off", "action": "IGN OFF", "expect": ""}])
+        self.assertEqual(can.resumed, ["MSG_18FFA0D0"])
+
+    def test_ign_on_stops_gw_msg(self):
+        from runner import PopupTestRunner, CaseResult
+        can = self._fake_can()
+        r = PopupTestRunner(can, None, {"step_interval_ms": 0}, manual=True)
+        cr = CaseResult(case_id="P-3", name="p", case_type="P", level="P0")
+        steps = [{"op": "ign_off", "action": "IGN OFF", "expect": ""},
+                 {"op": "ign_on", "action": "IGN ON", "expect": ""}]
+        r.run_case(cr, steps)
+        self.assertEqual(can.resumed, ["MSG_18FFA0D0"])
+        self.assertEqual(can.stopped, ["MSG_18FFA0D0"])   # IG ON 后停止网关报文
+
+    def test_case_own_gw_msg_not_stopped(self):
+        """本用例自身就用 0x18FFA0D0(步骤/伴随报文) → IG ON 时不停止"""
+        from runner import PopupTestRunner, CaseResult
+        can = self._fake_can()
+        r = PopupTestRunner(can, None, {"step_interval_ms": 0}, manual=True)
+        cr = CaseResult(case_id="P-4", name="p", case_type="P", level="P0")
+        steps = [{"op": "tx", "action": "1.发送", "msg": "MSG_18FFA0D0",
+                  "signal": "CCU_SourceNID", "value": 1, "expect": ""},
+                 {"op": "ign_off", "action": "IGN OFF", "expect": ""},
+                 {"op": "ign_on", "action": "IGN ON", "expect": ""}]
+        r.run_case(cr, steps)
+        self.assertEqual(can.stopped, [])          # 用例自身报文不动
+
+
 if __name__ == "__main__":
     unittest.main()

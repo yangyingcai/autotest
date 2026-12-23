@@ -204,6 +204,7 @@ class PopupTestRunner:
         self.asserts = PopupAssertions(det, timing) if det else None
         self.stop_requested = False
         self.last_confirm = "pass"
+        self._ign_gw_started = False          # IG OFF 时启动的网关报文 0x18FFA0D0
         # 步骤间等待(默认2.5s): 每步执行后停顿, 便于观察实机仪表对每步信号的响应
         self.step_interval_s = float(timing.get("step_interval_ms", 2500)) / 1000.0
 
@@ -220,6 +221,23 @@ class PopupTestRunner:
 
     # ---------------------------------------------------- manual mode
 
+    def _pause_auto_tx(self) -> None:
+        """判定弹窗出现 → 停止自动测试(暂停周期发送, 仪表不再被持续驱动)。
+        只有 CANSender 有 pause()/resume(); 测试用 FakeCan 无此方法时静默跳过。"""
+        try:
+            if self.can is not None and hasattr(self.can, "pause"):
+                self.can.pause()
+        except Exception:                         # noqa: BLE001
+            pass
+
+    def _resume_auto_tx(self) -> None:
+        """人工判定提交后 → 恢复暂停前的周期发送, 继续自动测试"""
+        try:
+            if self.can is not None and hasattr(self.can, "resume"):
+                self.can.resume()
+        except Exception:                         # noqa: BLE001
+            pass
+
     def _manual_confirm(self, step_no: int, action: str, expect: str) -> StepResult:
         """半自动模式: 控制台提示测试员人工确认, y/n判定(带所属用例信息)"""
         case_label = getattr(self, "_cur_case", "") or ""
@@ -230,7 +248,12 @@ class PopupTestRunner:
               + f"步骤{step_no}: {action_disp}")
         print(f"  期望结果: {expect}")
         print("  请观察实机仪表屏 →")
-        ans = self._ask_yn()
+        # 步骤级判定弹窗出现: 停止自动测试(暂停CAN周期发送), 判定后恢复
+        self._pause_auto_tx()
+        try:
+            ans = self._ask_yn()
+        finally:
+            self._resume_auto_tx()
         passed = ans == 'y'
         detail = "人工确认: 符合" if passed else "人工确认: 不符合"
         return StepResult(step_no, action, expect, passed, detail)
@@ -280,6 +303,7 @@ class PopupTestRunner:
         self._cur_case = f"{cr.case_id} {cr.name}"   # 人工确认提示中标注所属用例
         # 每条用例只发送该用例相关的报文/信号(其余报文停发, 信号复位初值)
         # extra_msgs: 伴随持续发送报文(如充电界面用例需全程发送网关NM报文)
+        self._ign_gw_started = False           # 每条用例重新计: IG OFF 启动的网关报文
         self._case_msgs = self._case_message_names(steps)
         bg_msgs = [m for m in (extra_msgs or []) if m and m not in self._case_msgs]
         self._case_msgs += bg_msgs
@@ -360,8 +384,13 @@ class PopupTestRunner:
         # ---- 用例级确认(半自动批跑): 信号模拟完成→等人工判定 ----
         if self.case_confirm and self.case_confirm_cb:
             expects = [s.expect for s in cr.steps if s.expect]
-            ans = self.case_confirm_cb(cr.case_id, cr.name,
-                                       cr.verdict, expects)
+            # 用例级判定弹窗出现: 停止自动测试(暂停CAN周期发送), 判定后恢复
+            self._pause_auto_tx()
+            try:
+                ans = self.case_confirm_cb(cr.case_id, cr.name,
+                                           cr.verdict, expects)
+            finally:
+                self._resume_auto_tx()
             self.last_confirm = ans            # 批跑层读取: pass/fail/retry/stop
             if ans == "stop":
                 self.stop_requested = True
@@ -400,6 +429,77 @@ class PopupTestRunner:
 
     # ---------------------------------------------------- step dispatch
 
+    # IGN OFF 时同时发送的网关报文(伴随报文): 0x18FFA0D0 → MSG_18FFA0D0
+    IGN_OFF_GW_MSG = "MSG_18FFA0D0"
+
+    def _start_ign_off_gw_msg(self) -> None:
+        """执行 IG(IGN) OFF 时同时发送网关报文 0x18FFA0D0(周期发送, 直至 IG ON / 用例结束)。
+        用例开始时 enable_only 只启用本用例报文, 这里把它重新启用;
+        报文需已在 CANSender 注册(项目矩阵/DBC 中的 0x18FFA0D0)。"""
+        name = self.IGN_OFF_GW_MSG
+        try:
+            if self.can is None or not hasattr(self.can, "resume_tx"):
+                return
+            reg = getattr(self.can, "registered", []) or []
+            if name not in reg:
+                log.warning("IGN OFF: 网关报文 %s(0x18FFA0D0) 未注册, 跳过", name)
+                return
+            if hasattr(self.can, "is_enabled") and self.can.is_enabled(name):
+                return                            # 本用例自己就在发(如伴随报文)
+            self.can.resume_tx(name)
+            self._ign_gw_started = True
+            log.info("IGN OFF: 同时发送网关报文 %s (0x18FFA0D0)", name)
+        except Exception as e:                    # noqa: BLE001
+            log.warning("IGN OFF 启用网关报文失败: %s", e)
+
+    def _stop_ign_off_gw_msg(self) -> None:
+        """IG(IGN) ON 后: 停止 IG OFF 时启动的网关报文 0x18FFA0D0。
+        仅停止本 runner 在 IGN OFF 时启动的那次; 本用例自身报文(步骤/伴随报文)不动。"""
+        if not getattr(self, "_ign_gw_started", False):
+            return
+        name = self.IGN_OFF_GW_MSG
+        self._ign_gw_started = False
+        try:
+            if name in (getattr(self, "_case_msgs", None) or []):
+                return                            # 用例自身就在用该报文 → 不停
+            if self.can is None or not hasattr(self.can, "stop_tx"):
+                return
+            if hasattr(self.can, "is_enabled") and not self.can.is_enabled(name):
+                return
+            self.can.stop_tx(name)
+            log.info("IGN ON: 停止发送网关报文 %s (0x18FFA0D0)", name)
+        except Exception as e:                    # noqa: BLE001
+            log.warning("IGN ON 停止网关报文失败: %s", e)
+
+    def _exec_ign(self, i: int, action: str, st: dict, on: bool) -> StepResult:
+        """IGN ON/OFF 步骤: 调 ign 适配器并校验结果(失败判FAIL), 再等稳定时间"""
+        expect = st.get("expect", "")
+        label = "IGN ON" if on else "IGN OFF"
+        if not on:                                # IG(IGN) OFF: 同时发送网关报文 0x18FFA0D0
+            self._start_ign_off_gw_msg()
+        if not self.ign:
+            time.sleep(0.1)
+            if on:                                # IG(IGN) ON: 停止 IGN OFF 时发的网关报文
+                self._stop_ign_off_gw_msg()
+            return StepResult(i, action, expect, True,
+                              f"{label} (未启用IGN控制, 仅记录)")
+        try:
+            res = self.ign.on() if on else self.ign.off()
+        except Exception as e:                    # noqa: BLE001
+            if on:
+                self._stop_ign_off_gw_msg()
+            log.error("IGN %s 执行异常: %s", label, e)
+            return StepResult(i, action, expect, False, f"{label} 失败: {e}")
+        ok, detail = (True, "") if res is None else res
+        if on:                                    # IG(IGN) ON 后停止网关报文 0x18FFA0D0
+            self._stop_ign_off_gw_msg()
+        settle = float(getattr(self.ign, "settle_s", 0) or 0)
+        time.sleep(max(0.1, settle))
+        if not ok:
+            log.error("IGN %s 失败: %s", label, detail)
+        return StepResult(i, action, expect, bool(ok),
+                          f"{label} {'成功' if ok else '失败'}: {detail}")
+
     def _exec_step(self, i: int, st: dict, state: Dict[str, PopupEvent]) -> StepResult:
         op = st["op"]
         action = st.get("action", op)
@@ -432,16 +532,10 @@ class PopupTestRunner:
             return StepResult(i, action, st.get("expect", ""), True, "报文已恢复发送")
 
         if op == "ign_off":
-            if self.ign:
-                self.ign.off()
-            time.sleep(0.1)
-            return StepResult(i, action, st.get("expect", ""), True, "IGN OFF")
+            return self._exec_ign(i, action, st, on=False)
 
         if op == "ign_on":
-            if self.ign:
-                self.ign.on()
-            time.sleep(0.1)
-            return StepResult(i, action, st.get("expect", ""), True, "IGN ON")
+            return self._exec_ign(i, action, st, on=True)
 
         if op == "wait":
             ms = int(st.get("duration_ms", 100))

@@ -90,21 +90,32 @@ ui_check:
 
 # ---------------- IGN电源控制（P类用例真机执行）----------------
 ign:
-  # enabled: true后P类用例的 ign_off/ign_on 真实切换电源; false=退化等待提示
-  enabled: false
+  # enabled: true后P类用例的 ign_off/ign_on 真实切换电源(KL15上下电); false=退化等待提示
+  enabled: true
   # type: manual | relay | psu | can
   #   manual - 控制台人工确认(零硬件, P0样机阶段够用)
-  #   relay  - USB串口继电器串接IGN回路 (pip install pyserial)
+  #   relay  - USB串口继电器串接IGN(KL15)回路 (pip install pyserial)
   #   psu    - 程控电源SCPI串口输出ON/OFF (pip install pyserial)
   #   can    - 台架电源柜由CAN报文控制(复用本框架CANSender)
-  type: manual
+  type: relay
   manual:
     confirm_timeout_s: 120   # 人工确认超时: 按当前状态继续(不阻塞自动化)
   relay:
-    port: COM3               # Windows串口; Linux: /dev/ttyUSB0
+    port: auto               # 自动探测串口继电器(也可填 COM13 等固定口)
     baudrate: 9600
-    protocol: ab             # ab(单字节A/B) | modbus(01 05指令)
+    protocol: ascii          # ascii(A<通道><动作>T, 如 A11T=继电器1开/A21T=继电器2开) | ab | modbus
+    channel: 2               # KL15 通道: 继电器1/2 (KL15 默认接继电器2, 可调)
+    ascii:
+      on_cmd: ""            # 兼容旧字段(留空=按 channels/通道号自动)
+      off_cmd: ""
+      channels:              # 各继电器指令(开/关)
+        "1": {on_cmd: "A11T", off_cmd: "A10T"}
+        "2": {on_cmd: "A21T", off_cmd: "A20T"}
+      expect_reply: true     # 模块应答 OUT<通道> ON/OFF, 校验是否相符
+      reply_timeout_ms: 500
     on_is_closed: true       # 吸合=IGN上电(反逻辑改false)
+    action_delay_s: 0.15     # 继电器机械动作延时
+    settle_s: 0.5            # 上下电后稳定等待(给仪表响应)
   psu:
     port: COM4
     baudrate: 115200
@@ -116,8 +127,6 @@ ign:
     signal: ""
     on_value: 1
     off_value: 0
-
-# ---------------- 弹窗判定窗口 ----------------
 timing:
   popup_settle_ms: 300       # 发送触发值后等待弹窗出现的窗口（真机OCR模式自动放大到800）
   popup_max_latency_ms: 200  # 弹窗显示延迟上限（规范: ≤200ms）

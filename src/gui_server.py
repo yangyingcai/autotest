@@ -62,14 +62,61 @@ class AppState:
                                queue_enabled=cfg["queue"]["enabled"],
                                queue_max=cfg["queue"]["max_len"])
         self.can = CanSession(self.data_root)
+        self.ign_lock = threading.RLock()
+        self.ign_ctl = None                       # 服务端持有的IGN继电器控制器(串口保持打开)
+        self.ign_sig = ""
         self.stop_event = threading.Event()       # 设置后服务优雅退出(Ctrl+C / --stop / /api/shutdown)
-        self.runs.on_before_run = self.can.release_for_run
+        self.runs.on_before_run = self._before_run
         self.runs.on_run_idle = self.can.reconnect_after_run
         self.can.on_connected = self.runs.clear_can_error
         self.profile = None
         self.store = None
         self.last_precheck: dict = {}
         self.load_project(self.pinned_project or None)
+
+    def _before_run(self):
+        """测试子进程启动前: 释放服务端持有的 CAN 连接 与 IGN 继电器串口"""
+        try:
+            self.can.release_for_run()
+        except Exception:                         # noqa: BLE001
+            pass
+        self.ign_release()
+
+    def ign_release(self) -> None:
+        """关闭服务端持有的 IGN 继电器串口"""
+        with self.ign_lock:
+            ctl = self.ign_ctl
+            self.ign_ctl = None
+            self.ign_sig = ""
+        if ctl is not None:
+            try:
+                ctl.close()
+            except Exception:                     # noqa: BLE001
+                pass
+
+    def ign_ensure(self, cfg: dict):
+        """取服务端持有的 IGN 继电器控制器(没有/参数变了就新建)。
+        串口保持打开: 关闭串口(DTR/RTS 变化)可能复位继电器板, 导致刚吸合的继电器释放。"""
+        from ign_power import create_ign_controller
+        rc = (cfg.get("ign", {}) or {}).get("relay", {}) or {}
+        sig = json.dumps({k: rc.get(k) for k in
+                          ("port", "baudrate", "protocol",
+                           "on_is_closed")}, sort_keys=True, ensure_ascii=False)
+        with self.ign_lock:
+            if self.ign_ctl is not None and self.ign_sig == sig:
+                return self.ign_ctl
+            if self.ign_ctl is not None:
+                try:
+                    self.ign_ctl.close()
+                except Exception:                 # noqa: BLE001
+                    pass
+                self.ign_ctl = None
+            ctl = create_ign_controller(cfg)
+            if ctl is None:
+                raise RuntimeError("IGN 未启用(ign.enabled=false)")
+            self.ign_ctl = ctl
+            self.ign_sig = sig
+            return ctl
 
     def load_project(self, project_id=None):
         prof = pp.load_project(project_id or None, self.data_root, refresh=True)
@@ -170,6 +217,100 @@ def _latest_precheck(prof) -> dict:
     except Exception:                             # noqa: BLE001
         pass
     return {}
+
+
+# ---------------------------------------------------------------- IGN 继电器配置
+
+def _ign_cfg_path() -> str:
+    """IGN 配置所在文件: 数据目录的 config/can_config.yaml(可写)"""
+    return os.path.join(APP.data_root, "config", "can_config.yaml")
+
+
+def _load_ign_yaml() -> dict:
+    """读取 can_config.yaml 全文(数据目录没有则回退到内置资源)"""
+    import yaml
+    p = _ign_cfg_path()
+    if not os.path.isfile(p):
+        p = rt.resource_path("config", "can_config.yaml")
+    try:
+        with open(p, encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except Exception:                             # noqa: BLE001
+        return {}
+
+
+def _ign_body_to_cfg(body: dict) -> dict:
+    """把前端提交的 IGN 参数(port/baudrate/channel/指令等)合并进完整配置"""
+    cfg = _load_ign_yaml()
+    ign = cfg.setdefault("ign", {})
+    if body.get("enabled") is not None:
+        ign["enabled"] = bool(body.get("enabled"))
+    if body.get("type"):
+        ign["type"] = str(body.get("type"))
+    rc = ign.setdefault("relay", {})
+    if body.get("port"):
+        rc["port"] = str(body.get("port"))
+    if body.get("baudrate") not in (None, ""):
+        rc["baudrate"] = int(body.get("baudrate"))
+    if body.get("protocol"):
+        rc["protocol"] = str(body.get("protocol"))
+    if body.get("channel") not in (None, ""):
+        rc["channel"] = int(body.get("channel"))
+    if body.get("on_is_closed") is not None:
+        rc["on_is_closed"] = bool(body.get("on_is_closed"))
+    asc = rc.setdefault("ascii", {})
+    for k in ("on_cmd", "off_cmd"):
+        if k in body:
+            asc[k] = str(body.get(k) or "")
+    if body.get("expect_reply") is not None:
+        asc["expect_reply"] = bool(body.get("expect_reply"))
+    chs = body.get("ch_cmds")
+    if isinstance(chs, dict):                     # 各通道指令: {"1": {on_cmd,off_cmd}, "2": {...}}
+        cur = dict(asc.get("channels") or {})
+        for ch, v in chs.items():
+            if isinstance(v, dict):
+                cur[str(ch)] = {"on_cmd": str(v.get("on_cmd", "") or ""),
+                                "off_cmd": str(v.get("off_cmd", "") or "")}
+        asc["channels"] = cur
+    return cfg
+
+
+def _save_ign_to_yaml(ign: dict) -> None:
+    """把 ign 段写回 can_config.yaml: 只替换顶层 ign: 块, 保留其余内容/注释"""
+    import yaml
+    p = _ign_cfg_path()
+    if not os.path.isfile(p):                     # 数据目录还没有配置文件 → 先拷内置的
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        try:
+            with open(rt.resource_path("config", "can_config.yaml"), "rb") as f:
+                with open(p, "wb") as g:
+                    g.write(f.read())
+        except Exception:                         # noqa: BLE001
+            pass
+    text = ""
+    if os.path.isfile(p):
+        try:
+            text = open(p, encoding="utf-8").read()
+        except Exception:                         # noqa: BLE001
+            text = ""
+    block = yaml.safe_dump({"ign": ign}, allow_unicode=True, sort_keys=False)
+    lines = text.splitlines(keepends=True)
+    start = None
+    for i, ln in enumerate(lines):
+        if ln.startswith("ign:"):
+            start = i
+            break
+    if start is None:
+        new_text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + block
+    else:
+        end = len(lines)
+        for j in range(start + 1, len(lines)):
+            ln = lines[j]
+            if ln and not ln[0].isspace() and not ln.startswith("#") and ":" in ln:
+                end = j
+                break
+        new_text = "".join(lines[:start]) + block + "".join(lines[end:])
+    rt.atomic_write_text(p, new_text)
 
 
 _STATIC_CACHE: dict = {}
@@ -346,6 +487,9 @@ class Handler(BaseHTTPRequestHandler):
             body["pinned"] = bool(APP.pinned_project)
             body["admin"] = self._is_admin()
             body["can"] = APP.can.status()
+            _ic = APP.ign_ctl
+            body["ign"] = {"connected": _ic is not None,
+                           "port": getattr(_ic, "port", "") if _ic is not None else ""}
             self._json(body)
             return
         if path == "/api/projects":
@@ -365,6 +509,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": "缺少module参数"})
             else:
                 self._json({"ok": True, **store.module_detail(module)})
+            return
+        if path == "/api/ign/ports":
+            from ign_power import list_serial_ports
+            self._json({"ok": True, "ports": list_serial_ports()})
+            return
+        if path == "/api/ign/status":
+            cfg = _load_ign_yaml()
+            ctl = APP.ign_ctl
+            self._json({"ok": True, "ign": cfg.get("ign", {}) or {},
+                        "busy": APP.runs.busy(),
+                        "connected": ctl is not None,
+                        "port": getattr(ctl, "port", "") if ctl is not None else ""})
             return
         if path == "/api/reports":
             self._json(list_reports(prof.reports_dir))
@@ -462,6 +618,93 @@ class Handler(BaseHTTPRequestHandler):
                 return
             res = APP.can.disconnect()
             self._json(res)
+        elif path == "/api/ign/probe":
+            if APP.runs.busy():
+                self._err(409, "BUSY", "测试运行中，串口由测试进程占用，请等待测试结束")
+                return
+            from ign_power import probe_ign
+            cfg = _ign_body_to_cfg(body)
+            try:
+                # 复用服务端已打开的串口(串口保持打开时直接用它, 不再重复打开)
+                ctl = APP.ign_ensure(cfg)
+                try:
+                    ch = int(body.get("channel") or 0)
+                except (TypeError, ValueError):
+                    ch = 0
+                if ch <= 0:
+                    ch = int((cfg.get("ign", {}).get("relay", {}) or {}).get("channel", 2) or 2)
+                if hasattr(ctl, "channel"):
+                    ctl.channel = ch
+                res = probe_ign(cfg, ctl=ctl)
+            except Exception as e:                # noqa: BLE001
+                res = {"ok": False, "error": str(e)}
+            APP.runs.log.push(
+                f"(IGN继电器检测: {'✅ 通过' if res.get('ok') else '❌ 失败'} "
+                f"{res.get('port')} 通道{res.get('channel')} "
+                f"开={res.get('on_cmd')} 关={res.get('off_cmd')} "
+                f"应答={res.get('reply_on')}/{res.get('reply_off')}"
+                + (f" 错误={res.get('error')}" if res.get("error") else "") + ")")
+            self._json(res)
+        elif path in ("/api/ign/on", "/api/ign/off", "/api/ign/relay"):
+            if APP.runs.busy():
+                self._err(409, "BUSY", "测试运行中，串口由测试进程占用，请等待测试结束")
+                return
+            cfg = _ign_body_to_cfg(body)
+            if path == "/api/ign/relay":          # 指定继电器通道 开/关
+                want_on = bool(body.get("on"))
+            else:                                 # IG ON / IG OFF (KL15 通道)
+                want_on = path.endswith("/on")
+            try:
+                ch = int(body.get("channel") or 0)
+            except (TypeError, ValueError):
+                ch = 0
+            if ch <= 0:
+                ch = int((cfg.get("ign", {}).get("relay", {}) or {}).get("channel", 2) or 2)
+            try:
+                # 串口保持打开(不关闭), 避免关闭串口复位继电器板导致刚吸合的继电器释放
+                ctl = APP.ign_ensure(cfg)
+                if hasattr(ctl, "set_channel_state"):
+                    ok, detail = ctl.set_channel_state(ch, want_on)
+                else:                             # 非继电器适配器(manual/psu/can)
+                    ok, detail = ctl.on() if want_on else ctl.off()
+                if path == "/api/ign/relay":
+                    APP.runs.log.push(
+                        f"(继电器{ch} {'开' if want_on else '关'}: "
+                        f"{'✅ ' if ok else '❌ '}{detail})")
+                else:
+                    APP.runs.log.push(
+                        f"(IGN {'ON' if want_on else 'OFF'}: "
+                        f"{'✅ ' if ok else '❌ '}{detail})")
+                self._json({"ok": bool(ok), "detail": detail, "channel": ch})
+            except Exception as e:                # noqa: BLE001
+                self._json({"ok": False, "error": str(e)})
+        elif path == "/api/ign/connect":
+            if APP.runs.busy():
+                self._err(409, "BUSY", "测试运行中，串口由测试进程占用，请等待测试结束")
+                return
+            cfg = _ign_body_to_cfg(body)
+            try:
+                ctl = APP.ign_ensure(cfg)
+                port = getattr(ctl, "port", "")
+                APP.runs.log.push(f"(IGN继电器已连接: {port})")
+                self._json({"ok": True, "connected": True, "port": port})
+            except Exception as e:                # noqa: BLE001
+                self._json({"ok": False, "connected": False, "error": str(e)})
+        elif path == "/api/ign/disconnect":
+            APP.ign_release()
+            APP.runs.log.push("(IGN继电器已断开)")
+            self._json({"ok": True})
+        elif path == "/api/ign/config":
+            if APP.runs.busy():
+                self._err(409, "BUSY", "测试运行中不可修改 IGN 配置")
+                return
+            cfg = _ign_body_to_cfg(body)
+            try:
+                _save_ign_to_yaml(cfg.get("ign", {}))
+            except Exception as e:                # noqa: BLE001
+                self._json({"ok": False, "error": f"保存失败: {e}"})
+                return
+            self._json({"ok": True, "ign": cfg.get("ign", {})})
         elif path == "/api/answer":
             res = APP.runs.answer(cid, str(body.get("ans", "n")), admin)
             self._json(res, 200 if res.get("ok") else 409)
@@ -948,6 +1191,10 @@ def main(argv=None) -> int:
                     pass
     except Exception:                             # noqa: BLE001
         pass
+    # Windows: 点控制台窗口关闭(X)发的是 CTRL_CLOSE_EVENT, Python 的 signal
+    # 收不到(默认由系统直接终止进程 → CAN设备没关闭, 下次打开易 StartCAN失败)。
+    # 用 SetConsoleCtrlHandler 接管, 置 stop_event 走优雅收尾(停测试/断CAN/释放锁)。
+    _install_console_close_handler()
 
     def _watch_stop():
         # 监听 stop_event(--stop / /api/shutdown / SIGBREAK / SIGTERM) → 让 serve_forever 返回
@@ -999,6 +1246,57 @@ def _open_browser(url: str) -> None:
         pass
 
 
+_CONSOLE_CTRL_CB = None          # SetConsoleCtrlHandler 回调引用(必须保活, 否则被GC回收)
+_SHUTDOWN_DONE = threading.Event()   # 优雅收尾完成(控制台关闭处理函数在此等待)
+
+
+def _install_console_close_handler() -> bool:
+    """Windows: 控制台窗口关闭(X)/注销/关机 → 置 stop_event 走优雅退出。
+
+    Python 的 signal 只映射 Ctrl+C/Ctrl+Break; 点窗口关闭发的 CTRL_CLOSE_EVENT
+    不会进 Python 信号, 默认由系统直接终止进程(finally 不执行) → CAN设备没关闭,
+    下次打开容易 ZCAN_StartCAN失败。这里用 SetConsoleCtrlHandler 接管:
+    置 stop_event(停测试子进程/断CAN/释放实例锁), 并等优雅收尾完成再返回
+    (CTRL_CLOSE_EVENT 下处理函数返回后系统就会终止进程, 不能立刻返回)。
+    """
+    global _CONSOLE_CTRL_CB
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        HANDLER = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+
+        def _handler(ctrl_type: int) -> bool:
+            # 0=CTRL_C_EVENT 1=CTRL_BREAK_EVENT 2=CTRL_CLOSE_EVENT
+            # 5=CTRL_LOGOFF_EVENT 6=CTRL_SHUTDOWN_EVENT
+            if ctrl_type in (2, 5, 6):
+                try:
+                    if APP is not None and APP.stop_event is not None:
+                        APP.stop_event.set()
+                except Exception:                 # noqa: BLE001
+                    pass
+                try:
+                    import zlg_interface
+                    zlg_interface.request_cancel()   # 打断正在进行的ZLG打开重试/冷却
+                except Exception:                 # noqa: BLE001
+                    pass
+                try:
+                    _SHUTDOWN_DONE.wait(4.0)       # 等优雅收尾完成(系统限时约5秒)
+                except Exception:                 # noqa: BLE001
+                    pass
+                return True                      # 已接管: 由系统回收
+            return False                         # Ctrl+C/Ctrl+Break 交给 Python 信号处理
+
+        cb = HANDLER(_handler)
+        if ctypes.windll.kernel32.SetConsoleCtrlHandler(cb, True):
+            _CONSOLE_CTRL_CB = cb
+            return True
+    except Exception:                             # noqa: BLE001
+        pass
+    return False
+
+
 def _shutdown_all(srv, inst_lock) -> None:
     """优雅收尾: 停止测试子进程(限时) → 断开CAN → 关闭HTTP服务 → 释放实例锁"""
     global APP
@@ -1014,6 +1312,11 @@ def _shutdown_all(srv, inst_lock) -> None:
         except Exception:                     # noqa: BLE001
             pass
         try:
+            if APP is not None:
+                APP.ign_release()             # 释放IGN继电器串口
+        except Exception:                     # noqa: BLE001
+            pass
+        try:
             srv.server_close()
         except Exception:                     # noqa: BLE001
             pass
@@ -1023,6 +1326,7 @@ def _shutdown_all(srv, inst_lock) -> None:
         except Exception:                     # noqa: BLE001
             pass
         print("\nGUI已停止", flush=True)
+        _SHUTDOWN_DONE.set()                  # 通知控制台关闭处理函数: 收尾完成
     th = threading.Thread(target=_do, daemon=True, name="shutdown")
     th.start()
     th.join(timeout=12)
