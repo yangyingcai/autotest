@@ -157,6 +157,9 @@ class RunManager:
         # 运行协同回调: 子进程启动前(释放服务端CAN连接) / 运行结束空闲后(自动重连)
         self.on_before_run = None
         self.on_run_idle = None
+        # ZLG设备号探测回调: (当前序号, 探测参数dict) -> 可用设备提示文本(无则空)
+        # 由 GUI 服务装配(zlg_interface.alt_device_hint); 未装配(如单测)则不探测硬件
+        self.zlg_alt_hint = None
         self.last_import: dict = {}
         self._queue: Deque[RunRequest] = deque()
         self._run_seq = 0
@@ -175,6 +178,33 @@ class RunManager:
             if le and ("通道打开失败" in le or "CAN通道" in le) and not self.running:
                 self.last_error = ""
                 self.exit_code = None
+
+    def _alt_device_hint(self, req: RunRequest) -> str:
+        """CAN通道打开失败后, 探测其它ZLG设备序号是否有可用设备(供提示切换)"""
+        fn = getattr(self, "zlg_alt_hint", None)
+        if fn is None or not str(req.interface or "").startswith("zlg"):
+            return ""
+        def _int(v, default):
+            try:
+                return int(str(v).strip())
+            except (TypeError, ValueError):
+                return default
+        cur = _int(req.device_index or 0, 0)
+        payload = {
+            "channel": _int(req.channel or 0, 0),
+            "bitrate": _int(req.bitrate or 500000, 500000),
+            "data_bitrate": _int(req.dbitrate or 2000000, 2000000),
+            "fd": str(req.protocol or "").lower() == "canfd",
+            "canfd_standard": 1 if str(req.canfd_standard or "").lower()
+            in ("1", "noniso") else 0,
+            "brs": bool(req.brs) if req.brs is not None else True,
+            "abit_sample": req.abit_sample,
+            "dbit_sample": req.dbit_sample,
+        }
+        try:
+            return str(fn(cur, payload) or "")
+        except Exception:                         # noqa: BLE001
+            return ""
 
     def busy(self) -> bool:
         with self.lock:
@@ -462,38 +492,48 @@ class RunManager:
         # 用逐步拉长的退避(总和≈100秒)覆盖自愈窗口。
         if (rc == 2 and auto_retry_left > 0
                 and not self.shutting_down and not self.stopping):
-            self.log.push(f"(CAN通道打开失败, 自动释放设备并重跑本次测试, 剩余重试 {auto_retry_left} 次)")
-            retried = False
-            delays = self.CAN_AUTO_RETRY_DELAYS[-auto_retry_left:]
-            for attempt, delay in enumerate(delays):
-                try:
-                    if self.on_before_run:
-                        self.on_before_run()      # 释放服务端持有的CAN连接
-                    self._cleanup_orphans()       # 清理残留占用
-                except Exception:                 # noqa: BLE001
-                    pass
-                # 可被"停止"打断的分片等待(避免睡死 30s 无法停)
-                end = time.time() + delay
-                while time.time() < end and not self.stopping \
-                        and not self.shutting_down:
-                    time.sleep(0.2)
-                if self.stopping or self.shutting_down:
-                    break
-                try:
-                    nproc = self._spawn(req)      # 全新子进程(摆脱进程内坏状态)
-                except Exception as e:            # noqa: BLE001
-                    self.log.push(f"重跑启动失败: {e}")
-                    continue
+            # 先探测其它设备序号: 若当前所选设备故障而另一台空闲设备可用,
+            # 不再盲目反复重连(用户看到"一直重连"), 直接停下来提示切换设备号
+            alt = self._alt_device_hint(req)
+            if alt:
+                self.log.push("(当前所选ZLG设备打开失败, 检测到其它可用设备 → "
+                              "停止自动重连, 请在运行配置切换ZLG设备号后重新运行)")
+                self.log.push(f"(提示) {alt}")
                 with self.lock:
-                    if self.proc is proc:
-                        self.proc = nproc
-                        self.proc_pipe = nproc.stdin
-                        self._register_pid(nproc.pid, req.run_id)
-                self._run_once(req, nproc, auto_retry_left - attempt - 1)
-                retried = True
-                break
-            if retried:
-                return
+                    self.last_error = alt[:400]
+            else:
+                self.log.push(f"(CAN通道打开失败, 自动释放设备并重跑本次测试, 剩余重试 {auto_retry_left} 次)")
+                retried = False
+                delays = self.CAN_AUTO_RETRY_DELAYS[-auto_retry_left:]
+                for attempt, delay in enumerate(delays):
+                    try:
+                        if self.on_before_run:
+                            self.on_before_run()      # 释放服务端持有的CAN连接
+                        self._cleanup_orphans()       # 清理残留占用
+                    except Exception:                 # noqa: BLE001
+                        pass
+                    # 可被"停止"打断的分片等待(避免睡死 30s 无法停)
+                    end = time.time() + delay
+                    while time.time() < end and not self.stopping \
+                            and not self.shutting_down:
+                        time.sleep(0.2)
+                    if self.stopping or self.shutting_down:
+                        break
+                    try:
+                        nproc = self._spawn(req)      # 全新子进程(摆脱进程内坏状态)
+                    except Exception as e:            # noqa: BLE001
+                        self.log.push(f"重跑启动失败: {e}")
+                        continue
+                    with self.lock:
+                        if self.proc is proc:
+                            self.proc = nproc
+                            self.proc_pipe = nproc.stdin
+                            self._register_pid(nproc.pid, req.run_id)
+                    self._run_once(req, nproc, auto_retry_left - attempt - 1)
+                    retried = True
+                    break
+                if retried:
+                    return
         with self.lock:
             self.exit_code = rc
             # 用户主动停止/shutting_down 时子进程可能以 1 退出(如已有失败用例),

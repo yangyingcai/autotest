@@ -567,6 +567,49 @@ class TestZlgRetry(unittest.TestCase):
         bus.open()
         self.assertEqual(calls["n"], 2)
 
+    def test_failure_also_waits_cooldown_between_attempts(self):
+        """每次尝试(含失败重试)前都需静置冷却, 防止几秒内反复重开钉死在StartCAN=0"""
+        import zlg_interface as z
+        z._write_last_close(0, 7)                 # 清掉该测试序号的历史时间戳
+        try:
+            os.remove(z._close_ts_path(7))
+        except OSError:
+            pass
+        bus = self.z.ZlgCanBus(device_index=7, cooldown_s=0.18,
+                               retry_delays=(0.01, 0.01))
+
+        def fake_open():
+            raise RuntimeError("ZCAN_StartCAN失败")
+
+        bus._open_once = fake_open
+        t0 = time.time()
+        with self.assertRaises(RuntimeError):
+            bus.open(retries=2)
+        elapsed = time.time() - t0
+        # 第1次失败后写触碰时间, 第2次尝试前必须等满冷却(约0.18s)
+        self.assertGreaterEqual(elapsed, 0.15)
+        self.assertLess(elapsed, 3.0)
+        self.assertGreater(z._read_last_close(7), 0)
+        try:
+            os.remove(z._close_ts_path(7))
+        except OSError:
+            pass
+        z._write_last_close(0, 7)
+
+    def test_cooldown_timestamp_is_per_device_index(self):
+        """冷却时间按设备序号隔离: 设备1刚关闭不影响设备0"""
+        import zlg_interface as z
+        now = time.time()
+        z._write_last_close(now, 6)
+        self.assertAlmostEqual(z._read_last_close(6), now, places=2)
+        self.assertNotEqual(z._read_last_close(0), now)
+        self.assertNotEqual(z._read_last_close(6), z._read_last_close(7))
+        try:
+            os.remove(z._close_ts_path(6))
+        except OSError:
+            pass
+        z._write_last_close(0, 6)
+
     def test_owner_file(self):
         self.z._write_owner()
         try:
@@ -1480,6 +1523,78 @@ class TestCanSession(unittest.TestCase):
         finally:
             cs.disconnect()
 
+    def test_zlg_connect_failure_hints_alt_device(self):
+        """ZLG连接失败且另一设备序号可用 → 错误信息附带切换设备号提示"""
+        import sys as _sys
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        cs.device_hint_fn = lambda cur, payload: (
+            f"当前ZLG设备号{cur}打开失败; 检测到可用 设备号1 — 请改为 1")
+        fake = ("import sys; sys.stdin.readline(); "
+                "print('ERR: ZCAN_StartCAN失败 index=0', flush=True); sys.exit(2)")
+        cs._holder_cmd = lambda: [_sys.executable, "-c", fake]
+        try:
+            res = cs.connect(iface="zlg", ch="0", bitrate="500000",
+                             dbitrate="", device_index="0")
+            self.assertFalse(res["ok"])
+            self.assertIn("设备号1", res["error"])
+            self.assertIn("请改为 1", res["error"])
+            self.assertIn("设备号1", cs.status()["error"])
+        finally:
+            cs.disconnect()
+
+    def test_alt_device_hint(self):
+        """alt_device_hint: 有其它可用设备时给出切换提示, 无则返回空串"""
+        import zlg_interface as z
+        calls = {}
+
+        def fake_probe(payload, max_index=3, skip=None):
+            calls["skip"] = skip
+            return [{"index": 1, "ok": True, "serial": "SN1"},
+                    {"index": 2, "ok": False, "error": "x"}]
+
+        hint = z.alt_device_hint(0, {"channel": 0}, probe_fn=fake_probe)
+        self.assertEqual(calls["skip"], 0)
+        self.assertIn("设备号1", hint)
+        self.assertIn("改为 1", hint)
+        self.assertIn("SN1", hint)
+
+        hint_none = z.alt_device_hint(
+            0, {}, probe_fn=lambda payload, max_index=3, skip=None: [
+                {"index": 1, "ok": False}])
+        self.assertEqual(hint_none, "")
+
+    def test_probe_once_honors_device_index(self):
+        """探测子进程按payload里的device_index打开设备"""
+        import zlg_interface as z
+        seen = {}
+
+        class FakeBus:
+            def __init__(self, **kw):
+                seen.update(kw)
+
+            def open(self, retries=None):
+                pass
+
+            def read_device_info(self):
+                return {"device_serial_number": "SN9"}
+
+            def close(self):
+                pass
+
+        orig = z.ZlgCanBus
+        z.ZlgCanBus = FakeBus
+        try:
+            res = z._probe_once({"device_index": 1, "channel": 1,
+                                 "bitrate": 250000})
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["serial"], "SN9")
+            self.assertEqual(seen["device_index"], 1)
+            self.assertEqual(seen["channel"], 1)
+            self.assertEqual(seen["bitrate"], 250000)
+        finally:
+            z.ZlgCanBus = orig
+
     def test_can_sender_forwards_device_index(self):
         """CANSender.open_bus 把 can.zlg.device_index 传给 ZlgCanBus"""
         from can_interface import CANSender
@@ -1944,6 +2059,71 @@ class TestCanBusyAutoRetry(unittest.TestCase):
         self.assertGreaterEqual(total, 80.0)
         self.assertEqual(RunManager.CAN_AUTO_RETRY_DELAYS,
                          tuple(sorted(RunManager.CAN_AUTO_RETRY_DELAYS)))
+
+    def test_auto_retry_stops_when_alt_device_available(self):
+        """当前设备号故障且探测到另一设备可用 → 停止自动重连并提示切换设备号"""
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        rm.CAN_AUTO_RETRY_DELAYS = (0.02, 0.02)
+        rm.zlg_alt_hint = lambda cur, payload: (
+            f"当前ZLG设备号{cur}打开失败; 检测到可用 设备号1 — 请改为 1")
+        calls = {"n": 0}
+
+        def fake_spawn(req):
+            calls["n"] += 1
+            p = FakeProc(["[错误] CAN通道打开失败: ZCAN_StartCAN失败 index=0"])
+            p.returncode = 2
+            p.release.set()
+            return p
+
+        rm._spawn = fake_spawn
+        req = RunRequest(run_id=rm.new_run_id(), project_id="p",
+                         owner_id="A", owner_label="A",
+                         interface="zlg", device_index="0")
+        rm.submit(req)
+        for _ in range(120):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        self.assertEqual(calls["n"], 1)          # 不再盲目重连
+        s = rm.snapshot("A", 0)
+        self.assertFalse(s["running"])
+        self.assertIn("设备号1", s["last_error"])
+        self.assertFalse(s["retrying"])
+        logs = "\n".join(rm.log.snapshot(0)[0])
+        self.assertIn("停止自动重连", logs)
+        rm.shutdown()
+
+    def test_alt_device_probe_payload(self):
+        """RunManager 传给探测回调的参数(通道/波特率/FD/当前序号)"""
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        got = {}
+
+        def hint(cur, payload):
+            got["cur"] = cur
+            got["payload"] = payload
+            return ""
+
+        rm.zlg_alt_hint = hint
+        req = RunRequest(run_id=rm.new_run_id(), project_id="p",
+                         owner_id="A", owner_label="A",
+                         interface="zlg", channel="1", device_index="1",
+                         bitrate="250000", protocol="canfd",
+                         dbitrate="2000000", canfd_standard="noniso",
+                         brs=True, abit_sample=80)
+        self.assertEqual(rm._alt_device_hint(req), "")
+        self.assertEqual(got["cur"], 1)
+        self.assertEqual(got["payload"]["channel"], 1)
+        self.assertEqual(got["payload"]["bitrate"], 250000)
+        self.assertEqual(got["payload"]["data_bitrate"], 2000000)
+        self.assertTrue(got["payload"]["fd"])
+        self.assertEqual(got["payload"]["canfd_standard"], 1)
+        self.assertEqual(got["payload"]["abit_sample"], 80)
+        # 非zlg接口不探测
+        req.interface = "virtual"
+        got.clear()
+        self.assertEqual(rm._alt_device_hint(req), "")
+        self.assertEqual(got, {})
+        rm.shutdown()
 
     def test_auto_retry_exhausted_reports_error(self):
         """所有重跑都失败(rc=2) → 最终给出错误横幅, 不会无限重试"""

@@ -44,8 +44,11 @@ dll查找顺序: cfg指定 → E:\\ZXDoc\\zlgcan.dll(x64) → E:\\ZCANPRO\\zlgca
 from __future__ import annotations
 
 import ctypes as C
+import json
 import logging
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -69,27 +72,45 @@ class ZlgCancelled(RuntimeError):
     """通道打开过程被用户取消"""
 
 
-# ---- 关闭时刻(用于关闭后冷却: 刚CloseDevice立刻重开易 StartCAN=0) ----
+# ---- 关闭/触碰时刻(用于关闭后冷却: 刚CloseDevice立刻重开易 StartCAN=0) ----
+# 按设备序号分别记录(不同物理设备互不影响); 序号0沿用原文件名兼容旧逻辑
 _CLOSE_TS = 0.0
 _CLOSE_TS_FILE = os.path.join(tempfile.gettempdir(),
                               "ic_autotest_zlg_last_close.txt")
 
 
-def _read_last_close() -> float:
-    ts = _CLOSE_TS
+def _close_ts_path(device_index=None) -> str:
     try:
-        with open(_CLOSE_TS_FILE, "r") as f:
+        idx = int(device_index or 0)
+    except (TypeError, ValueError):
+        idx = 0
+    return _CLOSE_TS_FILE if idx <= 0 else f"{_CLOSE_TS_FILE}.dev{idx}"
+
+
+def _read_last_close(device_index=None) -> float:
+    try:
+        idx = int(device_index or 0)
+    except (TypeError, ValueError):
+        idx = 0
+    ts = _CLOSE_TS if idx <= 0 else 0.0
+    try:
+        with open(_close_ts_path(idx), "r") as f:
             ts = max(ts, float(f.read().strip() or 0))
     except Exception:                             # noqa: BLE001
         pass
     return ts
 
 
-def _write_last_close(ts: float) -> None:
+def _write_last_close(ts: float, device_index=None) -> None:
     global _CLOSE_TS
-    _CLOSE_TS = ts
     try:
-        with open(_CLOSE_TS_FILE, "w") as f:
+        idx = int(device_index or 0)
+    except (TypeError, ValueError):
+        idx = 0
+    if idx <= 0:
+        _CLOSE_TS = ts
+    try:
+        with open(_close_ts_path(idx), "w") as f:
             f.write(repr(ts))
     except Exception:                             # noqa: BLE001
         pass
@@ -431,14 +452,6 @@ class ZlgCanBus:
         if _CANCEL.is_set():
             raise ZlgCancelled("ZLG通道打开已取消")
         # 关闭后冷却: 刚 CloseDevice 立刻重开易 StartCAN=0
-        if self.cooldown_s > 0:
-            elapsed = time.time() - _read_last_close()
-            if 0 <= elapsed < self.cooldown_s:
-                wait_s = self.cooldown_s - elapsed
-                log.info("ZLG通道冷却等待 %.1fs(上次关闭后间隔过短易打开失败)",
-                         wait_s)
-                if _sleep_cancellable(wait_s):
-                    raise ZlgCancelled("ZLG通道打开已取消")
         delays = list(self.retry_delays)
         if retries is not None:
             delays = delays[:max(1, int(retries))]
@@ -452,6 +465,16 @@ class ZlgCanBus:
         for attempt, delay in enumerate(delays, 1):
             if _CANCEL.is_set():
                 raise ZlgCancelled("ZLG通道打开已取消")
+            # 每次尝试(含重试)前都确保设备已静置冷却: 刚关闭/刚失败后立刻重开
+            # 易触发固件 StartCAN=0 坏状态(否则重试间隔过短会一直失败)
+            if self.cooldown_s > 0:
+                elapsed = time.time() - _read_last_close(self.device_index)
+                if 0 <= elapsed < self.cooldown_s:
+                    wait_s = self.cooldown_s - elapsed
+                    log.info("ZLG通道冷却等待 %.1fs(index=%d, 上次关闭/失败后"
+                             "间隔过短易打开失败)", wait_s, self.device_index)
+                    if _sleep_cancellable(wait_s):
+                        raise ZlgCancelled("ZLG通道打开已取消")
             try:
                 self._open_once()
                 self._poisoned = False            # 打开成功: 清除坏状态标记
@@ -459,6 +482,9 @@ class ZlgCanBus:
             except RuntimeError as e:
                 last_err = e
                 self.close(record_ts=False)
+                # 失败同样算一次设备触碰: 下次(本进程重试/上层新进程/探测)
+                # 必须先静置冷却, 避免几秒内反复重开把设备钉在 StartCAN=0
+                _write_last_close(time.time(), self.device_index)
                 if attempt < total:
                     log.warning("通道打开失败(第%d/%d次): %s — %.1fs后重试",
                                 attempt, total, e, delay)
@@ -647,7 +673,7 @@ class ZlgCanBus:
                 closed = True
         if closed:
             if record_ts:
-                _write_last_close(time.time())
+                _write_last_close(time.time(), self.device_index)
                 _clear_owner(self.device_index)
             log.info("ZLG设备已关闭(index=%d)", self.device_index)
 
@@ -785,10 +811,117 @@ def _device_holders() -> list:
         return []
 
 
-if __name__ == "__main__":
-    import sys
+def _probe_once(payload: dict) -> dict:
+    """在当前(全新)进程内尝试打开指定设备序号(单次, 不重试) → 结果dict"""
+    idx = int(payload.get("device_index", 0) or 0)
+    try:
+        bus = ZlgCanBus(
+            dll_path=str(payload.get("dll_path", "") or ""),
+            device_type=int(payload.get("device_type", VCI_USBCANFD_200U)),
+            device_index=idx,
+            channel=int(payload.get("channel", 0) or 0),
+            bitrate=int(payload.get("bitrate", 500000) or 500000),
+            data_bitrate=int(payload.get("data_bitrate", 2000000) or 2000000),
+            fd=bool(payload.get("fd", False)),
+            cooldown_s=float(payload.get("cooldown_s", 10.0) or 0),
+            canfd_standard=int(payload.get("canfd_standard", 0) or 0),
+            brs=bool(payload.get("brs", True)),
+            abit_sample=payload.get("abit_sample"),
+            dbit_sample=payload.get("dbit_sample"))
+        bus.open(retries=1)
+        info = bus.read_device_info()
+        bus.close()
+        return {"index": idx, "ok": True,
+                "serial": str(info.get("device_serial_number", "") or "")}
+    except Exception as e:                        # noqa: BLE001
+        return {"index": idx, "ok": False, "error": str(e)[:200]}
+
+
+def _probe_cmd(payload: dict) -> list:
+    """探测子进程命令: 每台设备独立短进程(避免DLL进程内坏状态互相影响)"""
+    arg = json.dumps(payload, ensure_ascii=False)
+    if getattr(sys, "frozen", False):
+        exe = sys.executable or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "IC_AUTOTEST.exe")
+        return [exe, "--zlg-probe", "--probe-json", arg]
+    return [sys.executable, "-X", "utf8",
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "zlg_interface.py"),
+            "--probe-json", arg]
+
+
+def probe_device_indices(payload_base: Optional[dict] = None,
+                         max_index: int = 3, skip: Optional[int] = None,
+                         timeout_s: float = 20.0) -> list:
+    """逐序号探测ZLG设备(每序号独立短进程), 返回 [{index, ok, serial/error}, ...]"""
+    result = []
+    base = dict(payload_base or {})
+    for idx in range(0, max_index + 1):
+        if skip is not None and idx == skip:
+            continue
+        payload = dict(base)
+        payload["device_index"] = idx
+        flags = 0
+        if os.name == "nt":
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            r = subprocess.run(
+                _probe_cmd(payload), capture_output=True, timeout=timeout_s,
+                creationflags=flags,
+                env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            out = r.stdout.decode("utf-8", errors="replace").strip()
+            data = None
+            for line in reversed(out.splitlines()):
+                line = line.strip()
+                if line.startswith("{"):
+                    try:
+                        data = json.loads(line)
+                        break
+                    except ValueError:
+                        continue
+            if not isinstance(data, dict):
+                data = {"index": idx, "ok": False, "error": "探测子进程无返回"}
+            data.setdefault("index", idx)
+            result.append(data)
+        except Exception as e:                    # noqa: BLE001
+            result.append({"index": idx, "ok": False,
+                           "error": f"探测异常: {e}"[:200]})
+    return result
+
+
+def alt_device_hint(current_index: int,
+                    payload_base: Optional[dict] = None,
+                    max_index: int = 3,
+                    probe_fn=None) -> str:
+    """当前所选ZLG设备打开失败时, 探测其它序号是否有可用设备。
+    有 → 返回可直接展示给用户的操作提示(建议切换设备号); 无 → 空串。"""
+    try:
+        cur = int(current_index)
+    except (TypeError, ValueError):
+        cur = 0
+    try:
+        results = (probe_fn or probe_device_indices)(
+            payload_base or {}, max_index=max_index, skip=cur)
+    except Exception:                             # noqa: BLE001
+        return ""
+    usable = [r for r in results if isinstance(r, dict) and r.get("ok")]
+    if not usable:
+        return ""
+    labels = []
+    for r in usable:
+        s = f"设备号{r.get('index')}"
+        if r.get("serial"):
+            s += f"(序列号{r['serial']})"
+        labels.append(s)
+    first = usable[0].get("index")
+    return (f"当前ZLG设备号{cur}打开失败(可能固件异常或被其它上位机占用); "
+            f"检测到可用 {'、'.join(labels)} — 请在运行配置把『ZLG设备号』"
+            f"改为 {first} 后重新运行, 或重插当前设备USB等待自愈")
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
     dll, ch, idx = "", 0, 0
-    args = sys.argv[1:]
     if "--dll" in args:
         dll = args[args.index("--dll") + 1]
     if "--channel" in args:
@@ -798,6 +931,16 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s",
                         datefmt="%H:%M:%S")
+    if "--probe-json" in args:
+        raw = args[args.index("--probe-json") + 1]
+        payload = json.loads(raw)
+        res = _probe_once(payload)
+        print(json.dumps(res, ensure_ascii=False), flush=True)
+        return 0 if res.get("ok") else 3
     if "--diag" in args:
-        sys.exit(_diag(dll, ch, idx))
-    sys.exit(_selfcheck(dll, ch))
+        return _diag(dll, ch, idx)
+    return _selfcheck(dll, ch)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

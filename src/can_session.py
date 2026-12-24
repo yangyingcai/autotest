@@ -34,6 +34,8 @@ class CanSession:
         # (见 can_holder.py: 避免长驻服务进程的ZLG DLL失败后被污染而一直连不上)
         self._tx = None
         self.ZLG_OPEN_TIMEOUT_S = 90.0             # 等持有子进程打开ZLG设备的最长时间
+        # ZLG设备号探测回调(由GUI装配; 未装配则不探测硬件): 打开失败时提示其它可用设备号
+        self.device_hint_fn = None
         self.connecting = False
         self.error = ""
         self.params = {"iface": "zlg", "ch": "0", "device_index": "0",
@@ -249,13 +251,42 @@ class CanSession:
                 tx.open_bus()                      # 只打开设备, 不发周期帧(内部自带退避重试)
         except Exception as e:                     # noqa: BLE001
             self._stop_tx(tx)
+            msg = str(e)
+            # ZLG打开失败: 探测另一台同型号设备是否可用(有空闲设备时提示切换设备号)
+            try:
+                fn = getattr(self, "device_hint_fn", None)
+                if fn is not None and self._is_zlg(cfg["can"].get("interface")):
+                    can = cfg["can"]
+                    z = can.get("zlg") or {}
+                    def _int(v, default):
+                        try:
+                            return int(str(v).strip())
+                        except (TypeError, ValueError):
+                            return default
+                    cur = _int(z.get("device_index", 0) or 0, 0)
+                    payload = {
+                        "channel": _int(can.get("channel", 0) or 0, 0),
+                        "bitrate": _int(can.get("bitrate", 500000) or 500000, 500000),
+                        "data_bitrate": _int(
+                            can.get("dbitrate") or 2000000, 2000000),
+                        "fd": bool(can.get("fd")),
+                        "canfd_standard": 1 if can.get("canfd_standard") else 0,
+                        "brs": bool(can.get("brs", True)),
+                        "abit_sample": can.get("abit_sample"),
+                        "dbit_sample": can.get("dbit_sample"),
+                    }
+                    hint = str(fn(cur, payload) or "")
+                    if hint:
+                        msg = msg + " | " + hint
+            except Exception:                      # noqa: BLE001
+                pass
             with self.lock:
                 self.connecting = False
-                self.error = str(e)
+                self.error = msg
                 if not _auto:                      # 自动重连失败不覆盖用户的"已连接"期望
                     self.want_connected = False
-            log.warning("CAN设备连接失败: %s", e)
-            return {"ok": False, "connected": False, "error": str(e),
+            log.warning("CAN设备连接失败: %s", msg)
+            return {"ok": False, "connected": False, "error": msg,
                     **self.status()}
         with self.lock:
             if _auto and self._pending_cancel.is_set():

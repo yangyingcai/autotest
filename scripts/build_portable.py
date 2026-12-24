@@ -41,6 +41,7 @@ COMMON_HIDDEN = [
     "serial", "serial.tools.list_ports",        # IGN 串口继电器(pyserial)
     "can_holder",                               # GUI"连接"ZLG设备持有子进程
     "console_input",                            # 统一控制台输入(防超时线程抢读判定)
+    "zlg_interface",                            # ZLG后端 + 设备序号探测子进程
 ]
 
 # 可选的重型依赖(仅真机OCR/模板全自动模式需要): 不打包以控制体积

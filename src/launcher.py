@@ -13,6 +13,7 @@ from __future__ import annotations
 
 EXECUTOR_FLAG = "--executor"
 CAN_HOLD_FLAG = "--can-hold"
+ZLG_PROBE_FLAG = "--zlg-probe"
 
 
 def main() -> int:
@@ -26,6 +27,10 @@ def main() -> int:
         argv.remove(CAN_HOLD_FLAG)
         import can_holder
         return can_holder.main()
+    if ZLG_PROBE_FLAG in argv[1:2]:    # ZLG设备序号探测子进程(独立短进程, 不被坏状态污染)
+        argv.remove(ZLG_PROBE_FLAG)
+        import zlg_interface
+        return zlg_interface.main()
     import gui_server                 # 默认: GUI 服务
     return gui_server.main()
 

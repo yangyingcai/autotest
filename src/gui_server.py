@@ -71,6 +71,13 @@ class AppState:
         self.runs.on_before_run = self._before_run
         self.runs.on_run_idle = self.can.reconnect_after_run
         self.can.on_connected = self.runs.clear_can_error
+        try:
+            import zlg_interface
+            # 打开失败时探测其它ZLG设备序号: 别处有可用设备则停止盲目重连并提示切换
+            self.runs.zlg_alt_hint = zlg_interface.alt_device_hint
+            self.can.device_hint_fn = zlg_interface.alt_device_hint
+        except Exception:                         # noqa: BLE001
+            pass
         self.profile = None
         self.store = None
         self.last_precheck: dict = {}
