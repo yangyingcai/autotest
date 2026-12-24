@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -779,6 +780,20 @@ class TestCanParams(unittest.TestCase):
         self.assertIn("--abit-sample 80", joined)
         self.assertIn("--dbit-sample 75", joined)
 
+    def test_run_cmd_carries_device_index(self):
+        """切换另一台空闲USBCANFD: 设备序号必须传给测试子进程"""
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        req = RunRequest(run_id="x", project_id="p", owner_id="c",
+                         owner_label="l", mode="manual", interface="zlg",
+                         channel="0", device_index="1", bitrate="500000")
+        joined = " ".join(rm._build_cmd(req))
+        self.assertIn("--device-index 1", joined)
+        # 重试上次运行也要保留设备序号
+        rm.last_request = req
+        with mock.patch.object(rm, "submit", return_value={"ok": True}) as sub:
+            rm.retry_last("c", "l")
+        self.assertEqual(sub.call_args[0][0].device_index, "1")
+
     def test_build_cmd_frozen_single_exe(self):
         """便携版单exe: 冻结模式下用自身 exe + --executor 启动测试执行器"""
         import sys as _sys
@@ -823,7 +838,7 @@ class TestZlgCanfdParams(unittest.TestCase):
                 self.calls = []
 
             def ZCAN_OpenDevice(self, t, i, r):
-                self.calls.append(("open", t)); return 0x111
+                self.calls.append(("open", t, i)); return 0x111
 
             def ZCAN_SetValue(self, dev, k, v):
                 key, val = k.decode(), v.decode()
@@ -843,6 +858,21 @@ class TestZlgCanfdParams(unittest.TestCase):
                 return 1
 
         return FakeDll()
+
+    def test_open_device_uses_device_index(self):
+        """选择另一台空闲USBCANFD: ZCAN_OpenDevice 必须收到 device_index"""
+        import zlg_interface as z
+        bus = z.ZlgCanBus(device_type=41, device_index=1, cooldown_s=0)
+        fdll = self._fd_dll(z)
+        bus._load_dll = lambda: fdll
+        bus._bind_api = lambda: None
+        try:
+            bus._open_once()
+            self.assertEqual(fdll.calls[0], ("open", 41, 1))
+            self.assertEqual(z._owner_path(0), z._OWNER_FILE)
+            self.assertTrue(z._owner_path(1).endswith(".dev1"))
+        finally:
+            bus.close()
 
     def test_fd_setvalue_sequence(self):
         import zlg_interface as z
@@ -1010,6 +1040,27 @@ class TestRunManagerRetrying(unittest.TestCase):
             time.sleep(0.05)
         s = rm.snapshot("A", 0)
         self.assertFalse(s["retrying"])
+        rm.shutdown()
+
+    def test_user_stop_rc1_not_abnormal(self):
+        """用户主动停止时子进程以1退出(已有失败用例), 不应报异常退出横幅"""
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+        proc = FakeProc([])
+        proc.returncode = 1
+        rm._spawn = lambda req: proc
+        req = RunRequest(run_id=rm.new_run_id(), project_id="p",
+                         owner_id="A", owner_label="Alice")
+        rm.submit(req)
+        rm.stopping = True
+        proc.release.set()
+        for _ in range(40):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        s = rm.snapshot("A", 0)
+        self.assertFalse(s["running"])
+        self.assertEqual(s["exit_code"], 1)
+        self.assertEqual(s["last_error"], "")
         rm.shutdown()
 
 
@@ -1342,6 +1393,41 @@ class TestCanSession(unittest.TestCase):
             self.assertTrue(cs.want_connected)
         finally:
             cs.disconnect()
+
+    def test_load_cfg_device_index(self):
+        """ZLG设备序号写入 can.zlg.device_index(供 CANSender 使用), 非法值拒绝"""
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        cfg = cs._load_cfg("zlg", "0", "500000", "", device_index="1")
+        self.assertEqual(cfg["can"]["zlg"]["device_index"], 1)
+        with self.assertRaises(ValueError):
+            cs._load_cfg("zlg", "0", "500000", "", device_index="abc")
+        with self.assertRaises(ValueError):
+            cs._load_cfg("zlg", "0", "500000", "", device_index="99")
+
+    def test_connect_status_device_index(self):
+        """连接/自动重连参数中保存设备序号并在 status 暴露"""
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        try:
+            res = cs.connect(iface="virtual", ch="0", bitrate="500000",
+                             dbitrate="", device_index="1")
+            self.assertTrue(res["ok"])
+            self.assertEqual(cs.status()["device_index"], "1")
+            self.assertEqual(cs.params["device_index"], "1")
+        finally:
+            cs.disconnect()
+
+    def test_can_sender_forwards_device_index(self):
+        """CANSender.open_bus 把 can.zlg.device_index 传给 ZlgCanBus"""
+        from can_interface import CANSender
+        cfg = {"can": {"interface": "zlg", "channel": 0, "bitrate": 500000,
+                       "fd": False, "dbitrate": 0, "canfd_standard": 0,
+                       "brs": True, "zlg": {"device_index": 1}}}
+        tx = CANSender(cfg)
+        with mock.patch("zlg_interface.ZlgCanBus") as bus_cls:
+            tx.open_bus()
+        self.assertEqual(bus_cls.call_args.kwargs["device_index"], 1)
 
     def test_run_manager_hooks(self):
         rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())

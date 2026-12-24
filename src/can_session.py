@@ -30,7 +30,7 @@ class CanSession:
         self._tx = None                            # CANSender 实例(仅打开, 不发帧)
         self.connecting = False
         self.error = ""
-        self.params = {"iface": "zlg", "ch": "0",
+        self.params = {"iface": "zlg", "ch": "0", "device_index": "0",
                        "bitrate": "500000", "dbitrate": "",
                        "protocol": "", "canfd_standard": "",
                        "brs": None, "abit_sample": None,
@@ -46,7 +46,7 @@ class CanSession:
 
     # ---- 配置 ----
     def _load_cfg(self, iface, ch, bitrate, dbitrate, *,
-                  protocol="", canfd_standard="", brs=None,
+                  device_index=None, protocol="", canfd_standard="", brs=None,
                   abit_sample=None, dbit_sample=None) -> dict:
         cfg_path = os.path.join(self.data_root, "config", "can_config.yaml")
         if not os.path.isfile(cfg_path):
@@ -54,6 +54,20 @@ class CanSession:
         with open(cfg_path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
         can = cfg.setdefault("can", {})
+        # 同型号多ZLG设备: 用设备序号选择(0=第1台, 1=第2台...);
+        # 与 CANSender → ZlgCanBus(device_index=...) 链路一致
+        zcfg = can.get("zlg") or {}
+        can["zlg"] = zcfg
+        if device_index not in (None, ""):
+            try:
+                di = int(device_index)
+            except (TypeError, ValueError):
+                raise ValueError(f"ZLG设备序号非法: {device_index!r}")
+            if di < 0 or di > 15:
+                raise ValueError("ZLG设备序号须为 0~15")
+            zcfg["device_index"] = di
+        else:
+            zcfg.setdefault("device_index", 0)
         # CAN/CANFD 参数归一化(非法输入抛 ValueError, 由 GUI 返回 400)
         o = _rt.normalize_can_opts(
             protocol=protocol,
@@ -77,7 +91,8 @@ class CanSession:
     # ---- 连接 / 断开 ----
     def connect(self, iface: str = "zlg", ch: str = "0",
                 bitrate: str = "500000", dbitrate: str = "",
-                protocol: str = "", canfd_standard: str = "", brs=None,
+                device_index=None, protocol: str = "",
+                canfd_standard: str = "", brs=None,
                 abit_sample=None, dbit_sample=None,
                 _auto: bool = False) -> dict:
         with self.lock:
@@ -90,6 +105,7 @@ class CanSession:
             self.error = ""
         try:
             cfg = self._load_cfg(iface, ch, bitrate, dbitrate,
+                                 device_index=device_index,
                                  protocol=protocol,
                                  canfd_standard=canfd_standard, brs=brs,
                                  abit_sample=abit_sample,
@@ -135,6 +151,8 @@ class CanSession:
                 can = cfg["can"]
                 self.params = {"iface": can.get("interface", iface),
                                "ch": str(can.get("channel", ch)),
+                               "device_index": str(
+                                   (can.get("zlg") or {}).get("device_index", 0)),
                                "bitrate": str(can.get("bitrate", bitrate)),
                                "dbitrate": str(can.get("dbitrate") or ""),
                                "protocol": "canfd" if can.get("fd") else "can",
@@ -239,6 +257,7 @@ class CanSession:
                 "want_connected": bool(self.want_connected),
                 "interface": self.params.get("iface", ""),
                 "channel": self.params.get("ch", ""),
+                "device_index": self.params.get("device_index", "0"),
                 "bitrate": self.params.get("bitrate", ""),
                 "dbitrate": self.params.get("dbitrate", ""),
                 "protocol": self.params.get("protocol", ""),

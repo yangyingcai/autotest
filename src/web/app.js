@@ -33,6 +33,7 @@ function ifaceLabel(v){ return IFACE_LABELS[v]||v||''; }
 /* ---------------- CAN/CANFD 运行配置(协议/标准/加速/采样点/自定义) ---------------- */
 const CANFD_IFACES=['zlg','zlg_usbcanfd','zlg_usbcanfd_100u','zlg_usbcanfd_mini'];
 function isFdIface(v){ return CANFD_IFACES.indexOf(v)>=0; }
+function isZlgIface(v){ return String(v||'').indexOf('zlg')===0; }
 function _num(id,fb){
  const el=document.getElementById(id); if(!el) return fb;
  const v=parseInt(el.value,10); return isFinite(v)?v:fb;
@@ -53,8 +54,10 @@ function collectCanCfg(){
  const bitrate=_selBps('bitrate','abit_custom',500);
  const dbit=_selBps('dbitrate','dbit_custom',2000);
  const brs=(document.getElementById('brs').value==='1');
+ const di=document.getElementById('dev_index');
  return {iface:document.getElementById('iface').value,
   ch:document.getElementById('ch').value,
+  device_index:(di?di.value:'0'),
   protocol:protocol,
   bitrate:String(bitrate),
   dbitrate:(protocol==='canfd'?String(dbit):''),
@@ -111,6 +114,8 @@ function syncCanUi(){
  const proto=document.getElementById('protocol');
  const brs=document.getElementById('brs');
  const fdDev=isFdIface(iface.value);
+ const dib=document.getElementById('dev_index_box');
+ if(dib) dib.style.display=isZlgIface(iface.value)?'':'none';
  if(!fdDev){ proto.value='can'; }
  proto.disabled=!fdDev;
  const isFd=proto.value==='canfd';
@@ -462,7 +467,9 @@ async function poll(){
    let t, cls='canstate';
    if(j.running){ t='● 测试运行中 — CAN设备由测试进程使用'; cls+=' warn'; }
    else if(can.connecting){ t='◌ CAN 连接中…'; cls+=' warn'; }
-   else if(conn){ t='● CAN 已连接: '+ifaceLabel(can.interface)+' 通道'+can.channel+' · '+canSummaryText(can); cls+=' ok'; }
+   else if(conn){ t='● CAN 已连接: '+ifaceLabel(can.interface)
+     +(isZlgIface(can.interface)?(' 设备'+(can.device_index||'0')):'')
+     +' 通道'+can.channel+' · '+canSummaryText(can); cls+=' ok'; }
    else if(can.error){ t='✗ CAN 连接失败: '+can.error; cls+=' bad'; }
    else { t='○ CAN 未连接'; }
    cs.textContent=t; cs.className=cls;

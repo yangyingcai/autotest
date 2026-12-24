@@ -110,6 +110,7 @@ class RunRequest:
     mode: str = "manual"
     interface: str = "zlg"
     channel: str = "0"
+    device_index: str = ""         # ZLG设备序号(0=第1台, 1=第2台; 空=用配置文件)
     bitrate: str = "500000"
     dbitrate: str = ""
     protocol: str = ""                 # can / canfd
@@ -196,6 +197,8 @@ class RunManager:
             cmd += ["--case", req.case_filter]
         if req.interface:
             cmd += ["--interface", req.interface, "--channel", req.channel or "0"]
+        if req.device_index not in (None, ""):
+            cmd += ["--device-index", str(req.device_index)]
         if req.bitrate:
             cmd += ["--bitrate", str(req.bitrate)]
         if req.dbitrate:
@@ -493,7 +496,10 @@ class RunManager:
                 return
         with self.lock:
             self.exit_code = rc
-            if rc != 0 and not self.result_line:
+            # 用户主动停止/shutting_down 时子进程可能以 1 退出(如已有失败用例),
+            # 属正常收尾, 不报"测试进程异常退出"; 仅非预期退出才提示错误。
+            if rc != 0 and not self.result_line and not self.stopping \
+                    and not self.shutting_down:
                 if not self.last_error:
                     self.last_error = f"测试进程异常退出(退出码 {rc})"
                 else:
@@ -612,6 +618,7 @@ class RunManager:
                 run_id=self.new_run_id(), project_id=last.project_id,
                 owner_id=client_id, owner_label=client_label,
                 mode=last.mode, interface=last.interface, channel=last.channel,
+                device_index=last.device_index,
                 bitrate=last.bitrate, dbitrate=last.dbitrate,
                 protocol=last.protocol, canfd_standard=last.canfd_standard,
                 brs=last.brs, abit_sample=last.abit_sample,

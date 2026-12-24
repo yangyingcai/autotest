@@ -365,6 +365,9 @@ def main() -> int:
                     help="CAN接口: zlg(USBCANFD-200U)|zlg_2eu(USBCAN-2E-U)|"
                          "zlg_usbcan2(USBCAN2)|virtual|pcan|kvaser|vector|socketcan")
     ap.add_argument("--channel", default=None, help="CAN通道")
+    ap.add_argument("--device-index", type=int, default=None,
+                    help="ZLG同型号设备序号(0=第1台, 1=第2台, 默认0; "
+                         "用于选择另一台空闲USBCANFD)")
     ap.add_argument("--bitrate", type=int, default=None,
                     help="CAN波特率(bps): 10000/20000/50000/100000/125000/"
                          "250000/500000/800000/1000000, 默认500000")
@@ -454,6 +457,12 @@ def main() -> int:
     if args.dbit_sample is not None:
         overrides["dbit_sample"] = args.dbit_sample
     cfg = load_config(overrides, profile)
+    if args.device_index is not None:
+        if args.device_index < 0 or args.device_index > 15:
+            ap.error("ZLG设备序号须为 0~15")
+        zcfg = cfg["can"].get("zlg") or {}
+        cfg["can"]["zlg"] = zcfg
+        zcfg["device_index"] = args.device_index
     if args.ui:
         cfg["ui_check"]["mode"] = args.ui
     ui_mode = cfg["ui_check"]["mode"]
@@ -706,6 +715,7 @@ def main() -> int:
 
     # ---- 4. 报告 ----
     meta = {"interface": cfg["can"]["interface"], "bitrate": cfg["can"]["bitrate"],
+            "device_index": (cfg["can"].get("zlg") or {}).get("device_index", 0),
             "fd": bool(cfg["can"].get("fd")),
             "dbitrate": cfg["can"].get("dbitrate", 0),
             "canfd_standard": "noniso" if cfg["can"].get("canfd_standard") else "iso",

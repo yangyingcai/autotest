@@ -605,6 +605,7 @@ class Handler(BaseHTTPRequestHandler):
                     str(body.get("ch", "0") or "0"),
                     str(body.get("bitrate", "500000") or "500000"),
                     str(body.get("dbitrate", "") or ""),
+                    device_index=body.get("device_index", body.get("dev_index")),
                     protocol=str(body.get("protocol", "") or ""),
                     canfd_standard=str(body.get("canfd_standard", "") or ""),
                     brs=body.get("brs"),
@@ -751,6 +752,7 @@ class Handler(BaseHTTPRequestHandler):
         mode = body.get("mode", "manual")
         iface = body.get("iface", "zlg")
         ch = str(body.get("ch", "0"))
+        dev_index = body.get("device_index", body.get("dev_index", ""))
         bitrate = str(body.get("bitrate", "500000"))
         dbitrate = str(body.get("dbitrate", "") or "")
         try:
@@ -768,7 +770,8 @@ class Handler(BaseHTTPRequestHandler):
         cases_file, note, label, flt = "", "", "", ""
         if path == "/api/run":
             flt = body.get("filter", "")
-            note = f"开始测试: filter={flt or '全部'} mode={mode} iface={iface}"
+            note = (f"开始测试: filter={flt or '全部'} mode={mode} iface={iface}"
+                    + (f" dev_index={dev_index}" if dev_index not in (None, "", "0") else ""))
             label = ("filter=" + flt) if flt else "全部用例"
         elif path == "/api/run-modules":
             modules = body.get("modules", []) or []
@@ -802,6 +805,7 @@ class Handler(BaseHTTPRequestHandler):
             run_id=APP.runs.new_run_id(), project_id=prof.id,
             owner_id=self._client_id(), owner_label=self._client_label(),
             mode=mode, interface=iface, channel=ch,
+            device_index=("" if dev_index is None else str(dev_index)),
             bitrate=str(o["bitrate"]),
             dbitrate=(str(o["dbitrate"]) if o["dbitrate"] else ""),
             protocol=o["protocol"],

@@ -170,9 +170,14 @@ class CANSender:
             # 配置里 zlg 段在 can: 下(can.zlg); 兼容顶层 zlg
             zcfg = (self._cfg.get("zlg")
                     or (self._cfg.get("can") or {}).get("zlg") or {})
+            try:
+                dev_index = max(0, int(zcfg.get("device_index", 0) or 0))
+            except (TypeError, ValueError):
+                dev_index = 0
             self._zlg = ZlgCanBus(
                 dll_path=zcfg.get("dll_path", ""),
                 device_type=dev_type,
+                device_index=dev_index,
                 channel=int(self.channel),
                 bitrate=self.bitrate,
                 data_bitrate=data_bit,
@@ -185,17 +190,18 @@ class CANSender:
                 retry_delays=zcfg.get("retry_delays"))
             self._zlg.open()
             self.bus = self._zlg          # send()签名兼容: (arb_id, data, extended)
+            dev_tag = f" dev_index={dev_index}" if dev_index else ""
             if use_fd:
                 std = "非ISO" if self.canfd_standard else "ISO"
-                log.info("CAN总线已打开: interface=%s(%s) channel=%s "
+                log.info("CAN总线已打开: interface=%s(%s)%s channel=%s "
                          "abit=%d%s dbit=%d standard=%s brs=%s",
-                         self.interface, model, self.channel, self.bitrate,
+                         self.interface, model, dev_tag, self.channel, self.bitrate,
                          f"@{self.abit_sample}%" if self.abit_sample else "",
                          data_bit, std, "on" if self.brs else "off")
             else:
-                log.info("CAN总线已打开: interface=%s(%s) channel=%s "
+                log.info("CAN总线已打开: interface=%s(%s)%s channel=%s "
                          "abit=%d (经典CAN)",
-                         self.interface, model, self.channel, self.bitrate)
+                         self.interface, model, dev_tag, self.channel, self.bitrate)
             return
         kwargs = dict(bitrate=self.bitrate)
         if self.interface == "virtual":

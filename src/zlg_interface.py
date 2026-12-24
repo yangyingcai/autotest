@@ -131,28 +131,35 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
-def _write_owner() -> None:
+def _owner_path(device_index: int = 0) -> str:
+    """占用标记按设备序号区分: index=0 沿用原文件名(兼容旧版), 其余加 .devN"""
+    idx = max(0, int(device_index or 0))
+    return _OWNER_FILE if idx == 0 else f"{_OWNER_FILE}.dev{idx}"
+
+
+def _write_owner(device_index: int = 0) -> None:
     try:
-        with open(_OWNER_FILE, "w") as f:
+        with open(_owner_path(device_index), "w") as f:
             f.write(f"{os.getpid()} {time.time():.0f}")
     except OSError:
         pass
 
 
-def _clear_owner() -> None:
+def _clear_owner(device_index: int = 0) -> None:
+    path = _owner_path(device_index)
     try:
-        with open(_OWNER_FILE, "r") as f:
+        with open(path, "r") as f:
             parts = f.read().split()
         if parts and int(parts[0]) == os.getpid():
-            os.remove(_OWNER_FILE)
+            os.remove(path)
     except Exception:                             # noqa: BLE001
         pass
 
 
-def _other_owner() -> str:
-    """另一个仍在运行的测试进程(持有ZLG通道) → 'PID xxx' 或 ''"""
+def _other_owner(device_index: int = 0) -> str:
+    """另一个仍在运行的测试进程(持有同序号ZLG通道) → 'PID xxx' 或 ''"""
     try:
-        with open(_OWNER_FILE, "r") as f:
+        with open(_owner_path(device_index), "r") as f:
             parts = f.read().split()
         if parts:
             pid = int(parts[0])
@@ -165,13 +172,16 @@ def _other_owner() -> str:
 
 def release_stale_owner() -> None:
     """若占用标记指向的进程已不存在 → 清除标记(视为已断开CAN连接)"""
-    try:
-        with open(_OWNER_FILE, "r") as f:
-            parts = f.read().split()
-        if parts and not _pid_alive(int(parts[0])):
-            os.remove(_OWNER_FILE)
-    except Exception:                             # noqa: BLE001
-        pass
+    import glob
+    base = os.path.basename(_OWNER_FILE)
+    for path in glob.glob(os.path.join(tempfile.gettempdir(), base + "*")):
+        try:
+            with open(path, "r") as f:
+                parts = f.read().split()
+            if parts and not _pid_alive(int(parts[0])):
+                os.remove(path)
+        except Exception:                         # noqa: BLE001
+            pass
 
 # ---- 常量 ----
 VCI_USBCANFD_200U = 41          # 设备类型: USBCANFD-200U
@@ -479,7 +489,7 @@ class ZlgCanBus:
         dev = d.ZCAN_OpenDevice(self.device_type, self.device_index, 0)
         if not dev:
             holders = _device_holders()
-            other = _other_owner()
+            other = _other_owner(self.device_index)
             hint = ("；".join(holders) if holders
                     else "无可见占用进程(固件坏状态: 请等待1~2分钟自愈或重插USB)")
             if other:
@@ -574,7 +584,7 @@ class ZlgCanBus:
             except Exception:                     # noqa: BLE001
                 r2 = 0
             if r2 != STATUS_OK:
-                other = _other_owner()
+                other = _other_owner(self.device_index)
                 holders = _device_holders()
                 hints = []
                 if other:
@@ -591,24 +601,26 @@ class ZlgCanBus:
                          if (is_fd_dev and self.fd)
                          else "波特率值是否合法/通道是否被占用")
                 raise RuntimeError(
-                    f"ZCAN_StartCAN失败 channel={self.channel}(type={self.device_type})"
+                    f"ZCAN_StartCAN失败 channel={self.channel}"
+                    f"(type={self.device_type}, index={self.device_index})"
                     f" | {self._cfg_summary(is_fd_dev)}"
                     f"（检查: {check}）" + hint_txt)
-        _write_owner()
+        _write_owner(self.device_index)
         if is_fd_dev and self.fd:
-            log.info("ZLG通道已启动: USBCANFD dev=0x%X chn=0x%X channel=%d "
+            log.info("ZLG通道已启动: USBCANFD index=%d dev=0x%X chn=0x%X channel=%d "
                      "abit=%d dbit=%d (CANFD)",
-                     self._dev or 0, self._chn or 0, self.channel,
+                     self.device_index, self._dev or 0, self._chn or 0, self.channel,
                      self.bitrate, self.data_bitrate)
         elif is_fd_dev:
-            log.info("ZLG通道已启动: USBCANFD dev=0x%X chn=0x%X channel=%d "
+            log.info("ZLG通道已启动: USBCANFD index=%d dev=0x%X chn=0x%X channel=%d "
                      "abit=%d (经典CAN收发)",
-                     self._dev or 0, self._chn or 0, self.channel, self.bitrate)
+                     self.device_index, self._dev or 0, self._chn or 0, self.channel,
+                     self.bitrate)
         else:
-            log.info("ZLG通道已启动: 经典CAN设备(type=%d) dev=0x%X chn=0x%X "
+            log.info("ZLG通道已启动: 经典CAN设备(type=%d) index=%d dev=0x%X chn=0x%X "
                      "channel=%d abit=%d (经典CAN收发)",
-                     self.device_type, self._dev or 0, self._chn or 0,
-                     self.channel, self.bitrate)
+                     self.device_type, self.device_index, self._dev or 0,
+                     self._chn or 0, self.channel, self.bitrate)
 
     def close(self, record_ts: bool = True) -> None:
         d = self._dll
@@ -625,8 +637,8 @@ class ZlgCanBus:
         if closed:
             if record_ts:
                 _write_last_close(time.time())
-                _clear_owner()
-            log.info("ZLG设备已关闭")
+                _clear_owner(self.device_index)
+            log.info("ZLG设备已关闭(index=%d)", self.device_index)
 
     # ------------------------------------------------------------ 收发
 
@@ -719,15 +731,16 @@ def _selfcheck(dll_path: str = "", channel: int = 0) -> int:
     return 1
 
 
-def _diag(dll_path: str = "", channel: int = 0) -> int:
+def _diag(dll_path: str = "", channel: int = 0, device_index: int = 0) -> int:
     """通道诊断: 占用进程 + 单次打开测试(不重试)"""
-    print(f"== ZLG 通道诊断 (channel={channel}) ==")
+    print(f"== ZLG 通道诊断 (index={device_index}, channel={channel}) ==")
     holders = _device_holders()
     print("可能占用进程:", "；".join(holders) if holders else "无")
-    other = _other_owner()
+    other = _other_owner(device_index)
     print("另一测试进程占用:", other or "无")
     try:
-        bus = ZlgCanBus(dll_path=dll_path, channel=channel, cooldown_s=0)
+        bus = ZlgCanBus(dll_path=dll_path, device_index=device_index,
+                        channel=channel, cooldown_s=0)
         bus.open(retries=1)
     except Exception as e:                       # noqa: BLE001
         print(f"打开失败: {e}")
@@ -763,15 +776,17 @@ def _device_holders() -> list:
 
 if __name__ == "__main__":
     import sys
-    dll, ch = "", 0
+    dll, ch, idx = "", 0, 0
     args = sys.argv[1:]
     if "--dll" in args:
         dll = args[args.index("--dll") + 1]
     if "--channel" in args:
         ch = int(args[args.index("--channel") + 1])
+    if "--device-index" in args:
+        idx = int(args[args.index("--device-index") + 1])
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s",
                         datefmt="%H:%M:%S")
     if "--diag" in args:
-        sys.exit(_diag(dll, ch))
+        sys.exit(_diag(dll, ch, idx))
     sys.exit(_selfcheck(dll, ch))
