@@ -34,7 +34,7 @@ can:
   zlg:
     dll_path: ""
     device_index: 0            # 同型号ZLG设备序号(0=第1台, 1=第2台...); GUI"ZLG设备"/CLI --device-index 可覆盖
-    cooldown_s: 3              # 关闭后冷却秒数(刚关闭立刻重开易 StartCAN=0)
+    cooldown_s: 10             # 关闭后冷却秒数(刚关闭立刻重开易 StartCAN=0; 实测间隔约3s仍失败, 需静置约10s)
     # 通道打开失败退避重试(秒): 默认约20秒快速失败。
     # 注: 实测 StartCAN 失败后【本进程内】重试几乎无效(DLL进程内状态被污染),
     #     真正兜底是测试子进程失败(rc=2)后由服务端换全新进程重跑(退避总和
