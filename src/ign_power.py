@@ -194,6 +194,7 @@ class RelayIgnController(IgnControllerBase):
         self.settle_s: float = float(rc.get("settle_s", 0.5) or 0)
         self._ser = None
         self.detect_log: List[dict] = []   # port=auto 时逐口探测记录
+        self.auto_check: Optional[dict] = None  # port=auto 时 IG OFF→1s→IG ON 上电检测结果
         self._open()
 
     def _open(self) -> None:
@@ -203,8 +204,10 @@ class RelayIgnController(IgnControllerBase):
         except ImportError as e:
             raise RuntimeError("relay模式需要: pip install pyserial") from e
         port = self.port
+        auto = False
         if port.lower() in ("auto", ""):
             port = self._autodetect_port()
+            auto = True
             if not port:
                 tried = "; ".join(f"{d['device']}:{d['result']}"
                                   for d in self.detect_log)
@@ -231,10 +234,18 @@ class RelayIgnController(IgnControllerBase):
             raise RuntimeError(f"串口 {port} 打开失败: {msg}") from e
         time.sleep(0.05)                          # 端口打开后稍等设备就绪
         log.info("IGN继电器已连接: %s @%d %s", port, self.baud, self.protocol)
+        if auto:
+            ok0, d0, ok1, d1 = self.power_on_check()
+            self.auto_check = {"ok": bool(ok0 and ok1),
+                               "reply_off": d0, "reply_on": d1,
+                               "error": (d0 if not ok0 else (d1 if not ok1 else ""))}
+            log.info("IGN auto 上电检测: %s (IG OFF→1s→IG ON 应答=%s/%s)",
+                     "通过" if self.auto_check["ok"] else "失败", d0, d1)
 
     def _autodetect_port(self) -> str:
-        """port=auto: 逐个串口试发"关"指令(下电, 安全), 收到 OUTn 应答即认定为继电器口。
-        逐口尝试结果记在 self.detect_log 里(检测结果/错误信息用)。"""
+        """port=auto: 逐个串口试发"关"指令(IG OFF), 收到 OUTn 应答即认定为继电器口。
+        逐口尝试结果记在 self.detect_log 里(检测结果/错误信息用)。
+        定位到串口后由 _open() 执行 IG OFF → 1s → IG ON 上电检测并保持上电。"""
         self.detect_log = []
         try:
             import serial.tools.list_ports
@@ -259,7 +270,7 @@ class RelayIgnController(IgnControllerBase):
                 continue
             try:
                 s.reset_input_buffer()
-                s.write(self._cmd_bytes(False))   # 关(下电) — 安全探测, 不上电
+                s.write(self._cmd_bytes(False))   # 关(IG OFF) — 探测继电器口
                 s.flush()
                 time.sleep(0.15)
                 rep = s.read(128)
@@ -370,6 +381,17 @@ class RelayIgnController(IgnControllerBase):
         finally:
             self.channel = old
 
+    def power_on_check(self, delay_s: float = 1.0) -> Tuple[bool, str, bool, str]:
+        """先 IG OFF 下电 → 隔 delay_s 秒 → 再 IG ON 上电检测, 结束时保持 IG ON。
+        返回 (off_ok, off_detail, on_ok, on_detail)。"""
+        ok0, d0 = self.off()
+        time.sleep(delay_s)
+        ok1, d1 = self.on()
+        self._record("IGN_AUTO_CHECK",
+                     f"{'成功' if (ok0 and ok1) else '失败'}: "
+                     f"IG OFF({d0}) → {delay_s:g}s → IG ON({d1})")
+        return ok0, d0, ok1, d1
+
     def close(self) -> None:
         if self._ser is not None:
             try:
@@ -410,12 +432,12 @@ def list_serial_ports() -> List[dict]:
 
 
 def probe_ign(cfg: dict, ctl=None) -> dict:
-    """串口继电器检测: 打开串口 → 发开指令 → 读应答 → 发关指令 → 读应答。
+    """串口继电器上电检测: 先 IG OFF 下电 → 隔 1s → 再 IG ON 上电并读应答。
 
     ctl: 已打开的 RelayIgnController(GUI 服务端持有串口时传入, 直接复用,
          不再重复打开串口); 为 None 时本次自行打开, 结束后关闭。
     返回 {ok, port, channel, protocol, on_cmd, off_cmd, reply_on, reply_off,
-          elapsed_ms, error}; 检测结束后继电器停在"关"(下电)状态。
+          elapsed_ms, error}; 检测结束后继电器停在 IG ON(上电)状态。
     """
     ign_cfg = cfg.get("ign", {}) or {}
     rc = ign_cfg.get("relay", {}) or {}
@@ -440,14 +462,17 @@ def probe_ign(cfg: dict, ctl=None) -> dict:
         res["detect_log"] = list(getattr(ctl, "detect_log", []) or [])
         res["on_cmd"] = ctl.describe_cmd(True)
         res["off_cmd"] = ctl.describe_cmd(False)
-        ok1, d1 = ctl.on()
+        if hasattr(ctl, "power_on_check"):
+            ok0, d0, ok1, d1 = ctl.power_on_check()   # IG OFF → 1s → IG ON
+        else:
+            ok0, d0 = ctl.off()
+            time.sleep(1.0)
+            ok1, d1 = ctl.on()
+        res["reply_off"] = d0
         res["reply_on"] = d1
-        time.sleep(0.2)
-        ok2, d2 = ctl.off()
-        res["reply_off"] = d2
-        res["ok"] = bool(ok1 and ok2)
+        res["ok"] = bool(ok0 and ok1)
         if not res["ok"]:
-            res["error"] = d1 if not ok1 else d2
+            res["error"] = d0 if not ok0 else d1
     finally:
         if created:
             ctl.close()

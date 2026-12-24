@@ -2246,6 +2246,8 @@ class TestIgnRelayAscii(unittest.TestCase):
         from unittest import mock
         import ign_power
 
+        sent, delays = [], []
+
         class FakeSer:
             def __init__(self, port, *a, **k):
                 self.port = port
@@ -2255,9 +2257,12 @@ class TestIgnRelayAscii(unittest.TestCase):
                 self.buf = b""
 
             def write(self, data):
-                # COM7 是继电器(对"关"指令应答), 其它口无应答
-                if self.port == "COM7" and bytes(data) == b"A20T\n":
-                    self.buf = b"OUT2 OFF\r\n"
+                data = bytes(data)
+                sent.append(data)
+                # COM7 是继电器(对 IG OFF/ON 均应答), 其它口无应答
+                if self.port == "COM7":
+                    self.buf = {b"A20T\n": b"OUT2 OFF\r\n",
+                                b"A21T\n": b"OUT2 ON\r\n"}.get(data, b"")
 
             def flush(self):
                 pass
@@ -2275,12 +2280,63 @@ class TestIgnRelayAscii(unittest.TestCase):
                 pid=None, manufacturer="") for d in ("COM7", "COM8")]
 
         with mock.patch("serial.Serial", FakeSer), \
-                mock.patch("serial.tools.list_ports.comports", fake_ports):
+                mock.patch("serial.tools.list_ports.comports", fake_ports), \
+                mock.patch("ign_power.time.sleep", lambda s: delays.append(s)):
             ctl = ign_power.RelayIgnController(self._cfg(port="auto"))
             self.assertEqual(ctl.port, "COM7")      # 自动探测到继电器口
             self.assertTrue(any(d["device"] == "COM7" and "继电器" in d["result"]
                                 for d in ctl.detect_log))
+            self.assertEqual(sent, [b"A20T\n", b"A20T\n", b"A21T\n"])
+            self.assertEqual([d for d in delays if d >= 1.0], [1.0])
+            self.assertTrue(ctl.auto_check["ok"])   # auto 初始化即 IG OFF→1s→IG ON
+            self.assertTrue(ctl.state)              # 结束保持 IG ON
             ctl.close()
+
+    def test_probe_ign_off_then_on(self):
+        import types
+        from unittest import mock
+        import ign_power
+
+        sent, delays = [], []
+
+        class FakeSer:
+            def __init__(self, port, *a, **k):
+                self.port = port
+                self.buf = b""
+
+            def reset_input_buffer(self):
+                self.buf = b""
+
+            def write(self, data):
+                data = bytes(data)
+                sent.append(data)
+                self.buf = {b"A20T\n": b"OUT2 OFF\r\n",
+                            b"A21T\n": b"OUT2 ON\r\n"}.get(data, b"")
+
+            def flush(self):
+                pass
+
+            def read(self, n=1):
+                d, self.buf = self.buf[:n], self.buf[n:]
+                return d
+
+            def close(self):
+                pass
+
+        port = types.SimpleNamespace(device="COM9", description="USB Serial",
+                                     hwid="", vid=None, pid=None, manufacturer="")
+        with mock.patch("serial.Serial", FakeSer), \
+                mock.patch("serial.tools.list_ports.comports", lambda: [port]), \
+                mock.patch("ign_power.time.sleep", lambda s: delays.append(s)):
+            ctl = ign_power.RelayIgnController(self._cfg())
+            res = ign_power.probe_ign(self._cfg(), ctl=ctl)
+            ctl.close()
+        self.assertEqual(sent, [b"A20T\n", b"A21T\n"])   # 先 IG OFF 再 IG ON
+        self.assertEqual([d for d in delays if d >= 1.0], [1.0])  # 间隔 1s
+        self.assertTrue(res["ok"])
+        self.assertIn("OUT2 OFF", res["reply_off"])
+        self.assertIn("OUT2 ON", res["reply_on"])
+        self.assertTrue(ctl.state)                       # 检测结束保持 IG ON
 
     def test_decode_escape(self):
         from ign_power import _decode_escape

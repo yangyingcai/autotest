@@ -23,6 +23,8 @@ import json
 import logging
 import os
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -686,8 +688,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 ctl = APP.ign_ensure(cfg)
                 port = getattr(ctl, "port", "")
-                APP.runs.log.push(f"(IGN继电器已连接: {port})")
-                self._json({"ok": True, "connected": True, "port": port})
+                detail = ""
+                check = getattr(ctl, "auto_check", None)
+                if check:
+                    detail = (f" · IG OFF→1s→IG ON 上电检测"
+                              f"{'通过' if check.get('ok') else '失败'}"
+                              f" 应答={check.get('reply_off')}/{check.get('reply_on')}"
+                              + (f" 错误={check['error']}" if check.get("error") else ""))
+                APP.runs.log.push(f"(IGN继电器已连接: {port}{detail})")
+                self._json({"ok": True, "connected": True, "port": port, "detail": detail})
             except Exception as e:                # noqa: BLE001
                 self._json({"ok": False, "connected": False, "error": str(e)})
         elif path == "/api/ign/disconnect":
@@ -1238,8 +1247,36 @@ class _SafeStream:
         return getattr(self._inner, item)
 
 
+def _edge_exe() -> str:
+    """Windows 系统自带 Microsoft Edge 可执行文件路径(找不到返回空)"""
+    if os.name != "nt":
+        return ""
+    roots = (os.environ.get("ProgramFiles(x86)", ""),
+             os.environ.get("ProgramFiles", ""),
+             os.environ.get("LOCALAPPDATA", ""))
+    for root in roots:
+        if not root:
+            continue
+        p = os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe")
+        if os.path.isfile(p):
+            return p
+    return shutil.which("msedge.exe") or shutil.which("msedge") or ""
+
+
 def _open_browser(url: str) -> None:
-    """后台线程打开浏览器(失败不影响服务)"""
+    """后台线程用 Windows 自带 Edge 打开平台页面, 失败回退系统默认浏览器"""
+    edge = _edge_exe()
+    if edge:
+        try:
+            flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+            subprocess.Popen([edge, "--new-window", url],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             creationflags=flags, close_fds=True)
+            return
+        except Exception:                         # noqa: BLE001
+            pass
     try:
         webbrowser.open(url)
     except Exception:                             # noqa: BLE001

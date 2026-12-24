@@ -859,7 +859,7 @@ async function ignProbe(){
   const r=await api('/api/ign/probe',{method:'POST',body:JSON.stringify(ignParams())});
   const j=await r.json();
   if(j.ok){
-   _ignSetState(`● 检测通过: ${j.port} 通道${j.channel} 开=${j.on_cmd} 关=${j.off_cmd} 应答=${j.reply_on}/${j.reply_off} (${j.elapsed_ms}ms)`,'ok');
+   _ignSetState(`● 上电检测通过: ${j.port} 通道${j.channel} IG OFF→1s→IG ON 开=${j.on_cmd} 关=${j.off_cmd} 关应答=${j.reply_off} 开应答=${j.reply_on} (${j.elapsed_ms}ms)`,'ok');
   }else{
    _ignSetState('✗ 检测失败: '+(j.error||'未知错误'),'bad');
   }
@@ -879,7 +879,7 @@ async function ignConnect(){
  try{
   const r=await api('/api/ign/connect',{method:'POST',body:JSON.stringify(ignParams())});
   const j=await r.json();
-  if(j.ok) _ignSetState('● 已连接: '+(j.port||''), 'ok');
+  if(j.ok) _ignSetState('● 已连接: '+(j.port||'')+(j.detail||''), 'ok');
   else _ignSetState('✗ 连接失败: '+(j.error||'未知错误'),'bad');
  }catch(e){ _ignSetState('✗ 连接请求失败: '+e,'bad'); }
 }
