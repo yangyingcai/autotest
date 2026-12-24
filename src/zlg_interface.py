@@ -472,8 +472,12 @@ class ZlgCanBus:
             self._poisoned = True
             holders = _device_holders()
             if holders:
+                # 仅检测到上位机"进程在运行", 不能据此断定它占用了当前序号设备
+                # (它可能占用的是另一台同型号设备), 故给出可操作的排查建议
                 advice = ("检测到占用进程(" + "；".join(holders)
-                          + ") — 请先关闭该程序后重试")
+                          + ") — 若该程序已打开同型号设备会独占其一, 请关闭其设备连接"
+                          "或改用另一台空闲设备(切换ZLG设备号); 若本设备刚被关闭, "
+                          "也可能是固件坏状态(StartCAN=0), 请等待1~2分钟自愈或重插USB")
             else:
                 advice = ("设备可能处于固件异常状态 — 请等待1~2分钟自愈, "
                           "或重新插拔USB; 如 ZCANPRO/ZXDoc 等上位机正在运行请先关闭")
@@ -490,10 +494,15 @@ class ZlgCanBus:
         if not dev:
             holders = _device_holders()
             other = _other_owner(self.device_index)
-            hint = ("；".join(holders) if holders
-                    else "无可见占用进程(固件坏状态: 请等待1~2分钟自愈或重插USB)")
             if other:
-                hint += f"；另一测试进程占用({other})"
+                hint = f"另一测试进程占用({other})"
+            elif holders:
+                hint = ("检测到上位机进程运行(" + "；".join(holders)
+                        + "): 若其已打开同型号设备则独占比设备, 请关闭其设备连接"
+                        "或切换ZLG设备号使用另一台空闲设备")
+            else:
+                hint = ("无可见占用进程(可能该设备序号不存在, 或固件坏状态: "
+                        "请等待1~2分钟自愈或重插USB)")
             raise RuntimeError(
                 f"ZCAN_OpenDevice失败 type={self.device_type} "
                 f"index={self.device_index} | 当前占用: {hint}")
@@ -590,7 +599,9 @@ class ZlgCanBus:
                 if other:
                     hints.append(f"另一测试进程占用({other})")
                 if holders:
-                    hints.append("可能占用进程: " + "；".join(holders))
+                    hints.append("检测到占用进程: " + "；".join(holders)
+                                 + "(若其占用本序号设备请关闭其连接; "
+                                 "未确认时也可能是固件坏状态, 等1~2分钟自愈)")
                 if hints:
                     hint_txt = " | " + " | ".join(hints)
                 else:

@@ -1418,6 +1418,67 @@ class TestCanSession(unittest.TestCase):
         finally:
             cs.disconnect()
 
+    def test_zlg_holder_connect_disconnect(self):
+        """ZLG连接由独立持有进程打开设备(避免GUI进程DLL状态污染), 断开即退出"""
+        import sys as _sys
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        fake = ("import sys; sys.stdin.readline(); print('OK', flush=True); "
+                "sys.stdin.readline()")
+        cs._holder_cmd = lambda: [_sys.executable, "-c", fake]
+        try:
+            res = cs.connect(iface="zlg", ch="0", bitrate="500000",
+                             dbitrate="", device_index="1")
+            self.assertTrue(res["ok"], res)
+            self.assertTrue(cs.status()["connected"])
+            self.assertEqual(cs.status()["device_index"], "1")
+            res2 = cs.disconnect()
+            self.assertTrue(res2["ok"])
+            self.assertFalse(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
+    def test_zlg_holder_open_failure(self):
+        """持有进程打开失败: 返回子进程错误原因, 不残留连接状态"""
+        import sys as _sys
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        fake = ("import sys; sys.stdin.readline(); "
+                "print('ERR: 模拟打开失败', flush=True); sys.exit(2)")
+        cs._holder_cmd = lambda: [_sys.executable, "-c", fake]
+        try:
+            res = cs.connect(iface="zlg", ch="0", bitrate="500000", dbitrate="")
+            self.assertFalse(res["ok"])
+            self.assertIn("模拟打开失败", res["error"])
+            self.assertFalse(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
+    def test_zlg_holder_release_and_reconnect(self):
+        """运行前释放持有进程, 运行结束自动重连时重新拉起持有进程"""
+        import sys as _sys
+        from can_session import CanSession
+        cs = CanSession(rt.CODE_ROOT)
+        cs.reconnect_delay_s = 0.05
+        fake = ("import sys; sys.stdin.readline(); print('OK', flush=True); "
+                "sys.stdin.readline()")
+        cs._holder_cmd = lambda: [_sys.executable, "-c", fake]
+        try:
+            self.assertTrue(cs.connect(iface="zlg", ch="0", bitrate="500000",
+                                       dbitrate="")["ok"])
+            old_tx = cs._tx
+            cs.release_for_run()
+            self.assertIsNone(cs._tx)
+            self.assertIsNotNone(old_tx.poll())   # 持有进程已退出(设备已释放)
+            cs.reconnect_after_run()
+            for _ in range(80):
+                if cs.status()["connected"]:
+                    break
+                time.sleep(0.05)
+            self.assertTrue(cs.status()["connected"])
+        finally:
+            cs.disconnect()
+
     def test_can_sender_forwards_device_index(self):
         """CANSender.open_bus 把 can.zlg.device_index 传给 ZlgCanBus"""
         from can_interface import CANSender

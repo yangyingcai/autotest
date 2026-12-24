@@ -10,8 +10,11 @@ IC自动化测试平台 - CAN设备连接会话(服务端持有)
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
+import subprocess
+import sys
 import threading
 import time
 from typing import Optional
@@ -27,7 +30,10 @@ class CanSession:
     def __init__(self, data_root: str):
         self.data_root = os.path.abspath(data_root)
         self.lock = threading.RLock()
-        self._tx = None                            # CANSender 实例(仅打开, 不发帧)
+        # 已连接句柄: 非ZLG为进程内 CANSender; ZLG为独立持有子进程 Popen
+        # (见 can_holder.py: 避免长驻服务进程的ZLG DLL失败后被污染而一直连不上)
+        self._tx = None
+        self.ZLG_OPEN_TIMEOUT_S = 90.0             # 等持有子进程打开ZLG设备的最长时间
         self.connecting = False
         self.error = ""
         self.params = {"iface": "zlg", "ch": "0", "device_index": "0",
@@ -88,6 +94,120 @@ class CanSession:
         can["dbit_sample"] = o["dbit_sample"]
         return cfg
 
+    # ---- ZLG持有子进程(can_holder.py) ----
+    @staticmethod
+    def _is_zlg(iface: str) -> bool:
+        return str(iface or "").startswith("zlg")
+
+    def _holder_cmd(self) -> list:
+        if getattr(sys, "frozen", False):
+            # 便携版单exe: 自身以 --can-hold 启动持有进程(launcher.py 分发)
+            exe = sys.executable or os.path.join(_rt.CODE_ROOT, "IC_AUTOTEST.exe")
+            return [exe, "--can-hold"]
+        return [sys.executable, "-X", "utf8",
+                os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "can_holder.py")]
+
+    def _spawn_holder(self, cfg: dict):
+        """启动独立进程打开并持有ZLG设备; 失败抛 RuntimeError(带子进程错误原因)。"""
+        flags = 0
+        if os.name == "nt":
+            flags = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        proc = subprocess.Popen(
+            self._holder_cmd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, cwd=_rt.CODE_ROOT,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+            creationflags=flags)
+        try:
+            payload = json.dumps({"cfg": cfg}, ensure_ascii=False) + "\n"
+            proc.stdin.write(payload.encode("utf-8"))
+            proc.stdin.flush()
+            res = {"line": "", "done": threading.Event()}
+
+            def _reader() -> None:
+                try:
+                    raw = proc.stdout.readline()
+                    res["line"] = raw.decode("utf-8", errors="replace").strip()
+                except Exception:                  # noqa: BLE001
+                    pass
+                finally:
+                    res["done"].set()
+
+            threading.Thread(target=_reader, daemon=True,
+                             name="can-holder-read").start()
+            if not res["done"].wait(self.ZLG_OPEN_TIMEOUT_S):
+                raise RuntimeError(
+                    f"CAN设备打开超时({self.ZLG_OPEN_TIMEOUT_S:.0f}s)")
+            line = res["line"]
+            if line.startswith("OK"):
+                return proc
+            if line.startswith("ERR:"):
+                raise RuntimeError(line[4:].strip() or "CAN设备打开失败")
+            raise RuntimeError(
+                line or "CAN持有进程异常退出(无返回信息)")
+        except Exception:
+            self._stop_proc(proc)
+            raise
+
+    @staticmethod
+    def _stop_proc(proc) -> None:
+        """停止持有子进程: 先关stdin让其优雅关闭CAN(记录冷却时间戳), 超时再终止。"""
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
+                try:
+                    if proc.stdin is not None:
+                        proc.stdin.close()
+                except Exception:                  # noqa: BLE001
+                    pass
+                try:
+                    proc.wait(timeout=5)
+                except Exception:                  # noqa: BLE001
+                    pass
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                except Exception:                  # noqa: BLE001
+                    pass
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=3)
+                except Exception:                  # noqa: BLE001
+                    pass
+        finally:
+            for stream in (getattr(proc, "stdin", None),
+                           getattr(proc, "stdout", None)):
+                try:
+                    if stream is not None:
+                        stream.close()
+                except Exception:                  # noqa: BLE001
+                    pass
+
+    @staticmethod
+    def _stop_tx(tx) -> None:
+        """统一关闭连接句柄: CANSender(非ZLG) 或 持有子进程Popen(ZLG)。"""
+        if tx is None:
+            return
+        if hasattr(tx, "shutdown"):
+            try:
+                tx.shutdown()
+            except Exception:                      # noqa: BLE001
+                pass
+        else:
+            CanSession._stop_proc(tx)
+
+    def _tx_alive(self) -> bool:
+        tx = self._tx
+        if tx is None:
+            return False
+        if hasattr(tx, "poll"):                    # 持有子进程
+            return tx.poll() is None
+        return True
+
     # ---- 连接 / 断开 ----
     def connect(self, iface: str = "zlg", ch: str = "0",
                 bitrate: str = "500000", dbitrate: str = "",
@@ -97,7 +217,9 @@ class CanSession:
                 _auto: bool = False) -> dict:
         with self.lock:
             if self._tx is not None:
-                return {"ok": True, "connected": True, **self.status()}
+                if self._tx_alive():
+                    return {"ok": True, "connected": True, **self.status()}
+                self._tx = None                    # 持有进程已退出: 清理后可重连
             if _auto and self._pending_cancel.is_set():
                 return {"ok": False, "connected": False,
                         **{**self.status(), "error": "cancelled"}}
@@ -117,15 +239,16 @@ class CanSession:
             raise                               # 参数错误 → GUI 返回 400
         tx = None
         try:
-            from can_interface import CANSender
-            tx = CANSender(cfg)
-            tx.open_bus()                          # 只打开设备, 不发周期帧(内部自带退避重试)
+            if self._is_zlg(cfg["can"].get("interface")):
+                # ZLG: 独立持有进程打开设备(失败不污染GUI服务进程DLL状态,
+                # 下次连接仍是全新进程, 不会出现"一次失败后一直失败")
+                tx = self._spawn_holder(cfg)
+            else:
+                from can_interface import CANSender
+                tx = CANSender(cfg)
+                tx.open_bus()                      # 只打开设备, 不发周期帧(内部自带退避重试)
         except Exception as e:                     # noqa: BLE001
-            if tx is not None:
-                try:
-                    tx.shutdown()
-                except Exception:                  # noqa: BLE001
-                    pass
+            self._stop_tx(tx)
             with self.lock:
                 self.connecting = False
                 self.error = str(e)
@@ -162,10 +285,7 @@ class CanSession:
                                "abit_sample": can.get("abit_sample"),
                                "dbit_sample": can.get("dbit_sample")}
         if cancelled:
-            try:
-                tx.shutdown()                      # 立即释放, 把设备留给测试子进程
-            except Exception:                      # noqa: BLE001
-                pass
+            self._stop_tx(tx)                      # 立即释放, 把设备留给测试子进程
             log.info("CAN自动重连作废(新运行已接管设备)")
             return {"ok": False, "connected": False,
                     **{**self.status(), "error": "cancelled"}}
@@ -187,10 +307,7 @@ class CanSession:
             self.error = ""
             self.connecting = False
         if tx is not None:
-            try:
-                tx.shutdown()
-            except Exception:                      # noqa: BLE001
-                pass
+            self._stop_tx(tx)
             log.info("CAN设备已断开")
         return {"ok": True, "connected": False, **self.status()}
 
@@ -211,10 +328,7 @@ class CanSession:
                 self._tx = None
                 self._release_ts = time.time()
         if tx is not None:
-            try:
-                tx.shutdown()
-            except Exception:                      # noqa: BLE001
-                pass
+            self._stop_tx(tx)
             log.info("测试运行: 临时释放CAN连接(结束后自动重连)")
 
     def reconnect_after_run(self) -> None:
@@ -227,7 +341,7 @@ class CanSession:
         就不重连, 把设备留给即将启动的测试子进程。"""
         with self.lock:
             if not (self._resume_after_run and self.want_connected) \
-                    or self._tx is not None:
+                    or self._tx_alive():
                 return
             self._pending_cancel.clear()           # 新一轮重连: 清掉旧取消信号
             params = dict(self.params)
@@ -239,7 +353,7 @@ class CanSession:
                 log.info("CAN自动重连已取消(有新的测试运行要接管设备)")
                 return
             with self.lock:
-                if self._pending_cancel.is_set() or self._tx is not None:
+                if self._pending_cancel.is_set() or self._tx_alive():
                     return
                 if not self.want_connected:
                     return
@@ -251,6 +365,10 @@ class CanSession:
 
     def status(self) -> dict:
         with self.lock:
+            if self._tx is not None and not self._tx_alive():
+                self._tx = None                    # 持有进程已退出
+                if not self.error:
+                    self.error = "CAN设备持有进程已退出"
             return {
                 "connected": self._tx is not None,
                 "connecting": bool(self.connecting),

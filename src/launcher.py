@@ -12,6 +12,7 @@ IC_AUTOTEST 便携版单入口
 from __future__ import annotations
 
 EXECUTOR_FLAG = "--executor"
+CAN_HOLD_FLAG = "--can-hold"
 
 
 def main() -> int:
@@ -21,6 +22,10 @@ def main() -> int:
         argv.remove(EXECUTOR_FLAG)
         import main as executor
         return executor.main()
+    if CAN_HOLD_FLAG in argv[1:2]:     # CAN设备持有子进程(GUI"连接"用, 隔离ZLG DLL状态)
+        argv.remove(CAN_HOLD_FLAG)
+        import can_holder
+        return can_holder.main()
     import gui_server                 # 默认: GUI 服务
     return gui_server.main()
 
