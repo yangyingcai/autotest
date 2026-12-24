@@ -551,28 +551,32 @@ class ZlgCanBus:
             if r != STATUS_OK:
                 self.close(record_ts=False)
                 raise RuntimeError(f"设置仲裁段波特率({self.bitrate})失败: {r}")
-            # ②b CANFD数据段波特率/采样点(仅fd模式设置; 经典CAN由时序表决定)
-            #    真机实测: USBCANFD-200U 支持 1M/2M/4M/5M, 8M时StartCAN=0
-            #    加速=否时数据域=仲裁域(与 ZCANPRO 一致)
-            #    注: 采样点属性仅 CANFD 模式下设(best-effort); 经典CAN模式下部分
-            #        固件对 canfd_abit_sample_position 返回失败, 避免影响 StartCAN
+            # ②b 数据域波特率: USBCANFD 无论协议是 CANFD 还是"经典CAN模式"均需
+            #    设置 canfd_dbit_baud_rate —— 真机实测: 经典CAN模式跳过该属性时
+            #    StartCAN 恒返回0; 补设(经典CAN模式=仲裁域=bitrate, 与ZCANPRO一致)
+            #    后 StartCAN=1。CANFD 加速=否时数据域=仲裁域(bitrate)。
+            #    真机实测: USBCANFD-200U 数据域支持 1M/2M/4M/5M, 8M时StartCAN=0
+            #    注: 采样点属性仅 CANFD 加速模式设置(best-effort); 经典CAN模式/
+            #        不加速时固件可能对采样点返回失败, 不设以免影响 StartCAN
             if self.fd:
                 self._set_optional(ABIT_SAMPLE_KEY, self.abit_sample,
                                    "仲裁域采样点")
                 dbit = self.data_bitrate if self.brs else self.bitrate
-                r = d.ZCAN_SetValue(dev, ch + b"/canfd_dbit_baud_rate",
-                                    str(dbit).encode())
-                if r != STATUS_OK:
-                    self.close(record_ts=False)
-                    raise RuntimeError(
-                        f"设置CANFD数据段波特率({dbit})失败: {r}"
-                        f"(brs={'on' if self.brs else 'off'})")
-                if self.brs:
-                    self._set_optional(DBIT_SAMPLE_KEY, self.dbit_sample,
-                                       "数据域采样点")
-                else:
-                    log.info("CANFD加速关闭: 数据域=仲裁域(%d bps), "
-                             "不设独立数据域采样点", dbit)
+            else:
+                dbit = self.bitrate           # 经典CAN模式: 数据域=仲裁域
+            r = d.ZCAN_SetValue(dev, ch + b"/canfd_dbit_baud_rate",
+                                str(dbit).encode())
+            if r != STATUS_OK:
+                self.close(record_ts=False)
+                raise RuntimeError(
+                    f"设置CANFD数据段波特率({dbit})失败: {r}"
+                    f"(brs={'on' if (self.fd and self.brs) else 'off'})")
+            if self.fd and self.brs:
+                self._set_optional(DBIT_SAMPLE_KEY, self.dbit_sample,
+                                   "数据域采样点")
+            elif self.fd:
+                log.info("CANFD加速关闭: 数据域=仲裁域(%d bps), "
+                         "不设独立数据域采样点", dbit)
             # ③ InitCAN: USBCANFD系列用TYPE_CANFD结构
             cfg.can_type = TYPE_CANFD
             cfg.config.canfd.acc_code = 0
