@@ -259,26 +259,15 @@ class PopupTestRunner:
         return StepResult(step_no, action, expect, passed, detail)
 
     def _ask_yn(self) -> str:
-        """y/n询问(超时按n=失败处理, 不阻塞自动化)"""
-        import threading
-        result: List[str] = []
-        def _input():
-            try:
-                result.append(input().strip().lower())
-            except EOFError:
-                result.append('')
+        """y/n询问(超时按n=失败处理, 不阻塞自动化)
+        统一经 console_input 单读线程读取, 超时不会遗留抢读 stdin 的线程"""
+        import console_input
+        console_input.drain()
         print(f"  符合=y / 不符合=n / 跳过=s  [{self.manual_timeout_s}s超时=n]: ",
               flush=True)
-        th = threading.Thread(target=_input, daemon=True)
-        th.start()
-        deadline = time.time() + self.manual_timeout_s
-        while th.is_alive() and time.time() < deadline:
-            if STOP_REQUESTED.is_set():
-                raise KeyboardInterrupt
-            th.join(timeout=0.2)
+        ans = console_input.read_line(self.manual_timeout_s, STOP_REQUESTED)
         if STOP_REQUESTED.is_set():
             raise KeyboardInterrupt
-        ans = result[0] if result else ''
         if not ans:
             print("(超时)")
             return 'n'

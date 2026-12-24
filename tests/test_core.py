@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -2581,6 +2582,81 @@ class TestIgnOffGatewayMsg(unittest.TestCase):
                  {"op": "ign_on", "action": "IGN ON", "expect": ""}]
         r.run_case(cr, steps)
         self.assertEqual(can.stopped, [])          # 用例自身报文不动
+
+
+class ConsoleInputTest(unittest.TestCase):
+    """统一控制台输入: 超时后不能遗留仍在读 stdin 的线程(否则用例级"重试本条"被吞)"""
+
+    class _BlockingStdin:
+        def __init__(self):
+            import queue as _q
+            self._q = _q.Queue()
+            self.consumed = threading.Event()
+
+        def readline(self):
+            line = self._q.get()
+            if line != "":
+                self.consumed.set()
+            return line
+
+        def feed(self, line):
+            self.consumed.clear()
+            self._q.put(line)
+            self.consumed.wait(2)
+
+        def eof(self):
+            self._q.put("")
+
+    def setUp(self):
+        import queue as _q
+        import console_input
+        self.ci = console_input
+        self._stdin = sys.stdin
+        self._old = (console_input._q, console_input._thread, console_input._eof)
+        console_input._q = _q.Queue()
+        console_input._thread = None
+        console_input._eof = False
+        self.fake = self._BlockingStdin()
+        sys.stdin = self.fake
+
+    def tearDown(self):
+        sys.stdin = self._stdin
+        self.ci._q, self.ci._thread, self.ci._eof = self._old
+
+    def test_timeout_returns_none(self):
+        self.assertIsNone(self.ci.read_line(0.15))
+
+    def test_late_answer_after_timeout_is_discarded(self):
+        """超时后迟到的旧判定(如 r)不得被下一次提示读到"""
+        self.assertIsNone(self.ci.read_line(0.15))
+        self.fake.feed("r\n")
+        time.sleep(0.05)                      # 等读线程放入队列
+        self.ci.drain()
+        self.assertIsNone(self.ci.read_line(0.15))
+
+    def test_fresh_answer_returned(self):
+        self.ci.drain()
+        self.fake.feed("R\n")                 # 大小写/空白归一
+        self.assertEqual(self.ci.read_line(2), "r")
+
+    def test_eof_returns_empty(self):
+        self.fake.eof()
+        self.assertEqual(self.ci.read_line(1), "")
+
+    def test_ask_yn_does_not_steal_next_answer(self):
+        """步骤级确认超时后, 下一次确认提交 y 必须由本次读到(不被旧线程抢走)"""
+        from runner import PopupTestRunner
+        r = PopupTestRunner.__new__(PopupTestRunner)
+        r.manual_timeout_s = 0.15
+        self.assertEqual(r._ask_yn(), "n")    # 超时 → 不符合
+        self.fake.feed("r\n")                 # 迟到的旧判定
+        time.sleep(0.05)
+        t = threading.Timer(0.1, lambda: self.fake.feed("y\n"))
+        t.start()
+        try:
+            self.assertEqual(r._ask_yn(), "y")
+        finally:
+            t.cancel()
 
 
 if __name__ == "__main__":

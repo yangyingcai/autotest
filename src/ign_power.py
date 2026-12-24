@@ -71,21 +71,12 @@ class ManualIgnController(IgnControllerBase):
         self.timeout_s = float(self.cfg.get("manual", {}).get("confirm_timeout_s", 120))
 
     def _confirm(self, prompt: str) -> bool:
+        import console_input
+        console_input.drain()
         print(f"\n>>> [人工操作] {prompt}  完成后按回车继续 "
-              f"({int(self.timeout_s)}s超时自动继续) <<<")
-        result: List[str] = []
-
-        def _input():
-            try:
-                input()                      # 测试员确认
-                result.append("ok")
-            except EOFError:                 # 非交互环境(CI): 不阻塞
-                result.append("eof")
-
-        th = threading.Thread(target=_input, daemon=True)
-        th.start()
-        th.join(timeout=self.timeout_s)
-        confirmed = bool(result)
+              f"({int(self.timeout_s)}s超时自动继续) <<<", flush=True)
+        ans = console_input.read_line(self.timeout_s)
+        confirmed = ans is not None           # 读到回车/EOF 即确认; 超时为 None
         if not confirmed:
             log.warning("人工确认超时(%.0fs), 按当前实际状态继续", self.timeout_s)
         return confirmed

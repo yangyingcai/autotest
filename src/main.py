@@ -641,7 +641,10 @@ def main() -> int:
     # ---- 3. 执行 ----
     def _console_case_confirm(case_id: str, name: str, verdict: str,
                               expects: list) -> str:
-        """控制台用例级确认: p通过/f失败/r重试/s停止 (GUI模式经管道注入同样有效)"""
+        """控制台用例级确认: p通过/f失败/r重试/s停止 (GUI模式经管道注入同样有效)
+        统一经 console_input 单读线程读取, 避免与步骤级确认残留线程抢读 stdin"""
+        import console_input
+        console_input.drain()
         print("\n" + "★" * 62, flush=True)
         print(f"★ 用例 {case_id} {name} — 信号模拟已执行, 请观察实机仪表屏",
               flush=True)
@@ -649,19 +652,10 @@ def main() -> int:
             print(f"★ 期望: {e}", flush=True)
         print("★ 判定: p=通过(下一条)  f=失败(下一条)  r=重试本条  s=停止测试"
               "  [120s超时=通过]", flush=True)
-        import threading
-        result = []
-        th = threading.Thread(
-            target=lambda: result.append(input().strip().lower()), daemon=True)
-        th.start()
-        deadline = time.time() + 120
-        while th.is_alive() and time.time() < deadline:
-            if STOP_REQUESTED.is_set():
-                raise KeyboardInterrupt
-            th.join(timeout=0.2)
+        ans = console_input.read_line(120, STOP_REQUESTED)
         if STOP_REQUESTED.is_set():
             raise KeyboardInterrupt
-        ans = result[0] if result else "p"
+        ans = ans or "p"
         return {"p": "pass", "f": "fail", "r": "retry",
                 "s": "stop"}.get(ans[:1], "pass")
 
