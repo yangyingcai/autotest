@@ -2348,6 +2348,16 @@ class TestRandomCodeAndHardwire(unittest.TestCase):
         self.assertIn("N-1", ids)
         self.assertTrue(any("硬线" in s[1] for s in r["skipped"]))
 
+    def test_config_word_hardwire_not_skipped(self):
+        """涉及配置字的用例不再屏蔽转换(即使含硬线)"""
+        pre = "1.电压24v\n3.硬线信号：\n5.配置字：\nABSESCCtrlrCfg==01:科密"
+        r, cases = self._import([
+            ["C-1", "R1", "N", "挂车ABS报警指示灯", "", pre, "P0",
+             "1.CCU_x =1", "1.点亮指示灯"]])
+        ids = [c["case_id"] for c in cases]
+        self.assertIn("C-1", ids)                  # 配置字用例保留
+        self.assertFalse(any("硬线" in s[1] for s in r["skipped"]))
+
 
 class TestStepDedupe(unittest.TestCase):
     """提取/导入步骤去重: 相同步骤只保留一条(忽略编号/空白); 同一步多个信号tx合并展示"""

@@ -76,16 +76,30 @@ _NONCASE_SHEET = re.compile(r"封面|说明|清单|目录|cover|readme|测试结
 
 # 硬线触发用例: 涉及硬线引脚/电平/悬空等物理硬线输入(无法通过CAN模拟)
 # → 不做自动测试用例转换(导入时跳过并记录到 skipped)
+# 例外: 涉及配置字的用例不再屏蔽转换(配置字由 UDS 下发, 见 uds_config)
 _HARDWIRE_RE = re.compile(r"硬线|引脚|电平|悬空")
+_CONFIG_WORD_RE = re.compile(r"配置字|[A-Za-z_][A-Za-z0-9_]*Cfg(?![A-Za-z0-9])")
 
 
-def is_hardwire_case(c: dict) -> bool:
-    """用例是否涉及硬线触发(硬线引脚/电平/悬空等非CAN触发) → 跳过自动转换"""
+def _case_text(c: dict) -> str:
     pre = str(c.get("pre", "") or "")
     steps = "\n".join(str(st.get("action", "") or "") + " "
                       + str(st.get("expect", "") or "")
                       for st in (c.get("steps") or []))
-    return bool(_HARDWIRE_RE.search(pre + "\n" + steps))
+    return pre + "\n" + steps
+
+
+def is_config_word_case(c: dict) -> bool:
+    """用例是否涉及配置字(前提/步骤含'配置字'或 xxxCfg 配置字信号)"""
+    return bool(_CONFIG_WORD_RE.search(_case_text(c)))
+
+
+def is_hardwire_case(c: dict) -> bool:
+    """用例是否涉及硬线触发(硬线引脚/电平/悬空等非CAN触发) → 跳过自动转换
+    涉及配置字的用例不再屏蔽转换(仍按自动用例转换)"""
+    if is_config_word_case(c):
+        return False
+    return bool(_HARDWIRE_RE.search(_case_text(c)))
 
 
 # ---------------------------------------------------------------- sheet识别
