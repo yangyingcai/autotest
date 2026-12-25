@@ -373,15 +373,21 @@ def _msg_of(sig: str, pre_sigs, ctx, dbc_out: dict = None) -> Tuple[str, str]:
             # 前提供的是全名(CCU_CruGear), 步骤写短名(CruGear) → 用全名;
             # 组合写法"IDCU_OTA_TimeConfig1/TimeConfig2" → 保留步骤原名待归一
             name = f"MSG_{mid[2:]}"
-            ctx.register_msg_def(mid, name, dbc_out)
             real = s if len(parts) <= 1 else sig
-            if dbc_out is not None and name not in dbc_out:
-                # 前提里的报文ID在DBC/矩阵中不存在(如旧版ID) → 按信号名兜底
-                mm = ctx.matrix_msg_by_signal(sig)
-                if mm:
-                    nmn, _mname = mm
-                    ctx.register_msg_def("0x" + nmn[4:], nmn, dbc_out)
-                    return nmn, real
+            sigs_in = ctx.signals_of(name)
+            if not sigs_in or (real not in sigs_in and sig not in sigs_in):
+                # 前提里的报文ID在DBC/矩阵中不存在(如旧版ID), 或报文存在但
+                # 并不含该信号(原文把报文ID写错: 如 CCU_ReFogLampSt 实际在
+                # 0x18F349D0, 前提误写 0x18F348D0) → 按信号名在DBC/矩阵兜底
+                mn2, real2 = ctx.find_msg_for_signal(real)
+                if not mn2:
+                    mm = ctx.matrix_msg_by_signal(real)
+                    if mm:
+                        mn2, real2 = mm[0], real
+                if mn2:
+                    ctx.register_msg_def("0x" + mn2[4:], mn2, dbc_out)
+                    return mn2, real2
+            ctx.register_msg_def(mid, name, dbc_out)
             return name, real
     # 3. 项目DBC → 项目矩阵 → 报文定义扫描
     mn, real = ctx.find_msg_for_signal(sig)
@@ -392,7 +398,8 @@ def _msg_of(sig: str, pre_sigs, ctx, dbc_out: dict = None) -> Tuple[str, str]:
 
 
 def _pre_msg_remap(pre_sigs, ctx) -> dict:
-    """前提条件里旧报文ID(矩阵/DBC中不存在) → 按信号名在矩阵中的报文名"""
+    """前提条件里旧报文ID(矩阵/DBC中不存在)或写错ID(报文存在但不含该信号)
+    → 按信号名在矩阵/DBC中的报文名"""
     if ctx is None:
         return {}
     mtx = ctx.matrix
@@ -413,12 +420,19 @@ def _pre_msg_remap(pre_sigs, ctx) -> dict:
             fid = int(mid, 16)
         except (ValueError, TypeError):
             continue
+        parts = [x.strip() for x in str(s).split("/") if x.strip()]
+        name = f"MSG_{mid[2:]}"
         if fid in ids:
-            continue
-        for p in [x.strip() for x in str(s).split("/") if x.strip()]:
-            mm = ctx.matrix_msg_by_signal(p)
+            # ID存在: 只有报文里确实找不到该信号时才重映射(原文写错报文ID)
+            sigs_in = ctx.signals_of(name)
+            if not sigs_in or any(p in sigs_in for p in parts):
+                continue
+        for p in parts:
+            mm = ctx.find_msg_for_signal(p)
+            if not mm[0]:
+                mm = ctx.matrix_msg_by_signal(p)
             if mm:
-                remap[f"MSG_{mid[2:]}"] = mm[0]
+                remap[name] = mm[0]
                 break
     return remap
 
@@ -470,17 +484,112 @@ def _normalize_signal(sig: str, msg_name: str, ctx, dbc_out: dict) -> str:
 _ASSIGN_RE = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)")
 
+# 取反赋值: "信号 ≠ 1" / "信号 = ≠0x2" / "信号≠1/02"(可跟多个排除值)
+_NEQ_ASSIGN_RE = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*=?\s*≠\s*"
+    r"((?:0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)"
+    r"(?:\s*(?:[/、,，]|或者?|或|和)\s*(?:0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?))*)")
+
+# 步骤里的"或"关系分隔: "或者" / "或" / "||"
+_OR_SPLIT_RE = re.compile(r"\s*(?:\|\||或者|或)\s*")
+
+# 报文ID用"或"连接的列表: "0x18FE4F0B或者18F0010B" / "0x18FF21F1或者0x18FF23F1"
+_ID_OR_LIST_RE = re.compile(
+    r"((?:0[xX])?[0-9A-Fa-f]{8}(?![0-9A-Fa-f])"
+    r"(?:\s*(?:\|\||或者|或)\s*(?:0[xX])?(?:[0-9A-Fa-f]{8})(?![0-9A-Fa-f]))+)")
+
+
+def _branch_actionable(text: str, pre_sigs, ctx) -> bool:
+    """分支文本是否含可自动执行的动作(信号置值/取反/阈值/报文超时/IGN)"""
+    act = str(text or "")
+    if not act.strip():
+        return False
+    if re.search(r"报文\s*(?:0[xX])?[0-9A-Fa-f]{8}.*(?:超时|丢失)", act) \
+            or _MSG_TIMEOUT_RE.search(act) \
+            or re.search(r"报文\s*超时\s*(?:＜|≤|<|≥|＞|>|≧|≦)", act):
+        return True
+    if re.search(r"(?<![A-Za-z0-9])IGN?\s*(?:ON|OFF)(?![A-Za-z0-9])", act, re.I) \
+            or re.search(r"断电|上电|下电", act):
+        return True
+    if ctx is None:
+        return False
+    m_thr = _THRESH_RE.search(act)
+    if m_thr:
+        mn, real = _msg_of(m_thr.group(1), pre_sigs, ctx, None)
+        if mn and _normalize_signal(real, mn, ctx, None):
+            return True
+    for rx in (_ASSIGN_RE, _NEQ_ASSIGN_RE):
+        for mm in rx.finditer(act):
+            mn, real = _msg_of(mm.group(1), pre_sigs, ctx, None)
+            if not mn:
+                continue
+            real2 = _normalize_signal(real, mn, ctx, None)
+            if not real2:
+                continue
+            sigs = ctx.signals_of(mn)
+            if not sigs or real2 in sigs:
+                return True
+    return False
+
+
+def _split_or_branches(act: str, pre_sigs, ctx, step_no: int) -> List[str]:
+    """步骤含"或"关系时拆成多个分支(每个分支单独执行一次):
+      · "报文0x18FE4F0B或者18F0010B超时＜1000ms" → 每个报文各一个超时分支
+      · "A=1 或 B=1" / "A≠1 或者 B≠1" → 按 或/或者/|| 拆开
+    仅当拆分后每个分支都含可执行动作时才拆开, 否则原样返回 [act]
+    (配置字备选等不可模拟的"或"不拆)。"""
+    a = str(act or "")
+    if not re.search(r"或|\|\|", a):
+        return [a]
+    if re.search(r"超时|丢失", a):
+        if "同时" in a:
+            return [a]                            # "同时超时" = 两个报文一起停发, 不拆
+        m_list = _ID_OR_LIST_RE.search(a)
+        if m_list:
+            ids = re.findall(r"(?:0[xX])?[0-9A-Fa-f]{8}", m_list.group(1))
+            if len(ids) >= 2:
+                out = []
+                for one in ids:
+                    b = (a[:m_list.start()] + one + a[m_list.end():]).strip()
+                    if _branch_actionable(b, pre_sigs, ctx):
+                        out.append(b)
+                if len(out) >= 2:
+                    return out
+    m_num = re.match(r"\s*(\d+[.、])", a)
+    prefix = m_num.group(1) if m_num else f"{step_no}."
+    parts = []
+    for p in _OR_SPLIT_RE.split(a):
+        p = p.strip().strip("，,；;。：:").strip()
+        if p:
+            parts.append(p)
+    if len(parts) < 2:
+        return [a]
+    if not all(_branch_actionable(p, pre_sigs, ctx) for p in parts):
+        return [a]
+    out = []
+    for p in parts:
+        if not re.match(r"^\d+[.、]", p):
+            p = prefix + p
+        out.append(p)
+    return out
+
 
 def _build_tx_steps(act: str, act_norm: str, exp: str, pre_sigs,
                     ctx, dbc_out) -> List[dict]:
-    """解析一步中所有可定位的"信号=值"并生成tx步骤:
+    """解析一步中所有可定位的"信号=值/信号≠值"并生成tx步骤:
     · 同一步多个信号(如 && 连接、配置字+模拟发送) → 每个信号各生成一个tx步骤
     · 无法定位的信号(如配置字 EgyTypCfg 等)自动跳过
     · 同一信号重复赋值(如闪烁 ON/OFF)只取首次"""
     out: List[dict] = []
     seen = set()
+    cand = []
     for mm in _ASSIGN_RE.finditer(act_norm):
-        sig_tok, val_tok = mm.group(1), mm.group(2)
+        cand.append((mm.start(), "assign", mm))
+    for mm in _NEQ_ASSIGN_RE.finditer(act_norm):
+        cand.append((mm.start(), "neq", mm))
+    cand.sort(key=lambda x: x[0])
+    for _pos, kind, mm in cand:
+        sig_tok = mm.group(1)
         if sig_tok in seen:
             continue
         mn, real = _msg_of(sig_tok, pre_sigs, ctx, dbc_out)
@@ -493,10 +602,14 @@ def _build_tx_steps(act: str, act_norm: str, exp: str, pre_sigs,
         if dm is not None and real not in dm.signals:
             continue
         seen.add(sig_tok)
-        phys = _to_physical_value(val_tok, act_norm[mm.end():],
-                                  real, mn, ctx, dbc_out)
+        if kind == "neq":
+            # "信号 ≠ N" → 发一个不在排除集合内的值(同 _neq_send_value)
+            val = _neq_send_value("≠" + (mm.group(2) or ""), None)
+        else:
+            val = _to_physical_value(mm.group(2), act_norm[mm.end():],
+                                     real, mn, ctx, dbc_out)
         out.append({"op": "tx", "action": act, "msg": mn, "signal": real,
-                    "value": phys, "expect": exp})
+                    "value": val, "expect": exp})
     return out
 
 
@@ -601,13 +714,9 @@ def convert_case(c: dict, module: str, seq_no: int,
     ctype = case_type_of(c["name"])
     last_tx_msg = ""                              # 本用例最近一次tx的报文(超时步骤兜底定位)
 
-    for step_no, st in enumerate(c["steps"], 1):
-        act = st["action"].strip()
-        exp = st["expect"].strip()
-        # 原文笔误归一: "信号= =0" / "信号 = = 0" 这类中间多一个空格的等号 → "信号 =0"
-        # (否则会被误判成非可模拟/人工步骤, 导致取消步骤只等待不发信号)
-        act = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*=\s*(?=0[xX]|\-?\d)",
-                     lambda m: m.group(1) + " =", act)
+    def _convert_step(act: str, exp: str, step_no: int) -> None:
+        """转换单个步骤(或拆分后的一个 OR 分支) → steps_out/manual_points"""
+        nonlocal steps_out, last_tx_msg, manual_points
         sim = step_simulatable(act)
         act_norm = act
         # "设置信号 = 值"写法 → 归一成"信号 = 值"; 双等号归一成单等号
@@ -660,7 +769,7 @@ def convert_case(c: dict, module: str, seq_no: int,
                               "manual": True})
             _pc_add(precheck, case_id, case_name, module, step_no, act,
                     "manual_point", "无自动可模拟操作, 转人工验证", exp)
-            continue
+            return
 
         if m_ign_off or m_ign_on:
             # 同一步里还带信号置值(如 "IG OFF && BDM_VehLockSt ==1:Locked"、
@@ -731,7 +840,7 @@ def convert_case(c: dict, module: str, seq_no: int,
                                   "manual": True})
                 _pc_add(precheck, case_id, case_name, module, step_no, act,
                         "message_not_found", "报文超时步骤无法定位报文", exp)
-                continue
+                return
             ctx.register_msg_def("0x" + mn[4:], mn, dbc_out)
             md = ctx.msg_def(mn) or {}
             try:
@@ -756,7 +865,7 @@ def convert_case(c: dict, module: str, seq_no: int,
             if tx_steps:
                 steps_out.extend(tx_steps)
                 last_tx_msg = tx_steps[-1].get("msg") or last_tx_msg
-                continue
+                return
             mn, real = _msg_of(m.group(1), pre_sigs, ctx, dbc_out)
             if not mn:
                 # 报文可从前置兜底, 或标记人工
@@ -777,7 +886,7 @@ def convert_case(c: dict, module: str, seq_no: int,
                                       "manual": True})
                     _pc_add(precheck, case_id, case_name, module, step_no, act,
                             "signal_not_found", f"信号 {m.group(1)} 未注册", exp)
-                    continue
+                    return
             # 信号名归一: 用例旧名/短名 → 报文内真实信号名(唯一候选才替换)
             real = _normalize_signal(real, mn, ctx, dbc_out)
             if not real:
@@ -789,7 +898,7 @@ def convert_case(c: dict, module: str, seq_no: int,
                 _pc_add(precheck, case_id, case_name, module, step_no, act,
                         "signal_ambiguous",
                         f"信号 {m.group(1)} 在报文 {mn} 中无法唯一匹配", exp)
-                continue
+                return
             phys_val = _to_physical_value(m.group(2), act_norm[m.end():],
                                           real, mn, ctx, dbc_out)
             steps_out.append({"op": "tx", "action": act, "msg": mn, "signal": real,
@@ -858,6 +967,18 @@ def convert_case(c: dict, module: str, seq_no: int,
             steps_out.append({"op": "wait", "action": act, "duration_ms": 10,
                               "expect": exp or ""})
 
+
+    for step_no, st in enumerate(c["steps"], 1):
+        act = st["action"].strip()
+        exp = st["expect"].strip()
+        # 原文笔误归一: "信号= =0" / "信号 = = 0" 这类中间多一个空格的等号 → "信号 =0"
+        # (否则会被误判成非可模拟/人工步骤, 导致取消步骤只等待不发信号)
+        act = re.sub(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*=\s*(?=0[xX]|\-?\d)",
+                     lambda m: m.group(1) + " =", act)
+        # "或"关系步骤 → 拆成多个分支分别执行(每个分支各执行一次)
+        branches = _split_or_branches(act, pre_sigs, ctx, step_no)
+        for br in branches:
+            _convert_step(br, exp, step_no)
     # ---- 步骤去重: 同一步骤拆分后可能生成完全相同的多条(如多信号 tx) → 只保留首个 ----
     steps_out = _dedupe_steps(steps_out)
     n_auto = sum(1 for s in steps_out if s["op"] in ("tx", "stop_tx", "resume_tx",

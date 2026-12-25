@@ -205,8 +205,10 @@ class PopupTestRunner:
         self.stop_requested = False
         self.last_confirm = "pass"
         self._ign_gw_started = False          # IG OFF 时启动的网关报文 0x18FFA0D0
-        # 步骤间等待(默认2.5s): 每步执行后停顿, 便于观察实机仪表对每步信号的响应
-        self.step_interval_s = float(timing.get("step_interval_ms", 2500)) / 1000.0
+        # 步骤间等待(默认0.5s): 每步执行后停顿, 便于观察实机仪表对每步信号的响应
+        self.step_interval_s = float(timing.get("step_interval_ms", 500)) / 1000.0
+        # 人工判定(通过/失败)提交后等待(默认1.5s, 要求1~2s): 再执行下一条用例/步骤
+        self.confirm_after_s = float(timing.get("confirm_after_ms", 1500)) / 1000.0
 
     def _sleep_interruptible(self, seconds: float) -> None:
         """可被外部停止信号打断的等待(GUI停止→Ctrl+Break→STOP_REQUESTED)"""
@@ -252,6 +254,9 @@ class PopupTestRunner:
         self._pause_auto_tx()
         try:
             ans = self._ask_yn()
+            # 判定提交后等待1~2s再继续(期间保持发送暂停, 避免刚点完判定立刻驱动下一步)
+            if self.confirm_after_s > 0:
+                self._sleep_interruptible(self.confirm_after_s)
         finally:
             self._resume_auto_tx()
         passed = ans == 'y'
@@ -378,6 +383,10 @@ class PopupTestRunner:
             try:
                 ans = self.case_confirm_cb(cr.case_id, cr.name,
                                            cr.verdict, expects)
+                # 点击通过/失败后等待1~2s再执行下一条用例(期间保持发送暂停);
+                # 停止测试无需等待
+                if self.confirm_after_s > 0 and ans != "stop":
+                    self._sleep_interruptible(self.confirm_after_s)
             finally:
                 self._resume_auto_tx()
             self.last_confirm = ans            # 批跑层读取: pass/fail/retry/stop

@@ -489,6 +489,100 @@ class TestImportTimeout(unittest.TestCase):
         self.assertNotIn("message_not_found", reasons)
 
 
+class TestImportWrongPreMsgId(unittest.TestCase):
+    """前提条件里报文ID写错(报文存在但不含该信号) → 按信号名兜底定位真实报文,
+    不再把步骤降级为'信号未定位-人工' (如后雾灯 CCU_ReFogLampSt 前提误写
+    0x18F348D0, 实际在 0x18F349D0)"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_wrongid_")
+        self.prof = pp.create_project(self.tmp, "wid", "WID")
+        matrix = {"messages": {
+            # 0x18F348D0: 不含 CCU_ReFogLampSt(模拟原文写错的报文ID)
+            "CCU_LiSt": {"msg_id": "0x18F348D0", "cycle_ms": 20, "dlc": 8,
+                         "signals": {"CCU_WiprSpdCtrlSt": {
+                             "start_bit": 0, "length": 2, "scale": 1,
+                             "offset": 0, "init": 0}}},
+            # 0x18F349D0: 信号真实所在报文
+            "CCU_LampLiSt": {"msg_id": "0x18F349D0", "cycle_ms": 100, "dlc": 8,
+                             "signals": {
+                                 "CCU_ReFogLampSt": {
+                                     "start_bit": 4, "length": 2, "scale": 1,
+                                     "offset": 0, "init": 0},
+                                 "CCU_HiBeamSt": {
+                                     "start_bit": 8, "length": 2, "scale": 1,
+                                     "offset": 0, "init": 0}}}},
+            "signal_index": {"CCU_ReFogLampSt": "CCU_LampLiSt",
+                             "CCU_HiBeamSt": "CCU_LampLiSt",
+                             "CCU_WiprSpdCtrlSt": "CCU_LiSt"}}
+        pp.register_matrix(self.prof, "m.json", json.dumps(matrix).encode())
+        self.prof = pp.load_project("wid", self.tmp, refresh=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _make_xlsx(self, path, rows):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果"])
+        for r in rows:
+            ws.append(r)
+        wb.save(path)
+
+    def test_wrong_pre_msg_id_falls_back_to_signal(self):
+        from xlsx_importer import import_xlsx
+        xlsx = os.path.join(self.tmp, "wrongid.xlsx")
+        self._make_xlsx(xlsx, [
+            # 前提写错报文ID(0x18F348D0), 信号实际在 0x18F349D0
+            ["T-1", "R1", "P", "后雾灯--IGN", "",
+             "1.电压24v\n2.IGN ON\n3.信号定义：CCU_ReFogLampSt，0x18F348D0，周期100ms",
+             "P0",
+             "1.CCU_ReFogLampSt=0x1：ON\n2.IGN OFF\n3.IGN ON",
+             "1.点亮后雾灯\n2.timer模式时显示\n3.自检结束后点亮后雾灯"],
+            # 信号缺失场景: 超时步骤也应重映射到真实报文
+            ["T-2", "R2", "A", "远光灯--信号丢失", "",
+             "1.电压24v\n2.IGN ON\n3.信号定义：CCU_HiBeamSt，0x18F348D0，周期100ms",
+             "P0",
+             "1.CCU_HiBeamSt =0x1：ON\n2.报文超时≥ 1000ms",
+             "1.点亮远光灯\n2.指示灯熄灭"],
+            # 前提ID写对时不受影响
+            ["T-3", "R3", "N", "远光灯", "",
+             "1.电压24v\n2.IGN ON\n3.信号定义：CCU_HiBeamSt，0x18F349D0，周期100ms",
+             "P0", "1.CCU_HiBeamSt =0x1：ON", "1.点亮远光灯"],
+        ])
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx,
+                        precheck_dir=self.prof.precheck_dir)
+        import yaml
+        data = yaml.safe_load(open(r["yaml"], encoding="utf-8"))
+        by_name = {c["name"]: c for c in data["cases"]}
+        # T-1: 步骤1 不再降级, tx 指向真实报文 0x18F349D0
+        s1 = by_name["后雾灯--IGN"]["steps"]
+        self.assertEqual(s1[0]["op"], "tx")
+        self.assertEqual(s1[0]["msg"], "MSG_18F349D0")
+        self.assertEqual(s1[0]["signal"], "CCU_ReFogLampSt")
+        self.assertEqual(s1[0]["value"], 1)
+        self.assertFalse(s1[0].get("manual"))
+        self.assertEqual([s["op"] for s in s1], ["tx", "ign_off", "ign_on"])
+        self.assertEqual(by_name["后雾灯--IGN"]["_stats"]["manual_points"], 0)
+        # T-2: 超时步骤报文同样重映射到真实报文
+        s2 = by_name["远光灯--信号丢失"]["steps"]
+        self.assertEqual(s2[0]["op"], "tx")
+        self.assertEqual(s2[0]["msg"], "MSG_18F349D0")
+        self.assertEqual(s2[1]["op"], "stop_tx")
+        self.assertEqual(s2[1]["msg"], "MSG_18F349D0")
+        # T-3: ID写对 → 不受影响
+        s3 = by_name["远光灯"]["steps"]
+        self.assertEqual(s3[0]["msg"], "MSG_18F349D0")
+        # 无"信号未定位"预检项
+        reasons = {it["reason"] for it in r["precheck"]["items"]}
+        self.assertNotIn("signal_ambiguous", reasons)
+
+
 class TestZlgRetry(unittest.TestCase):
     """ZLG通道打开重试/取消/冷却(不碰硬件: monkeypatch _open_once)"""
 

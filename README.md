@@ -290,11 +290,12 @@ POPUP_RULES["CCU_VehFltLvl_Msg.CCU_VehFltLvl"] = {
 | cancel_propagate_ms | 300 | 取消值→弹窗消失的窗口 |
 | recover_window_ms | 500 | 信号恢复后弹窗重现的窗口 |
 | bus_off_recover_ms | 150 | 总线 off 后恢复发送的等待 |
-| step_interval_ms | 2500 | 用例步骤间等待（给实机响应/测试员观察每步效果） |
+| step_interval_ms | 500 | 用例步骤间等待（每条步骤执行间隔0.5s，给实机响应/测试员观察每步效果） |
+| confirm_after_ms | 1500 | 点击通过/失败等人工判定后等待1~2s再执行下一条用例/步骤 |
 
 CAN 超时阈值由 [can_interface.py](src/can_interface.py) 的 `timeout_threshold_ms()` 按模板规则推导：<50ms→500ms，50~499ms→cycle×10，500~1999ms→5000ms，≥2000ms→cycle×5（`config/can_config.yaml` 的 `timeout_policy` 段为预留说明，当前引擎未读取）。同文件还含 `sound_signals`（报警音蜂鸣请求信号，预留）与 `report`（报告目录、截图、CAN 日志开关）配置。
 
-> 注：执行引擎当前实际读取上表中的 `popup_settle_ms`、`duration_tolerance_ms`、`step_interval_ms`、`bus_off_recover_ms`（另有 OCR 模式自动放大 settle/容差）；`popup_max_latency_ms`、`popup_duration_ms`、`cancel_propagate_ms`、`recover_window_ms` 为规范期望值/预留项。
+> 注：执行引擎当前实际读取上表中的 `popup_settle_ms`、`duration_tolerance_ms`、`step_interval_ms`、`confirm_after_ms`、`bus_off_recover_ms`（另有 OCR 模式自动放大 settle/容差）；`popup_max_latency_ms`、`popup_duration_ms`、`cancel_propagate_ms`、`recover_window_ms` 为规范期望值/预留项。
 
 ## 8. 真机接入流程
 

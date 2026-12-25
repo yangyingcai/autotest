@@ -859,17 +859,22 @@ class Handler(BaseHTTPRequestHandler):
                 raw = str(st.get("value", "") if st.get("value") is not None
                           else "").strip()
                 if msg or sig or raw:
-                    if not (msg and sig and raw):
-                        self._json({"ok": False,
-                                    "error": f"步骤{idx} 信号覆盖需同时填写 报文/信号/值"})
-                        return
-                    try:
-                        val = normalize_value(msg, sig, raw, profile=prof)
-                    except ValueError:
-                        self._json({"ok": False,
-                                    "error": f"步骤{idx} 值必须是数字(如 -40 / 0.5 / 0x190)"})
-                        return
-                    entry.update({"msg": msg, "signal": sig, "value": val})
+                    if sig or raw:
+                        # 改了信号/值 → 报文/信号/值 必须齐全
+                        if not (msg and sig and raw):
+                            self._json({"ok": False,
+                                        "error": f"步骤{idx} 信号覆盖需同时填写 报文/信号/值"})
+                            return
+                        try:
+                            val = normalize_value(msg, sig, raw, profile=prof)
+                        except ValueError:
+                            self._json({"ok": False,
+                                        "error": f"步骤{idx} 值必须是数字(如 -40 / 0.5 / 0x190)"})
+                            return
+                        entry.update({"msg": msg, "signal": sig, "value": val})
+                    elif msg:
+                        # 仅改报文(如 stop_tx 步骤改停发报文): 允许单独覆盖 msg
+                        entry["msg"] = msg
                 if not entry:
                     merged.pop(idx, None)
             steps = [{"index": i, **e} for i, e in sorted(merged.items())]

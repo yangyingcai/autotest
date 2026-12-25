@@ -302,9 +302,15 @@ async function saveOverride(btn){
   const entry={index:idx}; let changed=false;
   if(act!==oAct){ entry.action=act; changed=true; }
   if(exp!==oExp){ entry.expect=exp; changed=true; }
-  if(msg||sig||val){
-   if(!(msg&&sig&&val)){ err='步骤'+idx+' 信号覆盖需同时填写 报文/信号/值'; return; }
-   if(msg!==oMsg||sig!==oSig||val!==oVal){ entry.msg=msg; entry.signal=sig; entry.value=val; changed=true; }
+  // 仅在信号字段被改过时才校验/覆盖(e.stop_tx 等步骤原有 msg 无 signal/value,
+  // 未修改时不应误报"需同时填写 报文/信号/值")
+  if(msg!==oMsg||sig!==oSig||val!==oVal){
+   if(sig||val){                        // 改了信号/值 → 报文/信号/值 必须齐全
+    if(!(msg&&sig&&val)){ err='步骤'+idx+' 信号覆盖需同时填写 报文/信号/值'; return; }
+    entry.msg=msg; entry.signal=sig; entry.value=val; changed=true;
+   } else if(msg){                      // 仅改报文(如 stop_tx 步骤改报文): 允许单独覆盖
+    entry.msg=msg; changed=true;
+   }
   }
   if(changed) steps.push(entry);
  });
