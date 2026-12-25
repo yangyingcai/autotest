@@ -21,24 +21,24 @@
   --text:#e8edf5;
   --text-muted:#98a6bd;
   --text-soft:#cdd6e4;
-  /* 主色: 淡蓝 */
-  --accent:#9ad2ff;
-  --accent-text:#0f2236;
-  --accent-strong:#7fc4f8;
-  --accent-soft:#bfe4ff;
-  /* 语义色: 淡蓝主色系保持一致 */
-  --ok:#7fc8f8;
+  /* 主色: 青色(方案6b 中暗) */
+  --accent:#4db3c4;
+  --accent-text:#081a1f;
+  --accent-strong:#399fb2;
+  --accent-soft:#7fcbd8;
+  /* 语义色: 与青色主色系保持一致 */
+  --ok:#3fa7b9;
   --bad:#e06c6c;
   --warn:#f0c063;
-  --ok-soft:#b5e0fb;
+  --ok-soft:#86cfdb;
   --bad-soft:#ffb9b9;
   --btn-s:#6d7f98;
   --step-line:#3f4d63;
   --arrow:#7f93ad;
-  --overridden-bg:#3a5f86;
+  --overridden-bg:#26505e;
   --shadow:rgba(0,0,0,.5);
   --alert-shadow:rgba(0,0,0,.45);
-  --glow:rgba(154,210,255,.45);
+  --glow:rgba(77,179,196,.45);
   /* 用例执行结果边框: 通过=浅绿 / 不通过=浅红 */
   --pass-border:#6fd99a;
   --fail-border:#f08a8a;
@@ -62,22 +62,22 @@
   --text:#1b2433;
   --text-muted:#56657c;
   --text-soft:#2a3446;
-  --accent:#5aa6e8;
+  --accent:#1b7186;
   --accent-text:#ffffff;
-  --accent-strong:#4b96d9;
-  --accent-soft:#2d7cc8;
-  --ok:#4d9be0;
+  --accent-strong:#176276;
+  --accent-soft:#125366;
+  --ok:#1b7186;
   --bad:#d0302c;
   --warn:#c47700;
-  --ok-soft:#2d7cc8;
+  --ok-soft:#125366;
   --bad-soft:#a11d1d;
   --btn-s:#7c8ea6;
   --step-line:#d0dcee;
   --arrow:#8497b2;
-  --overridden-bg:#5aa6e8;
+  --overridden-bg:#1b7186;
   --shadow:rgba(0,0,0,.18);
   --alert-shadow:rgba(0,0,0,.18);
-  --glow:rgba(90,166,232,.35);
+  --glow:rgba(27,113,134,.32);
   --pass-border:#3fb96f;
   --fail-border:#e05a5a;
   --pass-glow:rgba(63,185,111,.22);

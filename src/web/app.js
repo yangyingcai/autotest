@@ -556,7 +556,7 @@ function _paintConnector(modal, card, svg, cid, isCase){
  if(!mv || mv.style.display!=='block'){ svg.style.display='none'; return; }
  const mRect=modal.getBoundingClientRect();
  const cRect=card.getBoundingClientRect();
- const color=isCase?'#9ad2ff':'#7fc8f8';
+ const color=isCase?'#4db3c4':'#3fa7b9';
  const cX=cRect.left+cRect.width/2;
  const below=cRect.top >= mRect.bottom-2;
  const above=cRect.bottom <= mRect.top+2;
