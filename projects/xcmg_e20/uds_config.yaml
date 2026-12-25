@@ -1,0 +1,826 @@
+# UDS 配置字配置(诊断调查表自动生成 / .zuds 导入导出)
+enabled: true
+source: XCMG-E20-IDCU-诊断调查表-V2.6.7-20260922.xlsx
+zuds_file: 徐工UDS配置字.zuds
+can:
+  request_id: 416946170
+  response_id: 417004055
+  functional_id: 417071098
+  extended: true
+  p2_ms: 150
+  p2s_ms: 5100
+  timeout_ms: 1000
+  inter_delay_ms: 30
+prelude:
+- sid: '10'
+  request: '03'
+  remark: 扩展诊断会话
+words:
+- did: 61459
+  did_hex: '0xF013'
+  name: IHCTypeCfg
+  desc: 智能大灯
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 自动远近光切换
+  - raw: 2
+    label: 自适应远光灯
+  selected: 1
+  enabled: true
+- did: 61460
+  did_hex: '0xF014'
+  name: AmbLgtTypeCfg
+  desc: 氛围灯
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 静态单色车内氛围灯
+  - raw: 2
+    label: 静态可变色车内氛围灯
+  selected: 3
+  enabled: true
+- did: 61461
+  did_hex: '0xF015'
+  name: TireMonTypeCfg
+  desc: 胎压监测
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 2个轮胎
+  - raw: 1
+    label: 4个轮胎
+  - raw: 2
+    label: 6个轮胎
+  - raw: 3
+    label: 10个轮胎
+  - raw: 4
+    label: 0个轮胎
+  selected: 3
+  enabled: true
+- did: 61462
+  did_hex: '0xF016'
+  name: MobileInternetTypeCfg
+  desc: 手机互联
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无；
+  - raw: 1
+    label: 亿联
+  - raw: 2
+    label: 预留
+  selected: 1
+  enabled: true
+- did: 61463
+  did_hex: '0xF017'
+  name: WirelsChrgCfg
+  desc: 手机无线充电
+  size: 1
+  rw: R/W
+  aliases:
+  - irelsChrgCfg
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61464
+  did_hex: '0xF018'
+  name: EntrtnmtconsoleTypeCfg
+  desc: 娱乐主机
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无以太网
+  - raw: 1
+    label: 有以太网
+  selected: 1
+  enabled: true
+- did: 61465
+  did_hex: '0xF019'
+  name: IntelligentVoiceAsstTypeCfg
+  desc: 智能语音助手
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61466
+  did_hex: '0xF01A'
+  name: RadioTypeCfg
+  desc: 收音机
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: AM/FM收音机
+  - raw: 1
+    label: 数字收音机
+  - raw: 2
+    label: AM/FM收音机+数字收音机
+  selected: 0
+  enabled: true
+- did: 61467
+  did_hex: '0xF01B'
+  name: SpkrTypeCfg
+  desc: 扬声器
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: '2'
+  - raw: 1
+    label: '4'
+  selected: 1
+  enabled: true
+- did: 61468
+  did_hex: '0xF01C'
+  name: FleetMngtCfg
+  desc: 车队管理系统
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 0
+  enabled: true
+- did: 61724
+  did_hex: '0xF11C'
+  name: DMSTypeCfgx
+  desc: 驾驶员状态监测（DMS）
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: GSR
+  - raw: 2
+    label: 非GSR
+  selected: 2
+  enabled: true
+- did: 61469
+  did_hex: '0xF01D'
+  name: ImgAsscTypeCfg
+  desc: 影像辅助
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 倒车影像
+  - raw: 2
+    label: 270影像+倒车影像
+  - raw: 3
+    label: 四方位影像
+  - raw: 4
+    label: 360全景影像
+  selected: 2
+  enabled: true
+- did: 61470
+  did_hex: '0xF01E'
+  name: CargoImgCfg
+  desc: 货舱影像
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61471
+  did_hex: '0xF01F'
+  name: SentryModCfg
+  desc: 哨兵模式
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 0
+  enabled: true
+- did: 61472
+  did_hex: '0xF020'
+  name: MOIStypeCfg
+  desc: 低速行车辅助(MOIS)
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61493
+  did_hex: '0xF035'
+  name: ExtPwrSpy
+  desc: 动力电池对外供电
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61504
+  did_hex: '0xF040'
+  name: DrivingPosition
+  desc: 驾驶位置
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 左舵车
+  - raw: 1
+    label: 右舵车
+  selected: 0
+  enabled: true
+- did: 61505
+  did_hex: '0xF041'
+  name: LiftAxleCfg
+  desc: 提升桥
+  size: 1
+  rw: R/W
+  aliases:
+  - Lift Axle
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61506
+  did_hex: '0xF042'
+  name: CDCCfg
+  desc: CDC配置
+  size: 1
+  rw: R/W
+  aliases:
+  - CDCConfigure
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61730
+  did_hex: '0xF122'
+  name: BSISCfg
+  desc: 盲区信息提示
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: GSR
+  - raw: 2
+    label: 非GSR
+  selected: 2
+  enabled: true
+- did: 61763
+  did_hex: '0xF143'
+  name: FactryLanguageCfg
+  desc: 出厂语言类型
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 中文
+  - raw: 1
+    label: 英语
+  - raw: 2
+    label: 若干预留（预留4bit）
+  selected: 0
+  enabled: true
+- did: 61768
+  did_hex: '0xF148'
+  name: OverSpdWarnCfg
+  desc: 超速报警值
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: '10'
+  - raw: 1
+    label: '20'
+  - raw: 2
+    label: '30'
+  - raw: 3
+    label: '40'
+  - raw: 4
+    label: '50'
+  - raw: 5
+    label: '60'
+  - raw: 6
+    label: '70'
+  - raw: 7
+    label: '80'
+  - raw: 8
+    label: '90'
+  - raw: 9
+    label: '100'
+  - raw: 10
+    label: '110'
+  - raw: 11
+    label: '120'
+  selected: 9
+  enabled: true
+- did: 61473
+  did_hex: '0xF021'
+  name: TSRTypeCfg
+  desc: 交通标志识别（TSR）
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61760
+  did_hex: '0xF140'
+  name: ISLITypeCfg
+  desc: 智能限速提醒（ISLI）
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: GSR
+  - raw: 2
+    label: 非GSR
+  selected: 2
+  enabled: true
+- did: 61761
+  did_hex: '0xF141'
+  name: CrucialTypeCfg
+  desc: 巡航控制
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 定速巡航
+  - raw: 2
+    label: 全速自适应巡航
+  - raw: 3
+    label: 预留
+  selected: 2
+  enabled: true
+- did: 61474
+  did_hex: '0xF022'
+  name: FrntCllsnSysCfg
+  desc: 前向碰撞系统
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: FCW+AEB
+  - raw: 2
+    label: 预留
+  selected: 1
+  enabled: true
+- did: 61723
+  did_hex: '0xF11B'
+  name: LaneDepartureSysCfg
+  desc: 车道偏离系统
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: LDW 非GSR
+  - raw: 2
+    label: LDW GSR
+  - raw: 3
+    label: LDW+LDP+LCC
+  - raw: 4
+    label: 预留；
+  selected: 3
+  enabled: true
+- did: 61475
+  did_hex: '0xF023'
+  name: FCWSnvtySwCfg
+  desc: FCW灵敏度开关
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61476
+  did_hex: '0xF024'
+  name: LDWSnvtySwCfg
+  desc: LDW灵敏度开关
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61733
+  did_hex: '0xF125'
+  name: ABSCtrlrCfg
+  desc: ABS控制器
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 科密
+  selected: 0
+  enabled: true
+- did: 61480
+  did_hex: '0xF028'
+  name: ABSESCCtrlrCfg
+  desc: ABS+ESC控制器
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 科密
+  selected: 0
+  enabled: true
+- did: 61481
+  did_hex: '0xF029'
+  name: EBSESCCtrlrCfg
+  desc: EBS+ESC控制器
+  size: 1
+  rw: R/W
+  aliases:
+  - EBSESCCtrlrCfgx
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 科密
+  - raw: 2
+    label: 博世
+  selected: 2
+  enabled: true
+- did: 61482
+  did_hex: '0xF02A'
+  name: PrkgBrkCfg
+  desc: 驻车制动类型
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 机械手刹
+  - raw: 1
+    label: 科密EPB
+  - raw: 2
+    label: 预留
+  selected: 1
+  enabled: true
+- did: 61483
+  did_hex: '0xF02B'
+  name: BrkPedlCfg
+  desc: 脚刹模块类型
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 模拟量类型
+  - raw: 1
+    label: 数字量类型
+  selected: 1
+  enabled: true
+- did: 61764
+  did_hex: '0xF144'
+  name: EgyTypCfg
+  desc: 能源类型
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 纯电动（换电）
+  - raw: 1
+    label: 纯电动（充电）
+  - raw: 2
+    label: 氢燃料
+  - raw: 3
+    label: 混动
+  - raw: 4
+    label: 纯电动（充电+换电）
+  selected: 4
+  enabled: true
+- did: 61478
+  did_hex: '0xF026'
+  name: SteerSysTypeCfg
+  desc: 转向系统类型
+  size: 1
+  rw: R/W
+  aliases:
+  - Steering system type
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 电液助力转向
+  - raw: 2
+    label: 电控转向（冗余）
+  selected: 1
+  enabled: true
+- did: 61484
+  did_hex: '0xF02C'
+  name: DrvTypCfg
+  desc: 驱动方式
+  size: 2
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 4×2，前桥为导向桥，后桥为驱动桥
+  - raw: 1
+    label: 6×4，前桥为导向桥，后两桥为驱动桥
+  - raw: 2
+    label: 8x4，前两轴为转向桥，后两轴为驱动桥
+  - raw: 3
+    label: 若干预留(8Bit)
+  selected: 1
+  enabled: true
+- did: 61497
+  did_hex: '0xF039'
+  name: MCUM
+  desc: 中间电机控制器
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 汇川
+  - raw: 2
+    label: 睿控
+  selected: 2
+  enabled: true
+- did: 61498
+  did_hex: '0xF03A'
+  name: MCUR
+  desc: 后电机控制器
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 汇川
+  - raw: 2
+    label: 睿控
+  selected: 2
+  enabled: true
+- did: 61499
+  did_hex: '0xF03B'
+  name: FCS
+  desc: 前视摄像头系统
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 博世
+  - raw: 1
+    label: 科密
+  selected: 1
+  enabled: true
+- did: 61500
+  did_hex: '0xF03C'
+  name: BSD
+  desc: 盲区检测
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 0
+  enabled: true
+- did: 61501
+  did_hex: '0xF03D'
+  name: ECASCfg
+  desc: 空气悬架
+  size: 1
+  rw: R/W
+  aliases:
+  - ECAS
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61502
+  did_hex: '0xF03E'
+  name: I-EHPS
+  desc: 电动液压助力转向系统
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61458
+  did_hex: '0xF012'
+  name: RCDMCfg
+  desc: RCDM控制器配置
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61601
+  did_hex: '0xF0A1'
+  name: EmgySteerSysCfg
+  desc: 应急转向装置
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 0
+  enabled: true
+- did: 61602
+  did_hex: '0xF0A2'
+  name: MidElecDrvBrdgCfg
+  desc: 中桥电机数量
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: '1'
+  - raw: 1
+    label: '2'
+  - raw: 2
+    label: 预留
+  selected: 0
+  enabled: true
+- did: 61603
+  did_hex: '0xF0A3'
+  name: ReElecDrvBrdgCfg
+  desc: 后桥电机数量
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: '1'
+  - raw: 1
+    label: '2'
+  - raw: 2
+    label: 预留
+  selected: 0
+  enabled: true
+- did: 61604
+  did_hex: '0xF0A4'
+  name: PEPSTypeCfg
+  desc: 无钥匙进入与启动
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 仅无钥匙启动
+  - raw: 2
+    label: 无钥匙进入+无钥匙启动
+  - raw: 3
+    label: 无钥匙进入（靠近解锁远离闭锁）+无钥匙启动
+  selected: 3
+  enabled: true
+- did: 61605
+  did_hex: '0xF0A5'
+  name: RoofTypeCfg
+  desc: 电动天窗
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61456
+  did_hex: '0xF010'
+  name: WiprTypeCfg
+  desc: 自动雨刮
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true
+- did: 61606
+  did_hex: '0xF0A6'
+  name: CO2SnsrCfg
+  desc: CO2传感器
+  size: 1
+  rw: R/W
+  aliases: []
+  options:
+  - raw: 0
+    label: 无
+  - raw: 1
+    label: 有
+  selected: 1
+  enabled: true

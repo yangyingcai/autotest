@@ -451,6 +451,22 @@ class RunManager:
                         self.confirm_kind = "step"
                     self.log.push("\n=== 【人工确认】" + full
                                   + " → 请在页面上点击判定 ===")
+                if "配置字判定: y=" in line:
+                    tail = self.log.tail(120)[:-1]
+                    lines = []
+                    for l in reversed(tail):
+                        if "★ 配置字:" in l:
+                            lines.append(l.split("★ 配置字:", 1)[1].strip())
+                        elif lines:
+                            t = l.strip()
+                            if t and not (set(t) <= {"★"}):
+                                break
+                    prompt = "\n".join(reversed(lines)) or "前提涉及配置字, 请选择是否下发配置字"
+                    with self.lock:
+                        self.confirm_prompt = prompt
+                        self.confirm_kind = "uds"
+                    self.log.push("\n=== 【配置字下发】请在页面上选择: "
+                                  "✓下发配置字并继续 / →跳过不下发 / ■停止测试 ===")
                 if BANNER_RE.search(line):
                     pending_expects = []
                 m_exp = EXPECT_RE.search(line)
@@ -640,8 +656,12 @@ class RunManager:
         try:
             pipe.write((ans + "\n").encode())
             pipe.flush()
-            self.log.push(f"(用例级判定已提交: {ans})" if kind == "case"
-                          else f"(已提交判定: {ans})")
+            if kind == "case":
+                self.log.push(f"(用例级判定已提交: {ans})")
+            elif kind == "uds":
+                self.log.push(f"(配置字下发选择已提交: {ans})")
+            else:
+                self.log.push(f"(已提交判定: {ans})")
         except Exception as e:                    # noqa: BLE001
             self.log.push(f"(判定提交失败: {e})")
             return {"ok": False, "code": "PIPE_ERROR", "error": str(e)}

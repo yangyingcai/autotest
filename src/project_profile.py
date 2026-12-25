@@ -155,7 +155,6 @@ def _default_legacy_project_yaml() -> dict:
         "storage_mode": "legacy",
         "legacy": {
             "cases_dir": "cases",
-            "reports_dir": "reports",
             "overrides": "config/signal_overrides.yaml",
             "uploads_dir": "uploads",
         },

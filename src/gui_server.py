@@ -32,7 +32,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -542,6 +542,24 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/import-precheck":
             self._json({"ok": True, "precheck": _latest_precheck(prof)})
             return
+        if path == "/api/uds":
+            self._json(self._uds_state(prof))
+            return
+        if path == "/api/uds/export":
+            import uds_config
+            cfg = uds_config.load_config(prof)
+            body = uds_config.export_zuds_text(cfg).encode("utf-8")
+            fname = "徐工UDS配置字.zuds"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header(
+                "Content-Disposition",
+                "attachment; filename=\"uds_words.zuds\"; "
+                "filename*=UTF-8''" + quote(fname))
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path.startswith("/reports/"):
             name = os.path.basename(path)
             p = os.path.join(prof.reports_dir, name)
@@ -586,6 +604,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/import-matrix":
                 self._handle_import_matrix(prof, store)
+                return
+            if path in ("/api/uds/survey", "/api/uds/import"):
+                self._handle_uds_upload(path, prof, store)
                 return
         except ValueError as e:
             self._err(400, "BAD_UPLOAD", str(e))
@@ -732,6 +753,10 @@ class Handler(BaseHTTPRequestHandler):
             res = APP.runs.retry_last(cid, self._client_label())
             res.setdefault("ok", res.get("status") in ("started", "queued"))
             self._json(res, 200 if res.get("ok") else 409)
+        elif path == "/api/uds/save":
+            self._handle_uds_save(body, prof)
+        elif path == "/api/uds/send":
+            self._handle_uds_send(prof)
         elif path == "/api/override":
             self._handle_override(body, prof, store)
         elif path == "/api/project/switch":
@@ -824,6 +849,87 @@ class Handler(BaseHTTPRequestHandler):
         res = APP.runs.submit(req)
         res.setdefault("ok", res.get("status") in ("started", "queued"))
         self._json(res, 200 if res.get("ok") else 409)
+
+    # ---- UDS 配置字 ----
+    def _uds_state(self, prof) -> dict:
+        import uds_config
+        cfg = uds_config.load_config(prof)
+        return {"ok": True, **cfg}
+
+    def _handle_uds_upload(self, path: str, prof, store) -> None:
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可修改UDS配置字")
+            return
+        import uds_config
+        dest = os.path.join(prof.uploads_dir, "uds")
+        if path == "/api/uds/survey":
+            src = self._save_upload(prof, allowed_exts=(".xlsx",),
+                                    dest_dir=dest)
+            cfg = uds_config.load_config(prof)
+            cfg = uds_config.generate_from_survey(prof, src, cfg)
+            uds_config.save_config(prof, cfg)
+            APP.runs.log.push(
+                f"(诊断调查表已解析: {os.path.basename(src)} → "
+                f"自动生成 {len(cfg.get('words') or [])} 个配置字DID)")
+        else:
+            src = self._save_upload(prof, allowed_exts=(".zuds", ".json"),
+                                    dest_dir=dest)
+            cfg = uds_config.load_config(prof)
+            cfg = uds_config.import_zuds(src, cfg)
+            n = cfg.pop("_imported_count", 0)
+            uds_config.save_config(prof, cfg)
+            APP.runs.log.push(
+                f"(已导入配置字文件: {os.path.basename(src)} → "
+                f"匹配配置字 {n} 个)")
+        self._json(self._uds_state(prof))
+
+    def _handle_uds_save(self, body: dict, prof) -> None:
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可修改UDS配置字")
+            return
+        import uds_config
+        cfg = uds_config.load_config(prof)
+        upd = {}
+        for w in body.get("words") or []:
+            if not isinstance(w, dict):
+                continue
+            try:
+                upd[int(str(w.get("did")).strip(), 0)] = w
+            except (TypeError, ValueError):
+                continue
+        for w in cfg.get("words") or []:
+            u = upd.get(int(w["did"]))
+            if not u:
+                continue
+            try:
+                w["selected"] = int(str(u.get("selected")).strip(), 0)
+            except (TypeError, ValueError):
+                pass
+            w["enabled"] = bool(u.get("enabled", w.get("enabled", True)))
+        uds_config.save_config(prof, cfg)
+        self._json(self._uds_state(prof))
+
+    def _handle_uds_send(self, prof) -> None:
+        if APP.runs.busy():
+            self._err(409, "BUSY", "测试运行中，CAN设备正被测试进程占用，请等待测试结束")
+            return
+        import uds_config
+        cfg = uds_config.load_config(prof)
+        enabled = [w for w in (cfg.get("words") or [])
+                   if w.get("enabled", True)]
+        if not enabled:
+            self._json({"ok": False, "results": [],
+                        "error": "没有启用的配置字(请先上传诊断调查表/导入.zuds并勾选)"})
+            return
+        entries = uds_config.build_entries_for_words(cfg, only_enabled=True)
+        res = APP.can.uds_send(entries, cfg.get("can") or {})
+        if res.get("ok"):
+            APP.runs.log.push(
+                f"(UDS配置字下发成功: {len(enabled)} 个配置字)")
+        else:
+            APP.runs.log.push(
+                f"(UDS配置字下发失败: {res.get('error', '未知错误')})")
+        self._json(res)
 
     def _handle_override(self, body: dict, prof, store):
         if APP.runs.busy():

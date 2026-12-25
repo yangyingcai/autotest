@@ -1760,7 +1760,7 @@ class TestUploadFolders(unittest.TestCase):
 
 
 class TestXlsxReport(unittest.TestCase):
-    """运行结果回填到上传的测试用例xlsx + 输出《测试用例结果报告.xlsx》"""
+    """上传测试用例拷贝+结果回填 → 输出《测试用例结果报告.xlsx》(原上传xlsx不改)"""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="ic_xr_")
@@ -1822,7 +1822,8 @@ class TestXlsxReport(unittest.TestCase):
             stamp="20260101_000000", source_xlsx="cases.xlsx")
         self.assertEqual(os.path.basename(rep), "report_20260101_000000_cases.xlsx")
         self.assertTrue(os.path.isfile(rep))
-        self.assertEqual(os.path.abspath(updated), os.path.abspath(up))
+        # 报告 = 上传用例的拷贝 + 结果回填; 返回的报告拷贝路径就是报告本身
+        self.assertEqual(os.path.abspath(updated), os.path.abspath(rep))
         wb = openpyxl.load_workbook(rep)
         ws = wb["IC测试"]
         hdr = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
@@ -1840,10 +1841,13 @@ class TestXlsxReport(unittest.TestCase):
         exps = [dws.cell(row=i, column=7).value
                 for i in range(2, dws.max_row + 1)]
         self.assertTrue(any("显示-40" in str(v) for v in exps))
-        # 上传的测试用例xlsx也被回填
+        # 上传的原始测试用例xlsx保持原样(不被回填/改写)
         wb2 = openpyxl.load_workbook(up)
-        self.assertEqual(wb2["IC测试"].cell(row=2, column=rc).value, "P")
-        self.assertEqual(wb2["IC测试"].cell(row=3, column=rc).value, "F")
+        hdr2 = [wb2["IC测试"].cell(row=1, column=c).value
+                for c in range(1, wb2["IC测试"].max_column + 1)]
+        self.assertNotIn("P/F", hdr2)
+        self.assertEqual(len(hdr2), 9)
+        self.assertNotIn("测试结果明细", wb2.sheetnames)
 
     def test_fill_into_existing_pf_column(self):
         """原表已有 P/F 列时: 结果回填到该列(P/F), 不再新增'测试结果'列"""

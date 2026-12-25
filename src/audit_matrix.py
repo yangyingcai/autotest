@@ -39,7 +39,9 @@ def _load_matrix() -> dict:
 
 def _load_dbc():
     cands = (glob.glob(os.path.join(BASE, "*.dbc")) +
-             glob.glob(os.path.join(BASE, "reports", "uploads", "*.dbc")))
+             glob.glob(os.path.join(BASE, "reports", "uploads", "*.dbc")) +
+             glob.glob(os.path.join(BASE, "projects", "*", "reports",
+                                    "uploads", "*.dbc")))
     if not cands:
         return None
     try:

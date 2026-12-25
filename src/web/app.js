@@ -437,9 +437,12 @@ async function poll(){
   c.style.display=showConfirm?'block':'none';
   if(showConfirm) document.getElementById('q').textContent=j.confirm_prompt;
   const isCase=j.confirm_kind==='case';
-  document.getElementById('ctag').textContent=isCase?'【用例级判定】':'【步骤级判定】';
-  document.getElementById('btns-step').style.display=isCase?'none':'flex';
-  document.getElementById('btns-case').style.display=isCase?'flex':'none';
+  const isUds=j.confirm_kind==='uds';
+  document.getElementById('ctag').textContent=isUds?'【配置字下发】':(isCase?'【用例级判定】':'【步骤级判定】');
+  document.getElementById('btns-step').style.display=(isCase||isUds)?'none':'flex';
+  document.getElementById('btns-case').style.display=(isCase&&!isUds)?'flex':'none';
+  const bu=document.getElementById('btns-uds');
+  if(bu) bu.style.display=isUds?'flex':'none';
   // 判定弹窗 → 对应用例卡片的连接线(高亮并画箭头)
   drawConfirmConnector(showConfirm ? j.confirm_prompt : '', showConfirm ? isCase : null);
   // CAN设备连接状态区(连接/已连接 + 断开)
@@ -910,4 +913,119 @@ async function saveIgnCfg(){
   else _ignSetState('✗ 保存失败: '+(j.error||''),'bad');
  }catch(e){ _ignSetState('✗ 保存请求失败: '+e,'bad'); }
 }
-refreshIgnPorts();loadIgnCfg();
+/* ---------------- UDS 配置字下发 ---------------- */
+let UDS_CFG=null;
+function _udsSetState(t, cls){
+ const el=document.getElementById('udsstate');
+ if(el){ el.textContent=t; el.className='canstate'+(cls?(' '+cls):''); }
+}
+function _udsFmtHex(v, bytes){
+ try{ return '0x'+(Number(v)>>>0).toString(16).toUpperCase().padStart((bytes||1)*2,'0'); }
+ catch(e){ return String(v||''); }
+}
+function _udsFmtId(v){
+ try{ return '0x'+(Number(v)>>>0).toString(16).toUpperCase().padStart(8,'0'); }
+ catch(e){ return String(v||''); }
+}
+async function loadUdsCfg(){
+ try{
+  const r=await api('/api/uds');
+  const j=await r.json();
+  if(j && j.ok!==false){ UDS_CFG=j; renderUds(); }
+ }catch(e){}
+}
+function renderUds(){
+ const msg=document.getElementById('udsmsg');
+ const list=document.getElementById('udslist');
+ if(!msg||!list) return;
+ const words=(UDS_CFG&&UDS_CFG.words)||[];
+ const can=(UDS_CFG&&UDS_CFG.can)||{};
+ if(!words.length){
+  msg.textContent='尚未加载配置字: 请上传诊断调查表(.xlsx)或导入.zuds文件';
+  list.innerHTML='';
+  return;
+ }
+ const enabled=words.filter(w=>w.enabled!==false).length;
+ const src=(UDS_CFG.source||UDS_CFG.zuds_file||'-');
+ msg.textContent='配置字 '+enabled+'/'+words.length+' 个启用 · 来源: '+src+
+  ' · 诊断ID '+_udsFmtId(can.request_id)+'→'+_udsFmtId(can.response_id);
+ list.innerHTML=words.map((w,i)=>{
+  const sz=(w.size||1);
+  let opts=(w.options||[]).map(o=>{
+   const raw=Number(o.raw);
+   return `<option value="${raw}" ${raw===Number(w.selected)?'selected':''}>`+
+    _udsFmtHex(raw, sz)+(o.label?(' '+esc(o.label)):'')+`</option>`;
+  }).join('');
+  if(!opts){ opts=`<option value="${Number(w.selected)||0}" selected>`+
+   _udsFmtHex(w.selected||0, sz)+`</option>`; }
+  const desc=w.desc?` <small>${esc(w.desc)}</small>`:'';
+  return `<div class="uds-row" data-did="${esc(w.did)}" data-i="${i}">
+   <input type="checkbox" class="uds-en" title="启用下发" ${w.enabled!==false?'checked':''}>
+   <span class="uds-did" title="${esc(w.name||'')}">${esc(w.did_hex||_udsFmtHex(w.did,2))}</span>
+   <span class="uds-name" title="${esc(w.name||'')}${esc(w.desc||'')}">${esc(w.name||'')}${desc}</span>
+   <select class="uds-val" title="配置字值">${opts}</select>
+  </div>`;
+ }).join('');
+}
+function collectUdsWords(){
+ const out=[];
+ document.querySelectorAll('#udslist .uds-row').forEach(div=>{
+  const did=parseInt(div.dataset.did,10);
+  if(!isFinite(did)) return;
+  const en=div.querySelector('.uds-en');
+  const sel=div.querySelector('.uds-val');
+  let val=parseInt(sel?sel.value:'0',10);
+  out.push({did:did, enabled:!!(en&&en.checked), selected:isFinite(val)?val:0});
+ });
+ return out;
+}
+async function doUdsSurvey(){
+ const f=document.getElementById('uds_survey').files[0];
+ if(!f){alert('请先选择诊断调查表(.xlsx)');return;}
+ const fd=new FormData(); fd.append('file',f);
+ const msg=document.getElementById('udsmsg');
+ if(msg) msg.textContent='解析诊断调查表并生成配置字DID…';
+ try{
+  const r=await api('/api/uds/survey',{method:'POST',body:fd});
+  const j=await r.json();
+  if(!j.ok){ if(msg) msg.textContent='✗ 解析失败: '+(j.error||''); return; }
+  UDS_CFG=j; renderUds();
+  _udsSetState('○ 配置字已生成, 点击「下发配置字」通过已连接的CAN下发','');
+ }catch(e){ if(msg) msg.textContent='✗ 上传失败: '+e; }
+}
+async function doUdsImport(){
+ const f=document.getElementById('uds_file').files[0];
+ if(!f){alert('请先选择 .zuds 配置字文件');return;}
+ const fd=new FormData(); fd.append('file',f);
+ const msg=document.getElementById('udsmsg');
+ if(msg) msg.textContent='读取 .zuds 配置字文件…';
+ try{
+  const r=await api('/api/uds/import',{method:'POST',body:fd});
+  const j=await r.json();
+  if(!j.ok){ if(msg) msg.textContent='✗ 导入失败: '+(j.error||''); return; }
+  UDS_CFG=j; renderUds();
+  _udsSetState('○ 已导入配置字文件','');
+ }catch(e){ if(msg) msg.textContent='✗ 导入失败: '+e; }
+}
+function doUdsExport(){
+ window.location.href='/api/uds/export';
+}
+async function doUdsSend(){
+ if(!UDS_CFG || !((UDS_CFG.words||[]).length)){ alert('请先上传诊断调查表或导入.zuds'); return; }
+ if(CUR_BUSY){ alert('测试运行中，CAN设备由测试进程占用，请先停止测试'); return; }
+ _udsSetState('◌ 正在下发配置字…','warn');
+ try{
+  const r=await api('/api/uds/save',{method:'POST',body:JSON.stringify({words:collectUdsWords()})});
+  const j=await r.json();
+  if(j.ok) UDS_CFG=j;
+  if(!j.ok){ _udsSetState('✗ 保存选择失败: '+(j.error||''),'bad'); return; }
+  const r2=await api('/api/uds/send',{method:'POST',body:'{}'});
+  const j2=await r2.json();
+  if(j2.ok){
+   _udsSetState('● 配置字下发成功 ('+(j2.results||[]).length+' 项)','ok');
+  }else{
+   _udsSetState('✗ 配置字下发失败: '+(j2.error||'未知错误'),'bad');
+  }
+ }catch(e){ _udsSetState('✗ 下发请求失败: '+e,'bad'); }
+}
+refreshIgnPorts();loadIgnCfg();loadUdsCfg();

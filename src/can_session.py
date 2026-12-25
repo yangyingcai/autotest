@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -51,6 +52,8 @@ class CanSession:
         self.reconnect_delay_s = 5.0               # 测试结束后自动重连的宽限期(秒)
         self._pending_cancel = threading.Event()   # 置位=取消尚未执行的后台重连
         self.on_connected = None                   # 连接成功后回调(用于清除过期的错误横幅)
+        self._holder_q = None                      # 持有子进程 stdout 行队列(UDS命令结果)
+        self._holder_lock = threading.RLock()
 
     # ---- 配置 ----
     def _load_cfg(self, iface, ch, bitrate, dbitrate, *,
@@ -125,24 +128,32 @@ class CanSession:
             payload = json.dumps({"cfg": cfg}, ensure_ascii=False) + "\n"
             proc.stdin.write(payload.encode("utf-8"))
             proc.stdin.flush()
-            res = {"line": "", "done": threading.Event()}
+            self._holder_q = None
+            q = queue.Queue()
 
             def _reader() -> None:
                 try:
-                    raw = proc.stdout.readline()
-                    res["line"] = raw.decode("utf-8", errors="replace").strip()
+                    while True:
+                        raw = proc.stdout.readline()
+                        if not raw:
+                            break
+                        q.put(raw.decode("utf-8", errors="replace").strip())
                 except Exception:                  # noqa: BLE001
                     pass
                 finally:
-                    res["done"].set()
+                    q.put(None)
 
             threading.Thread(target=_reader, daemon=True,
                              name="can-holder-read").start()
-            if not res["done"].wait(self.ZLG_OPEN_TIMEOUT_S):
+            try:
+                line = q.get(timeout=self.ZLG_OPEN_TIMEOUT_S)
+            except queue.Empty:
                 raise RuntimeError(
-                    f"CAN设备打开超时({self.ZLG_OPEN_TIMEOUT_S:.0f}s)")
-            line = res["line"]
+                    f"CAN设备打开超时({self.ZLG_OPEN_TIMEOUT_S:.0f}s)") from None
+            if line is None:
+                raise RuntimeError("CAN持有进程异常退出(无返回信息)")
             if line.startswith("OK"):
+                self._holder_q = q
                 return proc
             if line.startswith("ERR:"):
                 raise RuntimeError(line[4:].strip() or "CAN设备打开失败")
@@ -393,6 +404,67 @@ class CanSession:
 
         threading.Thread(target=_worker, daemon=True,
                          name="can-reconnect").start()
+
+    # ---- UDS 配置字下发(复用当前连接) ----
+    def uds_send(self, entries: list, uds_can: dict = None) -> dict:
+        """通过当前已打开的 CAN 连接下发 UDS 请求序列(ISO-TP).
+        ZLG 经持有子进程执行(设备句柄在子进程内); 其它接口在进程内用 CANSender."""
+        with self.lock:
+            tx = self._tx
+            if tx is None or not self._tx_alive():
+                return {"ok": False, "results": [],
+                        "error": "CAN 未连接: 请先点击『🔌 连接』打开CAN设备"}
+            is_holder = hasattr(tx, "poll")
+            q = self._holder_q
+        if is_holder:
+            def _jentry(e):
+                d = e.get("data")
+                if isinstance(d, (bytes, bytearray)):
+                    d = bytes(d).hex(" ").upper()
+                sid = e.get("sid") if e.get("sid") is not None else e.get("code")
+                if isinstance(sid, int):
+                    sid = f"{sid:02X}"
+                return {"sid": sid, "data": d or "",
+                        "remark": str(e.get("remark") or "")}
+            payload = {
+                "cmd": "uds_send",
+                "entries": [_jentry(e) for e in (entries or [])],
+                "can": dict(uds_can or {}),
+            }
+            with self._holder_lock:
+                if tx.poll() is not None or q is None:
+                    return {"ok": False, "results": [],
+                            "error": "CAN设备持有进程已退出, 请重新连接"}
+                try:
+                    tx.stdin.write(
+                        (json.dumps(payload, ensure_ascii=False) + "\n")
+                        .encode("utf-8"))
+                    tx.stdin.flush()
+                except Exception as e:            # noqa: BLE001
+                    return {"ok": False, "results": [],
+                            "error": f"发送UDS命令失败: {e}"}
+                deadline = time.time() + 30.0
+                while time.time() < deadline:
+                    try:
+                        line = q.get(timeout=max(0.05, deadline - time.time()))
+                    except queue.Empty:
+                        break
+                    if line is None:
+                        return {"ok": False, "results": [],
+                                "error": "CAN设备持有进程已退出"}
+                    if line.startswith("@@UDS_RESULT@@"):
+                        try:
+                            return json.loads(line[len("@@UDS_RESULT@@"):])
+                        except Exception as e:    # noqa: BLE001
+                            return {"ok": False, "results": [],
+                                    "error": f"UDS结果解析失败: {e}"}
+                return {"ok": False, "results": [],
+                        "error": "UDS下发超时(无结果返回)"}
+        try:
+            import uds_config
+            return uds_config.send_entries(tx, entries or [], uds_can or {})
+        except Exception as e:                    # noqa: BLE001
+            return {"ok": False, "results": [], "error": str(e)}
 
     def status(self) -> dict:
         with self.lock:

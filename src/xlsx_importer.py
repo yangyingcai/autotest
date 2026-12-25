@@ -69,7 +69,7 @@ _MSG_TIMEOUT_RE = re.compile(
 # 超时判定"报文缺失需超过的周期数": 停发 >15 个周期确保被测件判定超时(避免停发时间不够)
 TIMEOUT_OVER_CYCLES = 15
 
-_NONCASE_SHEET = re.compile(r"封面|说明|清单|目录|cover|readme", re.I)
+_NONCASE_SHEET = re.compile(r"封面|说明|清单|目录|cover|readme|测试结果明细", re.I)
 
 
 # ---------------------------------------------------------------- sheet识别
@@ -997,7 +997,7 @@ def convert_case(c: dict, module: str, seq_no: int,
                    "total": len(steps_out), "simulatable": n_auto > 0},
         "_manual_points": manual_points,
     }
-    # 源xlsx定位信息(供运行后把结果回填到上传的测试用例)
+    # 源xlsx定位信息(供运行后把结果回填到上传用例的拷贝/测试用例报告)
     if c.get("_row") is not None:
         case_doc["_src"] = {"sheet": module, "row": c.get("_row"),
                             "step_rows": list(c.get("_step_rows") or []),

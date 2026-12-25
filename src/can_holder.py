@@ -44,9 +44,27 @@ def main() -> int:
         tx.open_bus()                              # 内部含冷却+退避重试
         print("OK", flush=True)
         # 持有设备直到父进程关闭 stdin(断开连接/测试运行接管/平台退出)
+        # 期间接受 JSON 行命令: {"cmd":"uds_send","entries":[...],"can":{...}}
+        # 执行 UDS(ISO-TP) 请求并把结果以 "@@UDS_RESULT@@<json>" 行返回
         try:
-            while sys.stdin.readline():
-                pass
+            for line in sys.stdin:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    cmd = json.loads(line)
+                except Exception:                 # noqa: BLE001
+                    continue
+                if not isinstance(cmd, dict) or cmd.get("cmd") != "uds_send":
+                    continue
+                try:
+                    import uds_config
+                    res = uds_config.send_entries(
+                        tx, cmd.get("entries") or [], cmd.get("can") or {})
+                except Exception as e:            # noqa: BLE001
+                    res = {"ok": False, "error": str(e), "results": []}
+                print("@@UDS_RESULT@@" + json.dumps(res, ensure_ascii=False),
+                      flush=True)
         except Exception:                         # noqa: BLE001
             pass
         return 0

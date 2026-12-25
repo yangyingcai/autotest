@@ -49,6 +49,16 @@ def load_cfg() -> dict:
         return yaml.safe_load(f)
 
 
+def _reports_dir() -> str:
+    """报告目录统一在项目目录下: projects/<id>/reports/ (校准/预览图等)"""
+    try:
+        import project_profile as pp
+        prof = pp.load_project()
+        return prof.reports_dir
+    except Exception:                             # noqa: BLE001
+        return os.path.join(BASE, "projects", "xcmg_e20", "reports")
+
+
 # ---------------------------------------------------------------- 1. calibrate
 
 def cmd_calibrate(cfg: dict, frames: int = 10) -> int:
@@ -59,7 +69,7 @@ def cmd_calibrate(cfg: dict, frames: int = 10) -> int:
     ok_frames = 0
     t0 = time.perf_counter()
     last_size = None
-    preview = os.path.join(BASE, "reports", "calibrate_preview.png")
+    preview = os.path.join(_reports_dir(), "calibrate_preview.png")
     os.makedirs(os.path.dirname(preview), exist_ok=True)
     for i in range(frames):
         img = cap.grab()

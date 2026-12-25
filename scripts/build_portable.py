@@ -10,7 +10,7 @@ IC自动化测试平台 - 免安装便携版打包脚本 (PyInstaller)
       config/                   # can_config.yaml / server.yaml / signal_overrides.yaml
       projects/                 # 默认项目档案(徐工E20 legacy)
       cases/                    # 默认用例(最新导入 + 内置)
-      reports/  runtime/        # 运行生成
+      runtime/                  # 运行生成(各项目报告在 projects/<id>/reports/)
       启动测试平台.html
       使用说明.txt
 
@@ -42,6 +42,7 @@ COMMON_HIDDEN = [
     "can_holder",                               # GUI"连接"ZLG设备持有子进程
     "console_input",                            # 统一控制台输入(防超时线程抢读判定)
     "zlg_interface",                            # ZLG后端 + 设备序号探测子进程
+    "uds_config",                               # UDS配置字下发(调查表/.zuds/ISO-TP)
 ]
 
 # 可选的重型依赖(仅真机OCR/模板全自动模式需要): 不打包以控制体积
@@ -141,8 +142,13 @@ def main() -> int:
         if bn.startswith(("imported_", "selected_")):
             continue
         shutil.copy2(p, os.path.join(OUT, "cases", bn))
-    for d in ("reports", "runtime"):
-        os.makedirs(os.path.join(OUT, d), exist_ok=True)
+    # 报告统一存项目目录下(projects/<id>/reports): 根 reports/ 不再作为输出目录
+    os.makedirs(os.path.join(OUT, "runtime"), exist_ok=True)
+    for name in sorted(os.listdir(os.path.join(OUT, "projects"))):
+        pdir = os.path.join(OUT, "projects", name)
+        if os.path.isdir(pdir):
+            os.makedirs(os.path.join(pdir, "reports", "shots"),
+                        exist_ok=True)
     html = os.path.join(ROOT, "启动测试平台.html")
     if os.path.isfile(html):
         shutil.copy2(html, os.path.join(OUT, "启动测试平台.html"))
@@ -185,8 +191,9 @@ def main() -> int:
             "     注意: 控制台里按 Ctrl+C 不会退出(仅忽略), 可用 Ctrl+Pause/Break 或停止脚本。\n"
             "2. 给同事用：把控制台打印的『局域网访问: http://<本机IP>:8600』发给对方，\n"
             "   对方用浏览器直接打开即可（首次需在本机放行防火墙 TCP 8600，控制台有命令提示）。\n"
-            "3. 所有数据都在本目录下：projects/（项目档案）、cases/（用例）、\n"
-            "   config/（CAN/服务配置）、reports/（测试报告）、runtime/（临时文件）。\n"
+            "3. 所有数据都在本目录下：projects/（项目档案; 各项目测试报告在\n"
+            "   projects/<项目>/reports/ 下）、cases/（用例）、\n"
+            "   config/（CAN/服务配置）、runtime/（临时文件）。\n"
             "   拷贝整个目录到别的电脑/备份即可迁移全部数据。\n"
             "4. 真机测试：需安装周立功 USBCANFD 驱动（zlgcan.dll 默认查找 E:\\ZXDoc\\ 或\n"
             "   E:\\ZCANPRO\\，也可在 config\\can_config.yaml 的 can.zlg.dll_path 指定）。\n"

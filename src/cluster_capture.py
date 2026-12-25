@@ -169,6 +169,17 @@ class ClusterCapture:
 
     POLL_S = 0.3
 
+    @staticmethod
+    def _reports_dir() -> str:
+        """报告/缓存目录统一在项目目录下: projects/<id>/reports/"""
+        try:
+            import project_profile as pp
+            return pp.load_project().reports_dir
+        except Exception:                         # noqa: BLE001
+            return os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "projects", "xcmg_e20", "reports")
+
     def __init__(self, cfg: dict):
         cc = cfg.get("ui_check", {}).get("capture", {})
         cl = cc.get("cluster", {})
@@ -183,9 +194,8 @@ class ClusterCapture:
         self._last_grab = 0.0
         self._deployed = False
         self._lock = threading.Lock()
-        self._cache_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "reports", "_cluster_frame.raw")
+        self._cache_path = os.path.join(self._reports_dir(),
+                                        "_cluster_frame.raw")
 
     # ------------------------------------------------------------ lifecycle
 

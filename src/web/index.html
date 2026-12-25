@@ -40,6 +40,22 @@
    <div id="impmsg">导入后自动解析模块并生成 cases/imported_*.yaml</div>
    <div id="precheck"></div>
   </div>
+  <div class="upload-box" id="udsbox">
+   <h4>🛠 UDS 配置字下发 <span class="ub-hint">(诊断调查表自动生成DID · .zuds 导入/导出)</span></h4>
+   <div class="row"><input type="file" id="uds_survey" accept=".xlsx"></div>
+   <div class="row"><button class="btn-c" style="width:100%" onclick="doUdsSurvey()">📄 上传诊断调查表(生成配置字DID)</button></div>
+   <div class="row"><input type="file" id="uds_file" accept=".zuds,.json"></div>
+   <div class="row">
+    <button class="btn-c" style="flex:1" onclick="doUdsImport()">📥 导入.zuds</button>
+    <button class="btn-c" style="flex:1" onclick="doUdsExport()">📤 导出.zuds</button>
+   </div>
+   <div id="udsmsg" class="srcmsg">尚未加载配置字: 请上传诊断调查表(.xlsx)或导入.zuds文件</div>
+   <div id="udslist" class="uds-list"></div>
+   <div class="row">
+    <button class="btn-c y" style="flex:1" onclick="doUdsSend()" title="通过已连接的CAN通道发送UDS 0x2E写入配置字(需先连接CAN)">📨 下发配置字</button>
+   </div>
+   <div id="udsstate" class="canstate">○ 未下发</div>
+  </div>
  </div>
  <div class="panel">
   <h3>运行配置</h3>
@@ -174,6 +190,10 @@
      <button class="btn-c y" onclick="doAns('p')">✓ 通过(下一条)</button>
      <button class="btn-c n" onclick="doAns('f')">✗ 失败(下一条)</button>
      <button class="btn-c r" onclick="doAns('r')">↻ 重试本条</button>
+     <button class="btn-c s" onclick="doAns('s')">■ 停止测试</button></div>
+    <div class="row" id="btns-uds" style="display:none">
+     <button class="btn-c y" onclick="doAns('y')">✓ 下发配置字并继续</button>
+     <button class="btn-c n" onclick="doAns('n')">→ 跳过不下发</button>
      <button class="btn-c s" onclick="doAns('s')">■ 停止测试</button></div>
   </div>
  </div>

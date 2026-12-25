@@ -3,10 +3,12 @@
 IC自动化测试平台 - 测试结果回填 & 结果报告xlsx
 ================================================
 测试运行结束后:
-  1. 把每条用例的结果(通过/失败, 含人工点击通过/失败)写回**上传的测试用例xlsx**:
+  1. 把上传的测试用例xlsx拷贝一份, 将每条用例的结果(通过/失败, 含人工点击
+     通过/失败)回填到这份拷贝中(不改动上传的原始xlsx):
      回填到原表已有的 P/F 结果列(如 J 列 'P/F'), 通过=P / 失败=F(绿/红底色);
      历史版本新增的"测试结果"文本列会被删除; 未测试行保持原有 NT/NA/P/F 不动
-  2. 另存一份《测试用例结果报告》xlsx 到 reports/ (report_<stamp>_cases.xlsx):
+  2. 这份回填后的拷贝即《测试用例结果报告》xlsx, 保存到项目报告目录:
+     projects/<id>/reports/report_<stamp>_cases.xlsx:
      - 原测试用例sheet + P/F 结果列回填(与上传文件一致)
      - 追加"测试结果明细"sheet: 每条用例的每个步骤/期望/步骤结果/备注(逐行罗列)
   用例行定位: 通过 xlsx_importer.parse_xlsx 重新解析源xlsx, 按导入顺序
@@ -57,12 +59,25 @@ def _case_map_from_xlsx(xlsx_path: str) -> Dict[str, dict]:
     return out
 
 
+def _report_upload_dirs(profile) -> List[str]:
+    """可能存放上传原件/历史上传的目录(含项目报告目录下 uploads 兼容旧路径)"""
+    out = []
+    try:
+        out += [profile.paths.uploads_cases_dir, profile.paths.uploads_dir,
+                os.path.join(profile.data_root, "uploads")]
+        rd = getattr(profile, "reports_dir", "")
+        if rd:
+            out.append(os.path.join(rd, "uploads"))
+        out.append(os.path.join(profile.data_root, "reports", "uploads"))
+    except Exception:                             # noqa: BLE001
+        pass
+    return out
+
+
 def _candidate_xlsx(profile) -> List[str]:
     dirs = []
     try:
-        dirs += [profile.paths.uploads_cases_dir, profile.paths.uploads_dir,
-                 os.path.join(profile.data_root, "uploads"),
-                 os.path.join(profile.data_root, "reports", "uploads")]
+        dirs += _report_upload_dirs(profile)
     except Exception:                             # noqa: BLE001
         pass
     seen, out = set(), []
@@ -87,8 +102,7 @@ def find_source_xlsx(profile, case_ids, hint: str = "") -> Tuple[str, Dict[str, 
             cands.append(hint)
         else:
             try:
-                for d in (profile.paths.uploads_cases_dir, profile.paths.uploads_dir,
-                          os.path.join(profile.data_root, "reports", "uploads")):
+                for d in _report_upload_dirs(profile):
                     p = os.path.join(d, hint)
                     if os.path.isfile(p):
                         cands.append(p)
@@ -230,8 +244,9 @@ def write_xlsx_result_report(results, out_dir: str, profile,
                              stamp: str = "", source_xlsx: str = "",
                              case_src: Optional[dict] = None
                              ) -> Tuple[str, str]:
-    """回填结果到上传的测试用例xlsx, 并输出结果报告xlsx。
-    返回 (report_xlsx路径, 已回填的上传xlsx路径); 失败抛异常由调用方记录。"""
+    """把上传的测试用例xlsx拷贝一份并回填测试结果, 作为《测试用例结果报告》输出到
+    out_dir(report_<stamp>_cases.xlsx); 不改动上传的原始测试用例xlsx。
+    返回 (报告xlsx路径, 报告拷贝路径); 失败抛异常由调用方记录。"""
     import openpyxl
     results = list(results or [])
     case_ids = [getattr(r, "case_id", "") for r in results]
@@ -240,6 +255,7 @@ def write_xlsx_result_report(results, out_dir: str, profile,
         for cid, s in case_src.items():
             if s and s.get("row") is not None:
                 cmap[cid] = dict(s)
+    # 上传的原始xlsx只读: 在内存中加载(即拷贝), 结果只写入报告副本
     wb = openpyxl.load_workbook(src_path) if src_path else openpyxl.Workbook()
     if not src_path:
         try:
@@ -271,22 +287,9 @@ def write_xlsx_result_report(results, out_dir: str, profile,
         _add_detail_sheet(wb, results, cmap)
     except Exception:                             # noqa: BLE001
         pass
-    # 3) 保存结果报告xlsx + 回填到上传的测试用例
+    # 3) 保存回填后的拷贝为测试用例报告(不改动上传的原始xlsx)
     stamp = stamp or time.strftime("%Y%m%d_%H%M%S")
     os.makedirs(out_dir, exist_ok=True)
     report_path = os.path.join(out_dir, f"report_{stamp}_cases.xlsx")
     _save_wb_atomic(wb, report_path)
-    updated_src = ""
-    if src_path:
-        try:
-            _save_wb_atomic(wb, src_path)
-            updated_src = src_path
-        except Exception:                         # noqa: BLE001
-            # 上传的xlsx可能正被Excel打开占用 → 报告已生成, 跳过回填原文件
-            try:
-                with open(report_path, "rb") as f:
-                    _rt.atomic_write_bytes(src_path, f.read())
-                updated_src = src_path
-            except Exception:                     # noqa: BLE001
-                updated_src = ""
-    return report_path, updated_src
+    return report_path, report_path

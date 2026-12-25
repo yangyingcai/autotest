@@ -246,3 +246,17 @@ header nav{display:flex;gap:8px;align-items:center}
 .ignrlbl{flex:none;min-width:46px;font-size:12px;color:var(--text-soft)}
 .igninp{flex:1;width:auto !important;min-width:0}
 .ignrbtn{flex:none !important;width:36px !important;padding:5px 0 !important;font-size:12px !important}
+
+/* ---- UDS 配置字下发面板 ---- */
+#confirm .q{white-space:pre-line}
+.uds-list{max-height:260px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;
+          margin:4px 0 8px;padding:4px 6px;background:var(--bg-panel)}
+.uds-list:empty{display:none}
+.uds-row{display:grid;grid-template-columns:16px 54px minmax(0,1fr) 132px;gap:6px;
+         align-items:center;padding:3px 1px;border-bottom:1px dashed var(--step-line);font-size:11px}
+.uds-row:last-child{border-bottom:0}
+.uds-row .uds-en{width:auto;padding:0;margin:0}
+.uds-row .uds-did{color:var(--accent);font-family:Consolas,monospace}
+.uds-row .uds-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uds-row .uds-name small{color:var(--text-muted);margin-left:4px}
+.uds-row .uds-val{padding:2px 4px;font-size:11px}

@@ -550,10 +550,11 @@ def main() -> int:
     if coverage.get("conflict"):
         cov_md += ["", "## ⚠️ 用例数据冲突（同信号同值→不同弹窗文字, 保留首条）", ""]
         cov_md += [f"- {x}" for x in coverage["conflict"]]
-    os.makedirs(os.path.join(ROOT, "reports"), exist_ok=True)
-    with open(os.path.join(ROOT, "reports", "signal_coverage.md"), "w", encoding="utf-8") as f:
+    rep_dir = os.path.join(ROOT, "projects", "xcmg_e20", "reports")
+    os.makedirs(rep_dir, exist_ok=True)
+    with open(os.path.join(rep_dir, "signal_coverage.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(cov_md))
-    print("覆盖报告: reports/signal_coverage.md")
+    print("覆盖报告: projects/xcmg_e20/reports/signal_coverage.md")
     return 0
 
 

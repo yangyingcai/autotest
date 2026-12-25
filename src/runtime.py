@@ -81,7 +81,8 @@ class RuntimePaths:
 def build_paths(data_root: str, project_id: str, storage_mode: str,
                 base: Optional[str] = None, legacy: Optional[dict] = None) -> RuntimePaths:
     """按 storage_mode 生成路径:
-    legacy  - 引用数据根下既有目录(cases/reports/config), 不搬历史数据
+    legacy  - cases/uploads/config 引用数据根下既有目录;
+              测试报告统一存到项目目录 projects/<id>/reports/ (不再放数据根 reports/)
     project - 全部落在 projects/<id>/ 下
     """
     data_root = os.path.abspath(data_root)
@@ -90,7 +91,8 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
         lg = legacy or {}
         base_dir = os.path.abspath(os.path.join(data_root, "projects", project_id))
         cases_dir = os.path.join(data_root, lg.get("cases_dir", "cases"))
-        reports_dir = os.path.join(data_root, lg.get("reports_dir", "reports"))
+        # 测试报告统一移到对应项目目录下(projects/<id>/reports/), 忽略 legacy.reports_dir
+        reports_dir = os.path.join(base_dir, "reports")
         overrides = os.path.join(data_root, lg.get("overrides", "config/signal_overrides.yaml"))
         uploads = os.path.join(data_root, lg.get("uploads_dir", "uploads"))
         runtime_dir = os.path.join(data_root, "runtime", project_id)

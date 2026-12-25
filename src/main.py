@@ -40,6 +40,7 @@ from html_report import write_html_report                       # noqa: E402
 from ign_power import create_ign_controller, probe_ign    # noqa: E402
 import runtime as rt                                            # noqa: E402
 import project_profile as pp                                    # noqa: E402
+import uds_config                                               # noqa: E402
 
 BASE = rt.CODE_ROOT   # 工程根(源码运行=仓库根; 打包运行=exe所在目录)
 log = logging.getLogger("ic_popup")
@@ -343,6 +344,73 @@ def _on_console_break(signum, frame):
         pass
 
 
+def _ask_send_config_words(c: dict, uds_cfg: dict, can_tx, pause_tx=None,
+                           resume_tx=None, sent_state: list = None,
+                           log_fn=None, read_line=None) -> bool:
+    """用例前提涉及配置字时: 弹窗提示测试员选择下发, 选择下发则先发 UDS 配置字.
+    返回 False 表示测试员选择停止测试(结束本批).
+    · 弹窗确认期间(从提示到收到判定)暂停自动测试(CAN周期发送静默), 判定后恢复
+    · sent_state=[(did,raw) 元组或 None]: 本轮此前已下发相同配置字时跳过重复下发
+    """
+    log_fn = log_fn or log.info
+    if not uds_cfg or not uds_cfg.get("enabled") or not uds_cfg.get("words"):
+        return True
+    pre = str(c.get("pre", "") or "")
+    steps_txt = "\n".join(str(st.get("action", ""))
+                          for st in (c.get("steps") or []))
+    reqs = uds_config.match_preconditions(pre, steps_txt, uds_cfg)
+    if not reqs:
+        return True
+    sig = tuple((int(r["did"]), int(r["raw"])) for r in reqs)
+    desc = ", ".join(f"{r['name']}=0x{int(r['raw']):X}" for r in reqs)
+    if sent_state is not None and sent_state[0] == sig:
+        log_fn("配置字已满足当前前提(本轮此前已下发相同值), 跳过下发: %s", desc)
+        return True
+    import console_input
+    reader = read_line or console_input.read_line
+    console_input.drain()
+    # 弹窗确认期间: 暂停自动测试(CAN周期发送静默), 判定后恢复
+    if pause_tx:
+        pause_tx()
+    try:
+        print("\n" + "★" * 62, flush=True)
+        print(f"★ 配置字: 用例 {c.get('case_id', '')} {c.get('name', '')}"
+              " — 前提涉及配置字, 需要先下发配置字", flush=True)
+        for r in reqs:
+            sz = int(r.get("size", 1) or 1)
+            lb = f" ({r['label']})" if r.get("label") else ""
+            print(f"★ 配置字: {r['name']} DID=0x{int(r['did']):04X} "
+                  f"值=0x{int(r['raw']):0{sz * 2}X}{lb}", flush=True)
+        print("★ 配置字判定: y=下发配置字并继续  n=跳过不下发  s=停止测试"
+              "  [120s超时=下发]", flush=True)
+        ans = reader(120, STOP_REQUESTED)
+    finally:
+        if resume_tx:
+            resume_tx()
+    if STOP_REQUESTED.is_set():
+        raise KeyboardInterrupt
+    ans = (ans or "y").strip().lower()
+    if ans[:1] == "s":
+        log.warning("人工选择停止(配置字下发)")
+        return False
+    if ans[:1] == "n":
+        log.info("人工选择跳过后继续(未下发配置字)")
+        return True
+    entries = uds_config.build_entries_for_requirements(reqs, uds_cfg)
+    res = uds_config.send_entries(can_tx, entries,
+                                  uds_cfg.get("can") or {},
+                                  log_fn=log_fn)
+    if res.get("ok"):
+        if sent_state is not None:
+            sent_state[0] = sig
+        log_fn("配置字下发完成: %s", desc)
+    else:
+        if sent_state is not None:
+            sent_state[0] = None
+        log.warning("配置字下发失败(继续执行用例): %s", res.get("error"))
+    return True
+
+
 def main() -> int:
     # Windows下GUI停止测试会发送CTRL_BREAK_EVENT: 注册SIGBREAK置位停止标志,
     # 让下面的 except KeyboardInterrupt/finally 正常执行 —— 关闭CAN设备(释放ZLG通道),
@@ -495,9 +563,17 @@ def main() -> int:
                 if probe is None:
                     print("  => ❌ 抓帧失败 —— 检查 capture.source/camera_index/采集卡连接")
                 else:
-                    probe.save(os.path.join(BASE, "reports", "checkbus_preview.png"))
+                    # 报告目录统一在项目目录下(projects/<id>/reports)
+                    _preview_dir = (profile.reports_dir if profile is not None
+                                    else os.path.join(BASE, "projects",
+                                                      pp.LEGACY_PROJECT_ID,
+                                                      "reports"))
+                    os.makedirs(_preview_dir, exist_ok=True)
+                    _preview_p = os.path.join(_preview_dir,
+                                              "checkbus_preview.png")
+                    probe.save(_preview_p)
                     print(f"  => ✅ 通过: 采集到 {probe.size[0]}x{probe.size[1]}, "
-                          f"预览 reports/checkbus_preview.png (人工确认画面正确)")
+                          f"预览 {_preview_p} (人工确认画面正确)")
                     ok_cap = True
             except Exception as e:              # noqa: BLE001
                 print(f"  => ❌ 采集源异常: {e}")
@@ -628,10 +704,11 @@ def main() -> int:
         log.info("IGN控制已接入: %s", type(ign).__name__)
 
     # ---- 2.5 证据链（E1~E4挂接）----
+    # 测试报告统一存放在对应项目目录下: projects/<id>/reports/
     if profile is not None:
         out_dir = profile.reports_dir
     else:
-        out_dir = os.path.join(BASE, cfg.get("report", {}).get("dir", "reports"))
+        out_dir = os.path.join(BASE, "projects", pp.LEGACY_PROJECT_ID, "reports")
     shots_enabled = bool(cfg.get("report", {}).get("screenshots", True))
     evchain = EvidenceChain(os.path.join(out_dir, "shots"), enabled=shots_enabled)
     if det is not None:
@@ -664,6 +741,22 @@ def main() -> int:
                              case_confirm=args.case_confirm,
                              case_confirm_cb=_console_case_confirm
                              if args.case_confirm else None)
+
+    # ---- 3.1 UDS 配置字: 用例前提涉及配置字时, 先提示测试员选择下发 ----
+    uds_cfg = {}
+    try:
+        uds_cfg = uds_config.load_config(profile) if profile is not None else {}
+    except Exception as e:                        # noqa: BLE001
+        log.warning("加载UDS配置字失败(忽略): %s", e)
+    _uds_sent_sig = [None]                        # 上一次成功下发的 (did, raw) 集合
+
+    def _ask_send_config_words_in_run(c: dict) -> bool:
+        return _ask_send_config_words(
+            c, uds_cfg, can_tx,
+            pause_tx=runner._pause_auto_tx,
+            resume_tx=runner._resume_auto_tx,
+            sent_state=_uds_sent_sig, log_fn=log.info)
+
     all_results = []
     t_start = time.time()
     try:
@@ -682,6 +775,9 @@ def main() -> int:
                              c.get("name", ""))
                 cr = CaseResult(case_id=c["case_id"], name=c["name"],
                                 case_type=c.get("type", "N"), level=c.get("level", "P0"))
+                # 前提涉及配置字 → 提示测试员选择下发配置字, 再继续自动执行用例
+                if not _ask_send_config_words_in_run(c):
+                    break
                 runner.run_case(cr, c.get("steps", []),
                                 extra_msgs=c.get("bg_msgs") or [])
                 all_results.append(cr)
@@ -724,7 +820,7 @@ def main() -> int:
     md = write_report(all_results, out_dir, meta, evchain)
     if cfg.get("report", {}).get("log_can", True):
         can_tx.dump_trc(os.path.join(out_dir, "can_trace.trc"))
-    # ---- 4.1 测试结果回填上传的测试用例 + 输出《测试用例结果报告》xlsx ----
+    # ---- 4.1 拷贝上传的测试用例并回填结果, 输出《测试用例结果报告》xlsx(不改原文件) ----
     xlsx_report_path = ""
     try:
         from xlsx_report import write_xlsx_result_report
@@ -743,7 +839,8 @@ def main() -> int:
             if xlsx_report_path:
                 log.info("用例结果报告(xlsx): %s", xlsx_report_path)
             if updated:
-                log.info("测试结果已回填到上传的测试用例: %s", updated)
+                log.info("测试用例结果报告(上传用例的拷贝+结果回填, 原文件未改): %s",
+                         updated)
     except Exception as e:                        # noqa: BLE001
         log.warning("生成xlsx结果报告失败(忽略): %s", e)
     # 报告保留策略(项目档案 report.retention; 0=不清理)
@@ -760,7 +857,7 @@ def main() -> int:
     print(f"  报告: {md}")
     print(f"  HTML: {md.replace('.md', '.html')}  (浏览器直接打开, 截图已内嵌)")
     if xlsx_report_path:
-        print(f"  用例结果XLSX: {xlsx_report_path}  (结果已回填到上传的测试用例)")
+        print(f"  测试用例报告XLSX: {xlsx_report_path}  (上传用例拷贝+结果回填, 原文件未改)")
     return 0 if n_pass == len(all_results) else 1
 
 
