@@ -25,6 +25,7 @@ function api(url,opts){
 }
 
 let curMod=null, curModData=null, shownGroups=[];
+let CASE_VERDICTS={};   // 用例最近一次运行结果 {case_id:'P'|'F'} (卡片边框上色)
 let off=0, CUR_PROJECT_ID='', CUR_BUSY=false, IS_OWNER=false;
 let ALERT_KEY='', ALERT_DISMISSED=false;   // 错误横幅: 忽略后同一错误不再弹出, 新错误自动恢复
 const IFACE_LABELS={zlg:'USBCANFD-200U', zlg_2eu:'USBCAN-2E-U', zlg_usbcan2:'USBCAN2', virtual:'virtual'};
@@ -164,7 +165,7 @@ async function openMod(name){
  try{
   const j=await(await api('/api/module-detail?module='+encodeURIComponent(name))).json();
   if(!j.ok){document.getElementById('mvbody').innerHTML='<div class="mv-empty bad">'+esc(j.error||'加载失败')+'</div>';return;}
-  curModData=j; renderMod();
+  curModData=j; CASE_VERDICTS=j.case_verdicts||{}; renderMod();
  }catch(e){
   document.getElementById('mvbody').innerHTML='<div class="mv-empty bad">加载失败: '+esc(e)+'</div>';
  }
@@ -231,7 +232,9 @@ function renderMod(){
     const exp=esc((st.expect||'').replace(/^\d+\.\s*/,''));
     return `<div class="cstep"><span class="cno">${st.index}.</span><span class="cact">${act}</span><span class="cexp">${exp||''}</span></div>`;
    }).join('');
-   cards.push(`<div class="card case-card" data-case-id="${esc(c.case_id)}">
+   const vd=CASE_VERDICTS[c.case_id]||'';
+   const vcls=vd==='P'?' result-pass':(vd==='F'?' result-fail':'');
+   cards.push(`<div class="card case-card${vcls}" data-case-id="${esc(c.case_id)}">
     <h4>
      <span class="gname">${esc(g.name)}${c.variant?' <span class="var">['+esc(c.variant)+']</span>':''}</span>
      ${ci===0?`<button class="btn-c y grp-run" title="运行分组『${esc(g.name)}』全部 ${g.count||g.cases.length} 条用例" onclick="runGroup(${gi})">▶ 运行本组(${g.count||g.cases.length})</button>`:''}
@@ -251,6 +254,13 @@ function renderMod(){
   });
  });
  el.innerHTML='<div class="cards">'+cards.join('')+'</div>';
+}
+function applyVerdictClasses(){
+ document.querySelectorAll('.case-card[data-case-id]').forEach(el=>{
+  const vd=CASE_VERDICTS[el.dataset.caseId]||'';
+  el.classList.toggle('result-pass', vd==='P');
+  el.classList.toggle('result-fail', vd==='F');
+ });
 }
 function toggleEdit(btn, gi, ci){
  const item=btn.closest('.case-item');
@@ -383,8 +393,22 @@ async function poll(){
  try{
   const r=await api('/api/state?off='+off);
   const j=await r.json();
+  const wasBusy=CUR_BUSY;
   CUR_BUSY=!!(j.running||(j.queue&&j.queue.length));
   IS_OWNER=!!j.is_owner;
+  // 用例执行结果 → 模块视图卡片边框(通过浅绿/不通过浅红)
+  if(j.case_verdicts && typeof j.case_verdicts==='object'){
+   let changed=false;
+   for(const k in j.case_verdicts){
+    if(CASE_VERDICTS[k]!==j.case_verdicts[k]){ CASE_VERDICTS[k]=j.case_verdicts[k]; changed=true; }
+   }
+   if(changed) applyVerdictClasses();
+  }
+  if(wasBusy && !CUR_BUSY && curMod && curModData){
+   // 运行结束: 重新拉取模块详情(含最新报告里的用例结果)
+   const keepScroll=(document.getElementById('mvbody')||{}).scrollTop||0;
+   openMod(curMod).then(()=>{const b=document.getElementById('mvbody'); if(b) b.scrollTop=keepScroll;});
+  }
   const errTxt=j.last_error?(' | ⚠ '+(j.running?'重试中: ':'')+j.last_error.slice(0,90)):'';
   const stTxt=(j.running? ('● 运行中 '+j.started_at+' · '+(j.owner_label||'')+(j.stopping?' (停止中…)':'')) : '○ 空闲') +
     (j.result_line? ' | '+j.result_line : '') +
@@ -532,7 +556,7 @@ function _paintConnector(modal, card, svg, cid, isCase){
  if(!mv || mv.style.display!=='block'){ svg.style.display='none'; return; }
  const mRect=modal.getBoundingClientRect();
  const cRect=card.getBoundingClientRect();
- const color=isCase?'#f5a623':'#2ecc71';
+ const color=isCase?'#9ad2ff':'#7fc8f8';
  const cX=cRect.left+cRect.width/2;
  const below=cRect.top >= mRect.bottom-2;
  const above=cRect.bottom <= mRect.top+2;

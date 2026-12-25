@@ -33,6 +33,8 @@ LOG_MAX = 3000
 BANNER_RE = re.compile(r"★ 用例 (\S+) (.+?) — 信号模拟已执行")
 EXPECT_RE = re.compile(r"★\s+期望: (.+)")
 RESULT_RE = re.compile(r"===== 结果.*|报告:.*")
+#: 子进程每用例结果行: "用例 IC常显-017 结果: P" / "... 结果: F"
+CASE_VERDICT_RE = re.compile(r"用例\s+(\S+)\s+结果:\s*([PF])(?![A-Za-z0-9])")
 
 
 def _pid_alive(pid: int) -> bool:
@@ -161,6 +163,8 @@ class RunManager:
         # 由 GUI 服务装配(zlg_interface.alt_device_hint); 未装配(如单测)则不探测硬件
         self.zlg_alt_hint = None
         self.last_import: dict = {}
+        # 每个用例最近一次运行结果: {case_id: "P" | "F"} (供模块视图卡片边框上色)
+        self.case_verdicts: Dict[str, str] = {}
         self._queue: Deque[RunRequest] = deque()
         self._run_seq = 0
 
@@ -485,6 +489,10 @@ class RunManager:
                             + " | ".join(f"期望: {e}" for e in pending_expects[:4]))
                         self.confirm_kind = "case"
                     self.log.push("\n=== 【用例级确认】等待判定: 通过/重试/停止 ===")
+                m_ver = CASE_VERDICT_RE.search(line)
+                if m_ver:
+                    with self.lock:
+                        self.case_verdicts[m_ver.group(1)] = m_ver.group(2)
                 stripped = line.strip()
                 if RESULT_RE.match(stripped):
                     with self.lock:
@@ -730,6 +738,7 @@ class RunManager:
                 "exit_code": self.exit_code,
                 "started_at": self.started_at,
                 "last_report": self.last_report,
+                "case_verdicts": dict(self.case_verdicts),
                 "last_import": self.last_import,
                 "queue": queue,
                 "log_new": lines,

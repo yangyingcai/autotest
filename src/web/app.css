@@ -5,65 +5,83 @@
    ============================================================ */
 :root{
   color-scheme:dark;
-  --bg:#2b2d31;
-  --bg-panel:#35373c;
-  --bg-input:#292b2f;
-  --bg-elev:#44474e;
-  --bg-elev2:#52565e;
-  --bg-hover:#3e4148;
-  --bg-funcnav:#313338;
-  --bg-log:#26282c;
-  --bg-confirm:#40382a;
-  --bg-alert:#4d2b2b;
-  --border:#474b54;
-  --border-input:#585d68;
-  --text:#e9ebee;
-  --text-muted:#a6acb8;
-  --text-soft:#d2d6dd;
-  --accent:#f5a623;
-  --accent-text:#1e2023;
-  --ok:#2ecc71;
-  --bad:#e74c3c;
-  --warn:#f5a623;
-  --ok-soft:#9fd49f;
-  --bad-soft:#ffb3b3;
-  --btn-s:#7f8c9b;
-  --step-line:#4a4e57;
-  --arrow:#808794;
-  --overridden-bg:#7a5a12;
+  /* 底色: 中性深蓝灰(与淡蓝主色协调) */
+  --bg:#242a35;
+  --bg-panel:#2d3544;
+  --bg-input:#202631;
+  --bg-elev:#37445a;
+  --bg-elev2:#3f4f68;
+  --bg-hover:#333e51;
+  --bg-funcnav:#283040;
+  --bg-log:#1e242f;
+  --bg-confirm:#2a3548;
+  --bg-alert:#43292e;
+  --border:#3d4a5f;
+  --border-input:#4a5a75;
+  --text:#e8edf5;
+  --text-muted:#98a6bd;
+  --text-soft:#cdd6e4;
+  /* 主色: 淡蓝 */
+  --accent:#9ad2ff;
+  --accent-text:#0f2236;
+  --accent-strong:#7fc4f8;
+  --accent-soft:#bfe4ff;
+  /* 语义色: 淡蓝主色系保持一致 */
+  --ok:#7fc8f8;
+  --bad:#e06c6c;
+  --warn:#f0c063;
+  --ok-soft:#b5e0fb;
+  --bad-soft:#ffb9b9;
+  --btn-s:#6d7f98;
+  --step-line:#3f4d63;
+  --arrow:#7f93ad;
+  --overridden-bg:#3a5f86;
   --shadow:rgba(0,0,0,.5);
   --alert-shadow:rgba(0,0,0,.45);
+  --glow:rgba(154,210,255,.45);
+  /* 用例执行结果边框: 通过=浅绿 / 不通过=浅红 */
+  --pass-border:#6fd99a;
+  --fail-border:#f08a8a;
+  --pass-glow:rgba(111,217,154,.25);
+  --fail-glow:rgba(240,138,138,.25);
 }
 [data-theme="light"]{
   color-scheme:light;
-  --bg:#f3f5f9;
+  --bg:#eef3fb;
   --bg-panel:#ffffff;
   --bg-input:#ffffff;
-  --bg-elev:#e9edf4;
-  --bg-elev2:#d9e0ea;
-  --bg-hover:#eef2f8;
+  --bg-elev:#e6eef9;
+  --bg-elev2:#d6e4f6;
+  --bg-hover:#ebf2fc;
   --bg-funcnav:#ffffff;
-  --bg-log:#fbfcfe;
-  --bg-confirm:#fff6e0;
+  --bg-log:#f6f9fe;
+  --bg-confirm:#e8f3ff;
   --bg-alert:#fdecea;
-  --border:#d9dfe9;
-  --border-input:#c3cbd8;
-  --text:#1f2430;
-  --text-muted:#5e6a7e;
-  --text-soft:#2b3242;
-  --accent:#c47700;
+  --border:#d3def0;
+  --border-input:#b9cbe4;
+  --text:#1b2433;
+  --text-muted:#56657c;
+  --text-soft:#2a3446;
+  --accent:#5aa6e8;
   --accent-text:#ffffff;
-  --ok:#189a52;
+  --accent-strong:#4b96d9;
+  --accent-soft:#2d7cc8;
+  --ok:#4d9be0;
   --bad:#d0302c;
   --warn:#c47700;
-  --ok-soft:#187a43;
+  --ok-soft:#2d7cc8;
   --bad-soft:#a11d1d;
-  --btn-s:#8792a4;
-  --step-line:#d3dae6;
-  --arrow:#8a94a6;
-  --overridden-bg:#a86c0a;
+  --btn-s:#7c8ea6;
+  --step-line:#d0dcee;
+  --arrow:#8497b2;
+  --overridden-bg:#5aa6e8;
   --shadow:rgba(0,0,0,.18);
   --alert-shadow:rgba(0,0,0,.18);
+  --glow:rgba(90,166,232,.35);
+  --pass-border:#3fb96f;
+  --fail-border:#e05a5a;
+  --pass-glow:rgba(63,185,111,.22);
+  --fail-glow:rgba(224,90,90,.22);
 }
 
 html{background:var(--bg)}
@@ -217,7 +235,12 @@ header nav{display:flex;gap:8px;align-items:center}
 
 /* 判定弹窗连接线: 高亮对应用例卡片 */
 .case-card.conn-hl{border-color:var(--accent);
-                  box-shadow:0 0 0 2px var(--accent), 0 0 18px rgba(245,166,35,.45)}
+                  box-shadow:0 0 0 2px var(--accent), 0 0 18px var(--glow)}
+/* 已测试用例边框: 通过=浅绿 / 不通过=浅红 */
+.case-card.result-pass{border-color:var(--pass-border);
+                  box-shadow:0 0 0 1px var(--pass-border), 0 0 12px var(--pass-glow)}
+.case-card.result-fail{border-color:var(--fail-border);
+                  box-shadow:0 0 0 1px var(--fail-border), 0 0 12px var(--fail-glow)}
 
 /* CANFD 运行配置: 折叠高级参数 + 配置摘要 */
 .canadv{background:var(--bg-input);border:1px solid var(--border);border-radius:8px;

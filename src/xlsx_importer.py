@@ -48,6 +48,9 @@ _SIM_PATTERNS = (
     re.compile(r"报文\s*(?:0[xX])?[0-9A-Fa-f]{8}.*(?:超时|丢失)"),
     # 报文超时(无报文ID写法): "2.报文超时＜TMsg_Cyclex10（1000ms）" / "3.报文超时≥ 1000ms" / "18F34ED0报文超时＜5000ms"
     re.compile(r"报文\s*超时\s*(?:＜|≤|<|≥|＞|>|≧|≦)"),
+    # 待定值: "1.RCDM_TCUMFltCode =（故障码待定）" → 可模拟(范围内随机取值)
+    re.compile(r"[A-Za-z_][A-Za-z0-9_]*\s*==?\s*[（(]?\s*"
+               r"(?:故障码?\s*待定|待定)"),
     # 电源: IGN ON/OFF 及简写 IG ON/OFF (允许中文字符相邻, 不能用\b左界)
     re.compile(r"(?<![A-Za-z0-9])IGN?\s*(?:ON|OFF)(?![A-Za-z0-9])", re.I),
     re.compile(r"断电|上电|下电"),                       # 断上电→ign_off/ign_on
@@ -70,6 +73,19 @@ _MSG_TIMEOUT_RE = re.compile(
 TIMEOUT_OVER_CYCLES = 15
 
 _NONCASE_SHEET = re.compile(r"封面|说明|清单|目录|cover|readme|测试结果明细", re.I)
+
+# 硬线触发用例: 涉及硬线引脚/电平/悬空等物理硬线输入(无法通过CAN模拟)
+# → 不做自动测试用例转换(导入时跳过并记录到 skipped)
+_HARDWIRE_RE = re.compile(r"硬线|引脚|电平|悬空")
+
+
+def is_hardwire_case(c: dict) -> bool:
+    """用例是否涉及硬线触发(硬线引脚/电平/悬空等非CAN触发) → 跳过自动转换"""
+    pre = str(c.get("pre", "") or "")
+    steps = "\n".join(str(st.get("action", "") or "") + " "
+                      + str(st.get("expect", "") or "")
+                      for st in (c.get("steps") or []))
+    return bool(_HARDWIRE_RE.search(pre + "\n" + steps))
 
 
 # ---------------------------------------------------------------- sheet识别
@@ -484,6 +500,11 @@ def _normalize_signal(sig: str, msg_name: str, ctx, dbc_out: dict) -> str:
 _ASSIGN_RE = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*(0[xX][0-9A-Fa-f]+|-?\d+(?:\.\d+)?)")
 
+# 待定值: "信号 =（故障码待定）" / "信号=（待定）" / "信号 = 待定"
+_RANDOM_ASSIGN_RE = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*==?\s*[（(]?\s*"
+    r"(?:故障码?\s*待定|待定)\s*[)）]?")
+
 # 取反赋值: "信号 ≠ 1" / "信号 = ≠0x2" / "信号≠1/02"(可跟多个排除值)
 _NEQ_ASSIGN_RE = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]*)\s*=?\s*≠\s*"
@@ -574,6 +595,44 @@ def _split_or_branches(act: str, pre_sigs, ctx, step_no: int) -> List[str]:
     return out
 
 
+def _random_signal_value(real: str, mn: str, ctx, dbc_out) -> int:
+    """故障码待定: 在信号可表示范围内随机取一个值(物理值, 尽量避开 0/1 等初值)"""
+    import random
+    meta = None
+    if ctx is not None:
+        meta = ctx.signal_meta(mn, real)
+    if not meta:
+        dm = (dbc_out or {}).get(mn)
+        ds = dm.signals.get(real) if dm is not None else None
+        if ds is not None:
+            meta = {"scale": getattr(ds, "scale", 1.0),
+                    "offset": getattr(ds, "offset", 0.0),
+                    "length": getattr(ds, "length", 8),
+                    "signed": getattr(ds, "signed", False)}
+    scale = float((meta or {}).get("scale", 1.0) or 1.0)
+    offset = float((meta or {}).get("offset", 0.0) or 0.0)
+    length = int((meta or {}).get("length", 8) or 8)
+    signed = bool((meta or {}).get("signed", False))
+    if length > 0:
+        if signed:
+            raw_lo, raw_hi = -(1 << (length - 1)), (1 << (length - 1)) - 1
+        else:
+            raw_lo, raw_hi = 0, (1 << length) - 1
+        phys_lo = raw_lo * scale + offset
+        phys_hi = raw_hi * scale + offset
+    else:
+        phys_lo = float((meta or {}).get("min", 0) or 0)
+        phys_hi = float((meta or {}).get("max", 255) or 255)
+    lo, hi = int(round(phys_lo)), int(round(phys_hi))
+    if hi <= lo:
+        return lo
+    # 避开初值 0/1 与边界: 取 [lo, hi] 内随机值(若范围够大, 限定在 1..hi 且避开 lo)
+    cand = [v for v in range(lo, hi + 1) if v not in (0, 1, lo, hi)]
+    if not cand:
+        cand = list(range(lo, hi + 1))
+    return random.choice(cand)
+
+
 def _build_tx_steps(act: str, act_norm: str, exp: str, pre_sigs,
                     ctx, dbc_out) -> List[dict]:
     """解析一步中所有可定位的"信号=值/信号≠值"并生成tx步骤:
@@ -583,7 +642,13 @@ def _build_tx_steps(act: str, act_norm: str, exp: str, pre_sigs,
     out: List[dict] = []
     seen = set()
     cand = []
+    for mm in _RANDOM_ASSIGN_RE.finditer(act_norm):
+        cand.append((mm.start(), "random", mm))
     for mm in _ASSIGN_RE.finditer(act_norm):
+        # 待定写法(信号 =（故障码待定）)不参与普通赋值解析
+        if any(a <= mm.start() < b for a, b, _m in [
+                (x.start(), x.end(), x) for x in _RANDOM_ASSIGN_RE.finditer(act_norm)]):
+            continue
         cand.append((mm.start(), "assign", mm))
     for mm in _NEQ_ASSIGN_RE.finditer(act_norm):
         cand.append((mm.start(), "neq", mm))
@@ -602,7 +667,10 @@ def _build_tx_steps(act: str, act_norm: str, exp: str, pre_sigs,
         if dm is not None and real not in dm.signals:
             continue
         seen.add(sig_tok)
-        if kind == "neq":
+        if kind == "random":
+            # "信号 =（故障码待定）" → 范围内随机取一个值
+            val = _random_signal_value(real, mn, ctx, dbc_out)
+        elif kind == "neq":
             # "信号 ≠ N" → 发一个不在排除集合内的值(同 _neq_send_value)
             val = _neq_send_value("≠" + (mm.group(2) or ""), None)
         else:
@@ -763,6 +831,16 @@ def convert_case(c: dict, module: str, seq_no: int,
                     bool(re.search(r"断电|下电", act))
 
         if not sim:
+            # 待定值写法(信号 =（故障码待定）)已被 _SIM_PATTERNS 命中;
+            # 但若 m 未取到(如带空格/括号), 在此兜底解析为随机值 tx
+            m_rnd = _RANDOM_ASSIGN_RE.search(act_norm)
+            if m_rnd:
+                tx_steps = _build_tx_steps(act, act_norm, exp, pre_sigs,
+                                           ctx, dbc_out)
+                if tx_steps:
+                    steps_out.extend(tx_steps)
+                    last_tx_msg = tx_steps[-1].get("msg") or last_tx_msg
+                    return
             manual_points.append(f"{act} （期望: {exp or '—'}）")
             steps_out.append({"op": "wait", "action": f"{act} [人工验证点]",
                               "duration_ms": 10, "expect": exp or "人工确认",
@@ -859,6 +937,20 @@ def convert_case(c: dict, module: str, seq_no: int,
             if is_ge:
                 steps_out.append({"op": "resume_tx", "action": act + " 恢复",
                                   "msg": mn})
+        elif _RANDOM_ASSIGN_RE.search(act_norm):
+            # "信号 =（故障码待定）" → 在信号范围内随机取值发送
+            tx_steps = _build_tx_steps(act, act_norm, exp, pre_sigs,
+                                       ctx, dbc_out)
+            if tx_steps:
+                steps_out.extend(tx_steps)
+                last_tx_msg = tx_steps[-1].get("msg") or last_tx_msg
+                return
+            manual_points.append(f"{act} （信号未注册, 期望: {exp or '—'}）")
+            steps_out.append({"op": "wait",
+                              "action": f"{act} [信号未注册-人工]",
+                              "duration_ms": 10, "expect": exp or "人工确认",
+                              "manual": True})
+            return
         elif m:
             tx_steps = _build_tx_steps(act, act_norm, exp, pre_sigs,
                                        ctx, dbc_out)
@@ -1078,6 +1170,10 @@ def import_xlsx(xlsx_path: str, out_dir: str = None,
         # 无法模拟的步骤在 convert_case 里自动转人工验证点)
         for c in cases:
             seq += 1
+            if is_hardwire_case(c):
+                # 硬线触发用例: 不做自动测试用例转换
+                skipped.append((c.get("name", f"用例{seq}"), "硬线触发用例(不转自动用例)"))
+                continue
             if c.get("automated") == "no":
                 auto_no_converted += 1
             try:

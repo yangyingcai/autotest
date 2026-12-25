@@ -19,6 +19,7 @@ IC自动化测试平台 - Web GUI 服务
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import logging
 import os
@@ -517,7 +518,10 @@ class Handler(BaseHTTPRequestHandler):
             if not module:
                 self._json({"ok": False, "error": "缺少module参数"})
             else:
-                self._json({"ok": True, **store.module_detail(module)})
+                detail = dict(store.module_detail(module))
+                # 用例最近一次运行结果(通过P/失败F) → 模块视图卡片边框上色
+                detail["case_verdicts"] = self._case_verdicts(prof)
+                self._json({"ok": True, **detail})
             return
         if path == "/api/ign/ports":
             from ign_power import list_serial_ports
@@ -849,6 +853,32 @@ class Handler(BaseHTTPRequestHandler):
         res = APP.runs.submit(req)
         res.setdefault("ok", res.get("status") in ("started", "queued"))
         self._json(res, 200 if res.get("ok") else 409)
+
+    # ---- 用例最近一次运行结果(卡片边框上色) ----
+    def _case_verdicts(self, prof) -> dict:
+        """合并: 本轮内存中的最近结果 + 项目最新报告JSON(服务重启后仍保留)"""
+        out = {}
+        try:
+            with APP.runs.lock:
+                out.update(APP.runs.case_verdicts)
+        except Exception:                         # noqa: BLE001
+            pass
+        try:
+            names = [n for n in os.listdir(prof.reports_dir)
+                     if n.startswith("report_") and n.endswith(".json")]
+            # 新→旧遍历最近10份报告: 每个用例取最近一次出现的结果
+            for n in sorted(names, reverse=True)[:10]:
+                with open(os.path.join(prof.reports_dir, n),
+                          encoding="utf-8") as f:
+                    rep = json.load(f)
+                for r in rep.get("results", []) or []:
+                    cid = str(r.get("case_id", ""))
+                    v = str(r.get("verdict", ""))
+                    if cid and v in ("P", "F"):
+                        out.setdefault(cid, v)
+        except Exception:                         # noqa: BLE001
+            pass
+        return out
 
     # ---- UDS 配置字 ----
     def _uds_state(self, prof) -> dict:

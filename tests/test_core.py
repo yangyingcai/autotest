@@ -2252,6 +2252,103 @@ class TestCanBusyAutoRetry(unittest.TestCase):
         rm.shutdown()
 
 
+class TestCaseVerdicts(unittest.TestCase):
+    """用例最近一次运行结果(通过P/失败F): 供模块视图卡片边框上色"""
+
+    def test_verdicts_captured_from_child_output(self):
+        from run_manager import RunManager, RunRequest, CASE_VERDICT_RE
+        self.assertEqual(CASE_VERDICT_RE.search(
+            "12:00:01 INFO ic_popup.runner: 用例 IC常显-017 结果: P").groups(),
+            ("IC常显-017", "P"))
+        self.assertEqual(CASE_VERDICT_RE.search(
+            "用例 IC常显-018 结果: F").groups(), ("IC常显-018", "F"))
+        self.assertIsNone(CASE_VERDICT_RE.search("用例 X-1 结果: PASS"))
+        rm = RunManager(rt.CODE_ROOT, tempfile.gettempdir())
+
+        def fake_spawn(req):
+            p = FakeProc([
+                "12:00:01 INFO ic_popup.runner: 用例 C-1 结果: P",
+                "12:00:02 INFO ic_popup.runner: 用例 C-2 结果: F",
+                "===== 结果: 1/2 用例通过 =====",
+            ])
+            p.release.set()
+            return p
+
+        rm._spawn = fake_spawn
+        rm.submit(RunRequest(run_id=rm.new_run_id(), project_id="p",
+                             owner_id="A", owner_label="Alice"))
+        for _ in range(60):
+            if not rm.running:
+                break
+            time.sleep(0.05)
+        snap = rm.snapshot("A", 0)
+        self.assertEqual(snap["case_verdicts"],
+                         {"C-1": "P", "C-2": "F"})
+        rm.shutdown()
+
+
+class TestRandomCodeAndHardwire(unittest.TestCase):
+    """故障码待定→范围内随机值; 硬线触发用例不做自动转换"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="ic_hw_")
+        self.prof = pp.create_project(self.tmp, "hw", "HW")
+        matrix = {"messages": {"G": {"msg_id": "0x18FF0A03", "cycle_ms": 10,
+                                     "dlc": 8, "signals": {
+                                         "RCDM_TCUMFltCode": {
+                                             "start_bit": 24, "length": 8,
+                                             "scale": 1, "offset": 0,
+                                             "init": 0}}}},
+                  "signal_index": {"RCDM_TCUMFltCode": "G"}}
+        pp.register_matrix(self.prof, "m.json", json.dumps(matrix).encode())
+        self.prof = pp.load_project("hw", self.tmp, refresh=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _import(self, rows):
+        import openpyxl
+        import yaml
+        from xlsx_importer import import_xlsx
+        xlsx = os.path.join(self.tmp, "hw.xlsx")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "IC测试"
+        ws.append(["用例ID", "需求编号", "类型", "用例名称", "设计方法",
+                   "前提条件", "级别", "测试步骤", "期望结果"])
+        for r in rows:
+            ws.append(r)
+        wb.save(xlsx)
+        ctx = cv.ConversionContext.from_profile(self.prof)
+        r = import_xlsx(xlsx, out_dir=self.prof.cases_dir,
+                        only_simulatable=False, ctx=ctx)
+        return r, yaml.safe_load(open(r["yaml"], encoding="utf-8"))["cases"]
+
+    def test_pending_fault_code_random_value(self):
+        pre = "1.电压24v\n3.信号定义：0x18FF0A03，RCDM_TCUMFltCode，周期10ms"
+        r, cases = self._import([
+            ["T-1", "R1", "A", "故障码待定", "", pre, "P0",
+             "1.RCDM_TCUMFltCode  =（故障码待定）", "1.点亮指示灯"]])
+        steps = cases[0]["steps"]
+        self.assertEqual(steps[0]["op"], "tx")
+        self.assertEqual(steps[0]["msg"], "MSG_18FF0A03")
+        self.assertEqual(steps[0]["signal"], "RCDM_TCUMFltCode")
+        self.assertGreaterEqual(steps[0]["value"], 2)
+        self.assertLessEqual(steps[0]["value"], 254)
+        self.assertEqual(cases[0]["_stats"]["manual_points"], 0)
+
+    def test_hardwire_case_skipped(self):
+        r, cases = self._import([
+            ["H-1", "R1", "N", "硬线气压显示", "", "1.电压24v\n3.硬线引脚：B5/B6",
+             "P0", "1.B5/B6硬线检测模拟输入电压值=1.75V", "1.显示0.5MPa"],
+            ["N-1", "R2", "N", "CAN用例", "", "1.电压24v",
+             "P0", "1.RCDM_TCUMFltCode = 1", "1.亮"]])
+        ids = [c["case_id"] for c in cases]
+        self.assertNotIn("H-1", ids)               # 硬线触发用例不转换
+        self.assertIn("N-1", ids)
+        self.assertTrue(any("硬线" in s[1] for s in r["skipped"]))
+
+
 class TestStepDedupe(unittest.TestCase):
     """提取/导入步骤去重: 相同步骤只保留一条(忽略编号/空白); 同一步多个信号tx合并展示"""
 
