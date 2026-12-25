@@ -57,6 +57,26 @@
   --btn-glow:0 2px 12px rgba(154,210,255,.32);
   --bg-glow1:rgba(154,210,255,.10);
   --bg-glow2:rgba(154,210,255,.06);
+  /* 方案D: 玻璃发光按钮 */
+  --btn-bg:rgba(154,210,255,.10);
+  --btn-bg-hover:rgba(154,210,255,.26);
+  --btn-border:rgba(154,210,255,.35);
+  --btn-text:#cfeaff;
+  --btn-y-bg:linear-gradient(180deg, rgba(127,200,248,.32), rgba(90,170,230,.22));
+  --btn-y-text:#eaf6ff;
+  --btn-y-border:rgba(154,210,255,.65);
+  --btn-y-glow:0 0 14px rgba(127,200,248,.30);
+  --btn-y-glow-hover:0 0 18px rgba(154,210,255,.45);
+  --btn-n-bg:rgba(224,108,108,.16);
+  --btn-n-text:#ffd6d6;
+  --btn-n-border:rgba(224,108,108,.60);
+  --btn-s-bg:rgba(120,140,165,.14);
+  --btn-s-text:var(--text-soft);
+  --btn-s-border:rgba(140,160,185,.40);
+  --btn-r-bg:rgba(154,210,255,.20);
+  --btn-r-text:#eaf6ff;
+  --btn-r-border:rgba(154,210,255,.80);
+  --btn-r-glow:0 0 14px rgba(154,210,255,.25);
 }
 [data-theme="light"]{
   color-scheme:light;
@@ -108,6 +128,26 @@
   --btn-glow:0 2px 12px rgba(90,166,232,.30);
   --bg-glow1:rgba(90,166,232,.12);
   --bg-glow2:rgba(90,166,232,.07);
+  /* 方案D: 玻璃发光按钮(浅色主题适配) */
+  --btn-bg:rgba(90,166,232,.08);
+  --btn-bg-hover:rgba(90,166,232,.20);
+  --btn-border:rgba(90,166,232,.35);
+  --btn-text:#1f6fbf;
+  --btn-y-bg:linear-gradient(180deg, rgba(90,166,232,.22), rgba(77,150,217,.14));
+  --btn-y-text:#12406b;
+  --btn-y-border:rgba(90,166,232,.70);
+  --btn-y-glow:0 0 12px rgba(90,166,232,.22);
+  --btn-y-glow-hover:0 0 16px rgba(90,166,232,.34);
+  --btn-n-bg:rgba(208,48,44,.08);
+  --btn-n-text:#b32723;
+  --btn-n-border:rgba(208,48,44,.45);
+  --btn-s-bg:rgba(124,142,166,.10);
+  --btn-s-text:#4a5b70;
+  --btn-s-border:rgba(124,142,166,.42);
+  --btn-r-bg:rgba(90,166,232,.14);
+  --btn-r-text:#12406b;
+  --btn-r-border:rgba(90,166,232,.80);
+  --btn-r-glow:0 0 12px rgba(90,166,232,.20);
 }
 
 html{background:var(--bg)}
@@ -137,14 +177,21 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:1
 select,input{width:100%;padding:7px;background:var(--bg-input);color:var(--text);
              border:1px solid var(--border-input);border-radius:6px;box-sizing:border-box;font-size:13px}
 .row{display:flex;gap:8px;margin-bottom:10px}
-button{padding:9px 16px;border:0;border-radius:7px;cursor:pointer;font-size:14px;font-weight:bold}
-.btn-run{background:var(--btn-grad-y);color:#fff;width:100%;box-shadow:var(--btn-glow)}
-.btn-stop{background:var(--bad);color:#fff;width:100%}
-.btn-c{background:var(--bg-elev);color:var(--text);flex:1}
-.btn-c.y{background:var(--btn-grad-y);color:#fff;box-shadow:var(--btn-glow)}
-.btn-c.n{background:var(--bad);color:#fff}
-.btn-c.s{background:var(--btn-s);color:#fff}
-.btn-c.r{background:var(--btn-grad-r);color:var(--accent-text);box-shadow:var(--btn-glow)}
+button{padding:9px 16px;border:1px solid rgba(154,210,255,.35);border-radius:8px;cursor:pointer;
+       font-size:14px;font-weight:bold;background:rgba(154,210,255,.10);color:#cfeaff;
+       backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+       transition:background .15s,box-shadow .15s,border-color .15s}
+.btn-run{background:var(--btn-y-bg);color:var(--btn-y-text);width:100%;
+         border:1px solid var(--btn-y-border);box-shadow:var(--btn-y-glow)}
+.btn-stop{background:var(--btn-n-bg);color:var(--btn-n-text);width:100%;border:1px solid var(--btn-n-border)}
+.btn-c{background:var(--btn-bg);color:var(--btn-text);flex:1;border:1px solid var(--btn-border)}
+.btn-c.y{background:var(--btn-y-bg);color:var(--btn-y-text);
+         border-color:var(--btn-y-border);box-shadow:var(--btn-y-glow)}
+.btn-c.n{background:var(--btn-n-bg);color:var(--btn-n-text);border-color:var(--btn-n-border)}
+.btn-c.s{background:var(--btn-s-bg);color:var(--btn-s-text);border-color:var(--btn-s-border)}
+.btn-c.r{background:var(--btn-r-bg);color:var(--btn-r-text);
+         border-color:var(--btn-r-border);box-shadow:var(--btn-r-glow)}
+button:hover{background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
 button:disabled{opacity:.4;cursor:not-allowed}
 /* 文件选择框: 内层"选择文件"按钮与上传按钮统一跟随主题变量(深色/浅色切换) */
 .upload-box input[type=file]{padding:2px 0;background:transparent;cursor:pointer;
