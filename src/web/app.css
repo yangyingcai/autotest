@@ -197,13 +197,18 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .upload-box input[type=file]{padding:2px 0;background:transparent;cursor:pointer;
   border:1px solid var(--border-input);border-radius:6px}
 .upload-box input[type=file]::file-selector-button{
-  background:var(--bg-elev2);color:var(--text);border:1px solid var(--border);border-radius:5px;
-  padding:4px 12px;margin-right:10px;font-size:12px;font-weight:bold;cursor:pointer}
-.upload-box input[type=file]:hover::file-selector-button{background:var(--accent);color:var(--accent-text)}
-.upload-box .btn-c{border:1px solid var(--border)}
-.upload-box .btn-c:hover{background:var(--bg-elev2)}
-.upload-box .btn-c.r{border-color:var(--accent)}
-.upload-box .btn-c.r:hover{filter:brightness(1.08)}
+  background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border);border-radius:7px;
+  padding:4px 12px;margin-right:10px;font-size:12px;font-weight:bold;cursor:pointer;
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+  transition:background .15s,box-shadow .15s,border-color .15s}
+.upload-box input[type=file]:hover::file-selector-button{
+  background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
+.upload-box .btn-c{border:1px solid var(--btn-border)}
+.upload-box .btn-c:hover{background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
+.upload-box .btn-c.y{border-color:var(--btn-y-border)}
+.upload-box .btn-c.y:hover{background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
+.upload-box .btn-c.r{border-color:var(--btn-r-border)}
+.upload-box .btn-c.r:hover{background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
 #confirm{background:var(--glass-confirm);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
          border:1px solid var(--accent);border-radius:8px;padding:12px;
          display:none;position:fixed;top:16px;left:50%;transform:translateX(-50%);
@@ -232,11 +237,14 @@ th{color:var(--text-muted)}tr:hover{background:var(--bg-hover)}
 #queue{font-size:12px;color:var(--text-muted);margin:6px 0 0;line-height:1.7}
 .canstate{font-size:12px;margin-top:8px;color:var(--text-muted);line-height:1.6;word-break:break-all}
 #queue .qitem{display:flex;gap:8px;align-items:center}
-#queue .qitem button{padding:2px 8px;font-size:11px;background:var(--bg-elev2);color:var(--text)}
+#queue .qitem button{padding:2px 8px;font-size:11px;background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border);border-radius:6px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#queue .qitem button:hover{background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
 header nav{display:flex;gap:8px;align-items:center}
-.nav-btn{background:var(--bg-elev);color:var(--text);padding:6px 12px;border-radius:7px;font-size:13px;
-         font-weight:normal;text-decoration:none;cursor:pointer}
-.nav-btn:hover{background:var(--accent);color:var(--accent-text)}
+.nav-btn{background:var(--btn-bg);color:var(--btn-text);padding:6px 12px;border-radius:8px;font-size:13px;
+         font-weight:normal;text-decoration:none;cursor:pointer;
+         border:1px solid var(--btn-border);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+         transition:background .15s,box-shadow .15s,border-color .15s}
+.nav-btn:hover{background:var(--btn-bg-hover);color:var(--btn-text);box-shadow:var(--btn-y-glow-hover)}
 .modlink{color:var(--text);text-decoration:none;border-bottom:1px dashed var(--text-muted);cursor:pointer}
 .modlink:hover{color:var(--accent);border-bottom-color:var(--accent)}
 #modview{display:none;position:fixed;inset:0;background:var(--bg);z-index:100;overflow-y:auto;
@@ -265,11 +273,13 @@ header nav{display:flex;gap:8px;align-items:center}
 .case-row .cid{color:var(--text)}
 .case-row .var{color:var(--text-muted)}
 .case-row .meta{color:var(--text-muted);font-size:11px;margin-top:2px;word-break:break-word;line-height:1.5}
-.case-row button{padding:2px 8px;font-size:11px;background:var(--ok);color:#fff;flex:none}
+.case-row button{padding:2px 8px;font-size:11px;background:var(--btn-y-bg);color:var(--btn-y-text);flex:none;border:1px solid var(--btn-y-border);border-radius:6px;box-shadow:var(--btn-y-glow);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.case-row button:hover{background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
 .case-item{border-bottom:1px solid var(--border)}
 .case-item:last-child{border-bottom:0}
 .case-item .case-row{border-bottom:0}
-.case-item .editbtn{background:var(--bg-elev2);color:var(--text)}
+.case-item .editbtn{background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border);border-radius:6px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.case-item .editbtn:hover{background:var(--btn-bg-hover);box-shadow:var(--btn-y-glow-hover)}
 .case-steps{margin:2px 0 6px 0;padding:2px 0 2px 8px;border-left:2px solid var(--step-line);
             font-size:11px;line-height:1.65}
 .case-steps .cstep{display:grid;grid-template-columns:16px minmax(0,1fr) minmax(0,1fr);
@@ -298,10 +308,12 @@ header nav{display:flex;gap:8px;align-items:center}
 #logview h3{margin:18px 0 10px;font-size:14px;color:var(--accent)}
 #logview .cases{max-height:30vh;overflow-y:auto}
 .mlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin-top:14px}
-.mlink-card{background:var(--bg-panel);border:1px solid var(--border);border-radius:9px;padding:12px 14px;
-            color:var(--text);text-decoration:none;
-            display:flex;justify-content:space-between;align-items:center;font-size:13px;cursor:pointer}
-.mlink-card:hover{background:var(--bg-elev);color:var(--accent)}
+.mlink-card{background:var(--btn-bg);border:1px solid var(--btn-border);border-radius:9px;padding:12px 14px;
+            color:var(--btn-text);text-decoration:none;
+            display:flex;justify-content:space-between;align-items:center;font-size:13px;cursor:pointer;
+            backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+            transition:background .15s,box-shadow .15s,border-color .15s}
+.mlink-card:hover{background:var(--btn-bg-hover);color:var(--btn-text);box-shadow:var(--btn-y-glow-hover)}
 .funcnav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 24px;
          background:var(--bg-funcnav);border-bottom:1px solid var(--border)}
 .funcnav .lbl{color:var(--text-muted);font-size:12px;padding:2px 6px}
