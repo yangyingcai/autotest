@@ -21,29 +21,42 @@
   --text:#e8edf5;
   --text-muted:#98a6bd;
   --text-soft:#cdd6e4;
-  /* 主色: 青色(方案6b 中暗) */
-  --accent:#4db3c4;
-  --accent-text:#081a1f;
-  --accent-strong:#399fb2;
-  --accent-soft:#7fcbd8;
-  /* 语义色: 与青色主色系保持一致 */
-  --ok:#3fa7b9;
+  /* 主色: 淡蓝 */
+  --accent:#9ad2ff;
+  --accent-text:#0f2236;
+  --accent-strong:#7fc4f8;
+  --accent-soft:#bfe4ff;
+  /* 语义色: 与淡蓝主色系保持一致 */
+  --ok:#7fc8f8;
   --bad:#e06c6c;
   --warn:#f0c063;
-  --ok-soft:#86cfdb;
+  --ok-soft:#b5e0fb;
   --bad-soft:#ffb9b9;
   --btn-s:#6d7f98;
   --step-line:#3f4d63;
   --arrow:#7f93ad;
-  --overridden-bg:#26505e;
+  --overridden-bg:#3a5f86;
   --shadow:rgba(0,0,0,.5);
   --alert-shadow:rgba(0,0,0,.45);
-  --glow:rgba(77,179,196,.45);
+  --glow:rgba(154,210,255,.45);
   /* 用例执行结果边框: 通过=浅绿 / 不通过=浅红 */
   --pass-border:#6fd99a;
   --fail-border:#f08a8a;
   --pass-glow:rgba(111,217,154,.25);
   --fail-glow:rgba(240,138,138,.25);
+  /* 方案20: 毛玻璃渐变(Glass Gradient) */
+  --glass-panel:linear-gradient(160deg, rgba(56,70,90,.78), rgba(36,44,58,.72));
+  --glass-border:rgba(154,210,255,.24);
+  --glass-shadow:0 8px 26px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.06);
+  --glass-box:rgba(32,38,49,.62);
+  --glass-box-border:rgba(154,210,255,.16);
+  --glass-header:linear-gradient(90deg, rgba(45,53,68,.86), rgba(45,53,68,.74));
+  --glass-confirm:rgba(42,53,72,.82);
+  --btn-grad-y:linear-gradient(180deg, #7fc8f8, #5aaae6);
+  --btn-grad-r:linear-gradient(180deg, rgba(154,210,255,.95), rgba(110,180,240,.95));
+  --btn-glow:0 2px 12px rgba(154,210,255,.32);
+  --bg-glow1:rgba(154,210,255,.10);
+  --bg-glow2:rgba(154,210,255,.06);
 }
 [data-theme="light"]{
   color-scheme:light;
@@ -62,32 +75,49 @@
   --text:#1b2433;
   --text-muted:#56657c;
   --text-soft:#2a3446;
-  --accent:#1b7186;
+  --accent:#5aa6e8;
   --accent-text:#ffffff;
-  --accent-strong:#176276;
-  --accent-soft:#125366;
-  --ok:#1b7186;
+  --accent-strong:#4b96d9;
+  --accent-soft:#2d7cc8;
+  --ok:#4d9be0;
   --bad:#d0302c;
   --warn:#c47700;
-  --ok-soft:#125366;
+  --ok-soft:#2d7cc8;
   --bad-soft:#a11d1d;
   --btn-s:#7c8ea6;
   --step-line:#d0dcee;
   --arrow:#8497b2;
-  --overridden-bg:#1b7186;
+  --overridden-bg:#5aa6e8;
   --shadow:rgba(0,0,0,.18);
   --alert-shadow:rgba(0,0,0,.18);
-  --glow:rgba(27,113,134,.32);
+  --glow:rgba(90,166,232,.35);
   --pass-border:#3fb96f;
   --fail-border:#e05a5a;
   --pass-glow:rgba(63,185,111,.22);
   --fail-glow:rgba(224,90,90,.22);
+  /* 方案20: 毛玻璃渐变(浅色主题适配) */
+  --glass-panel:linear-gradient(160deg, rgba(255,255,255,.90), rgba(240,245,252,.80));
+  --glass-border:rgba(90,166,232,.26);
+  --glass-shadow:0 8px 26px rgba(0,0,0,.10), inset 0 1px 0 rgba(255,255,255,.7);
+  --glass-box:rgba(255,255,255,.72);
+  --glass-box-border:rgba(90,166,232,.18);
+  --glass-header:linear-gradient(90deg, rgba(255,255,255,.92), rgba(245,249,255,.84));
+  --glass-confirm:rgba(232,243,255,.88);
+  --btn-grad-y:linear-gradient(180deg, #6ab4ee, #4d9be0);
+  --btn-grad-r:linear-gradient(180deg, #7fbef0, #5aa6e8);
+  --btn-glow:0 2px 12px rgba(90,166,232,.30);
+  --bg-glow1:rgba(90,166,232,.12);
+  --bg-glow2:rgba(90,166,232,.07);
 }
 
 html{background:var(--bg)}
 body{font-family:"Microsoft YaHei",sans-serif;margin:0;background:var(--bg);color:var(--text);
-     transition:background .15s,color .15s}
-header{background:var(--bg-panel);padding:14px 24px;font-size:18px;font-weight:bold;
+     transition:background .15s,color .15s;
+     background-image:radial-gradient(1200px 600px at 15% -10%, var(--bg-glow1), transparent 60%),
+                      radial-gradient(900px 500px at 100% 0%, var(--bg-glow2), transparent 55%);
+     background-attachment:fixed}
+header{background:var(--glass-header);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+       padding:14px 24px;font-size:18px;font-weight:bold;
        border-bottom:2px solid var(--accent);display:flex;justify-content:space-between;
        align-items:center;gap:10px;flex-wrap:wrap}
 header small{color:var(--text-muted);font-weight:normal;font-size:12px}
@@ -95,10 +125,12 @@ header .proj{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:
 header .proj select{padding:4px 8px;font-size:12px;width:auto;min-width:150px}
 main{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:14px;
      padding:14px 24px;max-width:1280px;margin:0 auto;align-items:start}
-.panel{background:var(--bg-panel);border-radius:10px;padding:16px}
+.panel{background:var(--glass-panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+       border:1px solid var(--glass-border);box-shadow:var(--glass-shadow);
+       border-radius:10px;padding:16px}
 .panel h3{margin:0 0 12px;font-size:14px;color:var(--accent)}
-.upload-box{border:1px solid var(--border);border-radius:9px;padding:10px 12px 2px;
-            margin-top:10px;background:var(--bg-input)}
+.upload-box{border:1px solid var(--glass-box-border);border-radius:9px;padding:10px 12px 2px;
+            margin-top:10px;background:var(--glass-box)}
 .upload-box h4{margin:0 0 8px;font-size:13px;color:var(--accent);font-weight:bold}
 .upload-box .ub-hint{font-size:11px;color:var(--text-muted);font-weight:normal;margin-left:4px}
 .upload-box .srcmsg{margin-top:2px;margin-bottom:8px}
@@ -106,13 +138,13 @@ select,input{width:100%;padding:7px;background:var(--bg-input);color:var(--text)
              border:1px solid var(--border-input);border-radius:6px;box-sizing:border-box;font-size:13px}
 .row{display:flex;gap:8px;margin-bottom:10px}
 button{padding:9px 16px;border:0;border-radius:7px;cursor:pointer;font-size:14px;font-weight:bold}
-.btn-run{background:var(--ok);color:#fff;width:100%}
+.btn-run{background:var(--btn-grad-y);color:#fff;width:100%;box-shadow:var(--btn-glow)}
 .btn-stop{background:var(--bad);color:#fff;width:100%}
 .btn-c{background:var(--bg-elev);color:var(--text);flex:1}
-.btn-c.y{background:var(--ok);color:#fff}
+.btn-c.y{background:var(--btn-grad-y);color:#fff;box-shadow:var(--btn-glow)}
 .btn-c.n{background:var(--bad);color:#fff}
 .btn-c.s{background:var(--btn-s);color:#fff}
-.btn-c.r{background:var(--accent);color:var(--accent-text)}
+.btn-c.r{background:var(--btn-grad-r);color:var(--accent-text);box-shadow:var(--btn-glow)}
 button:disabled{opacity:.4;cursor:not-allowed}
 /* 文件选择框: 内层"选择文件"按钮与上传按钮统一跟随主题变量(深色/浅色切换) */
 .upload-box input[type=file]{padding:2px 0;background:transparent;cursor:pointer;
@@ -125,7 +157,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .upload-box .btn-c:hover{background:var(--bg-elev2)}
 .upload-box .btn-c.r{border-color:var(--accent)}
 .upload-box .btn-c.r:hover{filter:brightness(1.08)}
-#confirm{background:var(--bg-confirm);border:1px solid var(--accent);border-radius:8px;padding:12px;
+#confirm{background:var(--glass-confirm);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+         border:1px solid var(--accent);border-radius:8px;padding:12px;
          display:none;position:fixed;top:16px;left:50%;transform:translateX(-50%);
          width:min(640px,92vw);box-sizing:border-box;z-index:300;
          box-shadow:0 8px 30px var(--shadow)}
@@ -168,8 +201,9 @@ header nav{display:flex;gap:8px;align-items:center}
 .mv-head .btn-run{width:auto}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr));
        gap:12px;margin-top:14px;align-items:start}
-.card{background:var(--bg-panel);border-radius:10px;padding:12px 14px;border:1px solid var(--border);
-      box-sizing:border-box}
+.card{background:var(--glass-panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+      border-radius:10px;padding:12px 14px;border:1px solid var(--glass-border);
+      box-shadow:var(--glass-shadow);box-sizing:border-box}
 .card h4{margin:0 0 6px;font-size:14px;color:var(--accent);display:flex;justify-content:space-between;
          align-items:center;gap:8px;flex-wrap:wrap}
 .card h4 .gname{flex:1;min-width:0;word-break:break-word}
