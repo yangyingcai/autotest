@@ -186,7 +186,7 @@ async function openModList(){
  el.innerHTML='<div class="mv-empty">加载中...</div>';
  try{
   const j=await(await api('/api/modules')).json();
-  if(!j.length){el.innerHTML='<div class="mv-empty">暂无用例, 请先在首页导入xlsx用例</div>';return;}
+  if(!j.length){el.innerHTML='<div class="mv-empty">暂无用例, 请先在「资源准备」导入xlsx用例</div>';return;}
   el.innerHTML='<div class="mlist">'+j.map(m=>
    `<a class="mlink-card" href="javascript:void(0)" onclick="openMod(this.dataset.mod)" data-mod="${esc(m.module)}">
      <span>${esc(m.module)}</span><span class="badge">${m.funcs||m.count}个功能 / ${m.count}条</span></a>`).join('')+'</div>';
@@ -200,6 +200,90 @@ function openLog(){
 function closeLog(){
  document.getElementById('logview').style.display='none';
  document.body.style.overflow='';
+}
+
+/* ---------------- 视图切换(侧栏: 工作台 / 资源准备 / 功能模块 / 报告中心) ---------------- */
+const VIEW_META={
+ home:{title:'工作台', sub:'项目概览 · 设备连接'},
+ res:{title:'资源准备', sub:'上传信号基准与测试用例'},
+ mod:{title:'功能模块', sub:'点击模块进入用例列表'},
+ report:{title:'报告中心', sub:'当前项目测试报告 · 在线阅读'}
+};
+function showView(v){
+ v=String(v||'').replace(/^#/,'');
+ if(!VIEW_META[v]) v='home';
+ document.querySelectorAll('.view').forEach(el=>el.classList.toggle('on', el.id==='view-'+v));
+ document.querySelectorAll('.snav[data-view]').forEach(a=>a.classList.toggle('act', a.dataset.view===v));
+ const t=document.getElementById('pgtitle'), s=document.getElementById('pgsub');
+ if(t) t.textContent=VIEW_META[v].title;
+ if(s) s.textContent=VIEW_META[v].sub;
+ try{ history.replaceState(null,'', v==='home' ? (location.pathname+location.search) : ('#'+v)); }catch(e){}
+ if(v==='report') loadReports();
+}
+window.addEventListener('hashchange',()=>showView(location.hash));
+
+/* ---------------- 报告中心: 列表 + 内嵌阅读(列表同 /api/reports, 报告文件走 /reports/) ---------------- */
+const RC_MODES={manual:'半自动', simulator:'全自动-模拟闭环', ocr:'全自动-OCR真机'};
+let RC_DATA=[], RC_SEL='';
+function rcFmtTime(t){
+ const m=/^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$/.exec(String(t||''));
+ return m ? (m[1]+'-'+m[2]+'-'+m[3]+' '+m[4]+':'+m[5]+':'+m[6]) : String(t||'');
+}
+function rcModeLabel(m){ return RC_MODES[m]||m||'-'; }
+function rcRender(jr){
+ RC_DATA=Array.isArray(jr)?jr:[];
+ const list=document.getElementById('rclist');
+ if(!list) return;
+ const cnt=document.getElementById('rccount');
+ if(cnt) cnt.textContent=RC_DATA.length?('最近 '+RC_DATA.length+' 份'):'';
+ if(!RC_DATA.length){
+  RC_SEL='';
+  list.innerHTML='<div class="rc-none">📭 当前项目暂无测试报告<br><span>在「功能模块」中运行用例后, 报告会自动生成并出现在这里</span></div>';
+  rcShow('');
+  return;
+ }
+ if(!RC_SEL || !RC_DATA.some(r=>r.file===RC_SEL)) RC_SEL=RC_DATA[0].file;
+ list.innerHTML=RC_DATA.map(r=>{
+  const pct=r.cases?Math.round(r.passed*100/r.cases):0;
+  const cls=(r.cases && r.passed===r.cases)?'ok':(r.passed?'warn':'bad');
+  return '<div class="rc-item'+(r.file===RC_SEL?' sel':'')+'" data-file="'+esc(r.file)+'" onclick="rcSelect(this.dataset.file)">'+
+   '<div class="rc-item-top"><span class="rc-time">'+esc(rcFmtTime(r.time))+'</span>'+
+   '<span class="rc-badge '+cls+'">'+r.passed+'/'+r.cases+' 通过</span></div>'+
+   '<div class="rc-item-meta"><span>'+esc(rcModeLabel(r.mode))+'</span><span>·</span><span>'+esc(ifaceLabel(r.iface))+'</span>'+
+   '<span class="rc-rate">通过率 '+pct+'%</span></div>'+
+  '</div>';
+ }).join('');
+ rcShow(RC_SEL);
+}
+function rcSelect(file){
+ RC_SEL=file;
+ document.querySelectorAll('#rclist .rc-item').forEach(el=>el.classList.toggle('sel', el.dataset.file===file));
+ rcShow(file);
+}
+function rcShow(file){
+ const r=RC_DATA.find(x=>x.file===file);
+ const fr=document.getElementById('rcframe'), emp=document.getElementById('rcempty');
+ const op=document.getElementById('rcopen'), xl=document.getElementById('rcxlsx'), tt=document.getElementById('rctitle');
+ if(!fr) return;
+ if(!r){
+  fr.style.display='none'; fr.setAttribute('data-src',''); fr.src='about:blank';
+  if(emp) emp.style.display='flex';
+  if(tt) tt.textContent='暂无可阅读的报告';
+  if(op) op.style.visibility='hidden';
+  if(xl) xl.style.visibility='hidden';
+  return;
+ }
+ const md=r.file.replace(/\.json$/,'.html');
+ if(emp) emp.style.display='none';
+ fr.style.display='block';
+ if(fr.getAttribute('data-src')!==md){ fr.src='/reports/'+encodeURIComponent(md); fr.setAttribute('data-src',md); }
+ if(tt) tt.innerHTML=esc(rcFmtTime(r.time))+' · '+esc(rcModeLabel(r.mode))+' · '+esc(ifaceLabel(r.iface))+
+   ' <span class="rc-tt-res">'+r.passed+'/'+r.cases+' 通过</span>';
+ if(op){ op.href='/reports/'+encodeURIComponent(md); op.style.visibility='visible'; }
+ if(xl){
+  if(r.xlsx){ xl.href='/reports/'+encodeURIComponent(r.xlsx); xl.style.visibility='visible'; }
+  else { xl.style.visibility='hidden'; }
+ }
 }
 let searchTimer=null;
 function onSearch(){clearTimeout(searchTimer);searchTimer=setTimeout(renderMod,200);}
@@ -443,6 +527,8 @@ async function poll(){
       ' | DBC: '+(d.name?(d.name+' ('+d.messages+'报文/'+d.signals+'信号)'):'未上传')+
       ' | 矩阵: '+(m.name?(m.name+' ('+m.messages+'报文/'+m.signals+'信号)'):'内置/未上传');
    }
+   const rp=document.getElementById('rcproj');
+   if(rp) rp.textContent='当前项目: '+j.project.name;
   }
   updateProjectSel(j.projects, j.project&&j.project.id, j.pinned, CUR_BUSY);
   const el=document.getElementById('log');
@@ -651,7 +737,7 @@ async function cancelQueued(runId){
   if(!j.ok) alert(j.error||'取消失败');
  }catch(e){ alert('取消失败: '+e); }
 }
-async function loadReports(){
+async function loadReports(force){
  try{
   const jr=await(await api('/api/reports')).json();
   document.querySelector('#reports tbody').innerHTML=jr.map(r=>{
@@ -660,6 +746,8 @@ async function loadReports(){
    return `<tr onclick="window.open('/reports/${md}')">
     <td>${r.time.slice(9)}</td><td>${r.passed}/${r.cases}</td>
     <td>${r.mode}</td><td>${r.iface}</td><td>${x}</td></tr>`}).join('');
+  if(force){ const fr=document.getElementById('rcframe'); if(fr) fr.removeAttribute('data-src'); }
+  rcRender(jr);
  }catch(e){}
 }
 async function doConnect(){
@@ -786,9 +874,9 @@ async function doImport(){
     (j.auto_no_converted?`, 自动化=否 ${j.auto_no_converted}条也已转换`:'')+`) |`+
     ` 自动操作<b>${j.total_auto_ops}</b> / 人工点<b>${j.total_manual_points}</b>`+
     (j.archived&&j.archived.length?` | 归档旧快照${j.archived.length}份`:'')+`<br>`+
-    ` 已解析<b>${mods.length}</b>个模块: ${modList} ...→ 点击顶部"全部功能"查看并运行`;
+    ` 已解析<b>${mods.length}</b>个模块: ${modList} ...→ 点击左侧「功能模块」查看并运行`;
    if(j.hidden_modules && j.hidden_modules.length){
-    msg.innerHTML += `<div class="warn" style="margin-top:6px">⚠ 当前项目「${esc(j.project?j.project.name:'')}」的模块白名单不包含: <b>${esc(j.hidden_modules.join(', '))}</b>，顶部"仪表功能"不会显示这些模块。<br>如导入的是其它项目用例：请点顶部 <b>＋</b> 新建该项目 → 先"上传DBC"和"上传CAN矩阵" → 再导入xlsx用例。</div>`;
+    msg.innerHTML += `<div class="warn" style="margin-top:6px">⚠ 当前项目「${esc(j.project?j.project.name:'')}」的模块白名单不包含: <b>${esc(j.hidden_modules.join(', '))}</b>，左侧「功能模块」不会显示这些模块。<br>如导入的是其它项目用例：请点顶部 <b>＋</b> 新建该项目 → 先"上传DBC"和"上传CAN矩阵" → 再导入xlsx用例。</div>`;
    }
    renderPrecheck(j.precheck);
    loadReports(); loadModules();
@@ -814,7 +902,7 @@ async function loadModules(){
   const sig=j.map(m=>m.module+':'+m.count+':'+m.funcs).join('|');
   if(sig===modSig) return;
   modSig=sig;
-  if(!j.length){fn.innerHTML='<span class="lbl">仪表功能: 暂无用例, 请先在首页导入xlsx用例</span>';return;}
+  if(!j.length){fn.innerHTML='<span class="lbl">功能模块: 暂无用例, 请先在「资源准备」导入xlsx用例</span>';return;}
   fn.innerHTML='<span class="lbl">仪表功能:</span>'+j.map(m=>
    `<a class="nav-btn" href="javascript:void(0)" title="${esc(m.module)} — ${m.funcs}个功能 / ${m.count}条用例"
       onclick="openMod(this.dataset.mod)" data-mod="${esc(m.module)}">${esc(m.module)} <span class="modcnt">(${m.funcs})</span></a>`).join('');
@@ -825,7 +913,7 @@ setInterval(poll,1000);setInterval(loadReports,15000);setInterval(loadModules,15
 window.addEventListener('resize',()=>{const c=document.getElementById('confirm'); const p=document.getElementById('q'); if(c&&c.style.display==='block') drawConfirmConnector(p.textContent, c.querySelector('#ctag').textContent.includes('用例级'));});
 document.addEventListener('scroll',()=>{const c=document.getElementById('confirm'); const p=document.getElementById('q'); if(c&&c.style.display==='block'){const mv=document.getElementById('modview'); if(mv&&mv.style.display==='block'){const cid=_extractConfirmCaseId(p.textContent); const card=document.querySelector(`.card.case-card[data-case-id="${CSS.escape(cid)}"]`); if(card){const svg=document.getElementById('connsvg'); if(svg) _paintConnector(c, card, svg, cid, c.querySelector('#ctag').textContent.includes('用例级'));}}}}, true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();loadModules();}});
-poll();loadReports();loadModules();
+poll();loadReports();loadModules();showView(location.hash);
 /* ---------------- 关闭平台(停止服务, 等同关闭控制台窗口) ---------------- */
 async function shutdownPlatform(){
  if(CUR_BUSY && !confirm('当前有测试正在运行/等待判定。\n关闭平台将停止测试并释放CAN设备，确定关闭吗?')) return;
