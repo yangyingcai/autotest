@@ -4,200 +4,251 @@
 <script>try{var _t=localStorage.getItem('ic_theme')||'dark';document.documentElement.setAttribute('data-theme',_t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
 <link rel="stylesheet" href="/app.css">
 </head><body>
-<header>IC_AUTOTEST 自动化测试平台 <span id="state">-</span>
- <nav>
-  <span class="proj">项目
-   <select id="projectsel" onchange="switchProject(this.value)"></select>
-   <button class="nav-btn" onclick="createProject()" title="新建项目档案">＋</button></span>
-  <a class="nav-btn" href="javascript:void(0)" onclick="openModList()">📋 全部功能 <span id="nmod"></span></a>
-  <a class="nav-btn" href="javascript:void(0)" onclick="openLog()">📜 运行日志</a>
-  <button class="nav-btn" id="themebtn" onclick="toggleTheme()" title="切换浅色/深色主题">🌙 深色</button>
-  <button class="nav-btn" onclick="shutdownPlatform()" title="停止服务并退出平台(等同关闭控制台窗口)">⏻ 关闭平台</button>
- </nav>
- <small>徐工座舱IC · ZLG CAN · 信号模拟 + 人工判定</small></header>
-<div id="alert" class="alert" style="display:none"></div>
-<div class="funcnav" id="funcnav"><span class="lbl">仪表功能:</span>
- <span class="lbl" id="funcnav-tip">加载中...</span></div>
-<main>
- <div class="panel">
-  <div id="srcinfo">当前项目: -</div>
-  <div class="upload-box">
-   <h4>📄 DBC 文件上传 <span class="ub-hint">(.dbc — 信号比对基准)</span></h4>
-   <div class="row"><input type="file" id="dbc" accept=".dbc"></div>
-   <div class="row"><button class="btn-c" style="width:100%" onclick="doDbc()">📄 上传DBC(信号比对基准)</button></div>
-   <div id="dbcmsg" class="srcmsg">未上传DBC — 导入xlsx后自动做信号交叉验证</div>
+<div class="app">
+ <aside class="sidebar">
+  <div class="brand"><div class="logo">IC</div>
+   <div><div class="bn">IC_AUTOTEST</div><div class="bs">座舱IC 自动化测试平台</div></div></div>
+  <div class="side-sect">导航</div>
+  <a class="snav act" href="javascript:void(0)" onclick="closeMod();closeLog()"><span class="ni">🏠</span><span>工作台</span></a>
+  <a class="snav" href="javascript:void(0)" onclick="openModList()"><span class="ni">🧩</span><span>全部功能</span><b class="nb" id="nmod"></b></a>
+  <a class="snav" href="javascript:void(0)" onclick="openLog()"><span class="ni">📜</span><span>运行日志</span></a>
+  <div class="side-sect">扩展 <span class="tagp">预留</span></div>
+  <a class="snav dis" href="javascript:void(0)" title="后续扩展位置"><span class="ni">📊</span><span>报告中心</span><span class="tagp">待扩展</span></a>
+  <a class="snav dis" href="javascript:void(0)" title="后续扩展位置"><span class="ni">📷</span><span>视觉采集</span><span class="tagp">待扩展</span></a>
+  <a class="snav dis" href="javascript:void(0)" title="后续扩展位置"><span class="ni">⚙️</span><span>系统设置</span><span class="tagp">待扩展</span></a>
+  <div class="side-sp"></div>
+  <button class="sbtn" id="themebtn" onclick="toggleTheme()" title="切换浅色/深色主题">🌙 深色</button>
+  <button class="sbtn n" onclick="shutdownPlatform()" title="停止服务并退出平台(等同关闭控制台窗口)">⏻ 关闭平台</button>
+  <div class="side-foot">徐工座舱IC · ZLG CAN<br>信号模拟 + 人工判定</div>
+ </aside>
+
+ <main class="workspace">
+  <div class="topbar">
+   <div class="pg">工作台<small>项目概览 · 资源导入 · 设备连接</small></div>
+   <div class="tp"></div>
+   <div class="proj">项目
+    <select id="projectsel" onchange="switchProject(this.value)"></select>
+    <button class="topbtn" onclick="createProject()" title="新建项目档案">＋ 新建</button>
+   </div>
+   <span id="state" class="topstate">-</span>
   </div>
-  <div class="upload-box">
-   <h4>📊 CAN 矩阵上传 <span class="ub-hint">(.xlsx 自动识别表头 / .json)</span></h4>
-   <div class="row"><input type="file" id="matrix" accept=".json,.xlsx"></div>
-   <div class="row"><button class="btn-c" style="width:100%" onclick="doMatrix()">📊 上传CAN矩阵(.json/.xlsx)</button></div>
-   <div id="matrixmsg" class="srcmsg"></div>
+
+  <div class="content">
+   <div id="alert" class="alert" style="display:none"></div>
+
+   <!-- 项目概览 -->
+   <div class="hero">
+    <div class="hl">
+     <div class="ht">📁 当前项目 <span class="tagp">DBC · CAN矩阵 · 用例</span></div>
+     <div id="srcinfo">当前项目: -</div>
+    </div>
+   </div>
+
+   <!-- ① 资源准备 -->
+   <div class="sec-head"><span class="step">1</span><span class="st">资源准备</span><span class="sd">上传信号基准与测试用例</span></div>
+   <div class="res-grid">
+    <div class="upload-box">
+     <h4>📄 DBC 文件上传 <span class="ub-hint">(.dbc — 信号比对基准)</span></h4>
+     <div class="row"><input type="file" id="dbc" accept=".dbc"></div>
+     <div class="row"><button class="btn-c y" onclick="doDbc()">📄 上传DBC(信号比对基准)</button></div>
+     <div id="dbcmsg" class="srcmsg">未上传DBC — 导入xlsx后自动做信号交叉验证</div>
+    </div>
+    <div class="upload-box">
+     <h4>📊 CAN 矩阵上传 <span class="ub-hint">(.xlsx 自动识别表头 / .json)</span></h4>
+     <div class="row"><input type="file" id="matrix" accept=".json,.xlsx"></div>
+     <div class="row"><button class="btn-c y" onclick="doMatrix()">📊 上传CAN矩阵(.json/.xlsx)</button></div>
+     <div id="matrixmsg" class="srcmsg"></div>
+    </div>
+    <div class="upload-box">
+     <h4>📂 测试用例导入 <span class="ub-hint">(.xlsx 多sheet → 自动生成用例)</span></h4>
+     <div class="row"><input type="file" id="xlsx" accept=".xlsx"></div>
+     <div class="row"><button class="btn-c y r" id="impbtn" onclick="doImport()">📂 导入xlsx用例</button></div>
+     <div id="impmsg">导入后自动解析模块并生成 cases/imported_*.yaml</div>
+     <div id="precheck"></div>
+    </div>
+   </div>
+   <div class="res-row2">
+    <div class="upload-box" id="udsbox">
+     <h4>🛠 UDS 配置字下发 <span class="ub-hint">(诊断调查表自动生成DID · .zuds 导入/导出)</span></h4>
+     <div class="row uds-line">
+      <input type="file" id="uds_survey" accept=".xlsx">
+      <button class="btn-c y" onclick="doUdsSurvey()">📄 上传诊断调查表(生成配置字DID)</button>
+     </div>
+     <div class="row uds-line">
+      <input type="file" id="uds_file" accept=".zuds,.json">
+      <button class="btn-c" onclick="doUdsImport()">📥 导入.zuds</button>
+      <button class="btn-c" onclick="doUdsExport()">📤 导出.zuds</button>
+     </div>
+     <div id="udsmsg" class="srcmsg">尚未加载配置字: 请上传诊断调查表(.xlsx)或导入.zuds文件</div>
+     <div class="row uds-act">
+      <button class="btn-c y" onclick="doUdsSend()" title="通过已连接的CAN通道发送UDS 0x2E写入配置字(需先连接CAN)">📨 下发配置字</button>
+      <div id="udsstate" class="canstate">○ 未下发</div>
+     </div>
+    </div>
+    <div class="uds-list-card">
+     <div class="card-hd"><div class="t">🗂 配置字清单</div><span class="ub-hint">勾选启用 · 选择值 · 点击「下发配置字」写入</span></div>
+     <div id="udslist" class="uds-list"></div>
+     <div class="uds-empty">尚未加载配置字 — 上传诊断调查表或导入 .zuds 后在此列出</div>
+    </div>
+   </div>
+
+   <!-- ② 运行配置 -->
+   <div class="sec-head"><span class="step">2</span><span class="st">运行配置</span><span class="sd">连接 CAN 接口与 IGN 电源</span></div>
+   <div class="cfg-grid">
+    <div class="cfg-card">
+     <div class="card-hd"><div class="t">🔌 CAN 接口</div></div>
+     <div class="row">
+      <div style="flex:1.6"><label class="fld">CAN接口</label>
+       <select id="iface" onchange="syncCanUi()"><option value="zlg">zlg (USBCANFD-200U)</option>
+        <option value="zlg_2eu">zlg (USBCAN-2E-U)</option>
+        <option value="zlg_usbcan2">zlg (USBCAN2)</option>
+        <option value="virtual">virtual (无硬件)</option></select></div>
+      <div style="width:110px"><label class="fld">协议</label>
+       <select id="protocol" onchange="syncCanUi()">
+        <option value="can">CAN</option>
+        <option value="canfd">CAN FD</option>
+       </select></div>
+      <div style="width:72px"><label class="fld">通道</label><input id="ch" value="0"></div></div>
+     <div class="row">
+      <div style="flex:1.5"><label class="fld">仲裁域波特率</label>
+       <select id="bitrate" onchange="syncCanUi()">
+        <option value="1000000">1 Mbps 80%</option>
+        <option value="800000">800 kbps 80%</option>
+        <option value="500000" selected>500 kbps 80%</option>
+        <option value="250000">250 kbps 80%</option>
+        <option value="125000">125 kbps 80%</option>
+        <option value="100000">100 kbps 80%</option>
+        <option value="50000">50 kbps 80%</option>
+        <option value="custom">自定义…</option>
+       </select>
+       <span id="abit_custom_wrap" style="display:none">
+        <input id="abit_custom" type="number" min="1" value="500" style="width:72px" oninput="syncCanUi()"> kbps</span></div>
+      <div style="width:96px"><label class="fld">采样点%</label><input id="abit_sample" type="number" min="1" max="100" step="0.1" list="sp_list" value="80" oninput="syncCanUi()"></div>
+      <div style="width:116px" id="dev_index_box"><label class="fld">ZLG设备号</label>
+       <select id="dev_index" onchange="syncCanUi()" title="同型号多台USBCANFD时选择: 0=第1台, 1=第2台(如空闲的另一台)">
+        <option value="0" selected>0 第1台</option>
+        <option value="1">1 第2台</option>
+        <option value="2">2 第3台</option>
+        <option value="3">3 第4台</option>
+       </select></div></div>
+     <details id="canadv" class="canadv">
+      <summary>高级参数（CANFD 标准 / 加速 / 数据域） <span id="canadvsum"></span></summary>
+      <div class="row"><div style="flex:1"><label class="fld">CANFD标准</label>
+        <select id="canfd_std" onchange="onCanfdFieldChange()">
+         <option value="iso">CAN FD ISO</option>
+         <option value="noniso">CAN FD 非ISO</option>
+        </select></div>
+       <div style="flex:1"><label class="fld">CANFD加速(BRS)</label>
+        <select id="brs" onchange="onCanfdFieldChange()">
+         <option value="1">是(数据域加速)</option>
+         <option value="0">否(数据域=仲裁域)</option>
+        </select></div></div>
+      <div class="row"><div style="flex:1"><label class="fld">数据域波特率</label>
+        <select id="dbitrate" onchange="onCanfdFieldChange()">
+         <option value="500000">500 kbps 80%</option>
+         <option value="1000000">1 Mbps 80%</option>
+         <option value="2000000" selected>2 Mbps 80%</option>
+         <option value="3000000">3 Mbps 80%</option>
+         <option value="4000000">4 Mbps 80%</option>
+         <option value="5000000">5 Mbps 80%</option>
+         <option value="custom">自定义…</option>
+        </select>
+        <span id="dbit_custom_wrap" style="display:none">
+         <input id="dbit_custom" type="number" min="1" value="2000" style="width:72px" oninput="syncCanUi()"> kbps</span></div>
+       <div style="width:96px"><label class="fld">采样点%</label><input id="dbit_sample" type="number" min="1" max="100" step="0.1" list="sp_list" value="80" onchange="onCanfdFieldChange()"></div></div>
+     </details>
+     <datalist id="sp_list">
+      <option value="70"></option>
+      <option value="75"></option>
+      <option value="80"></option>
+      <option value="85"></option>
+      <option value="87.5"></option>
+      <option value="90"></option>
+     </datalist>
+     <div id="cansummary" class="cansummary"></div>
+     <div class="row"><div style="flex:1"><label class="fld">模式</label>
+      <select id="mode"><option value="manual">半自动(信号模拟+人工判定)</option>
+       <option value="simulator">全自动-模拟闭环</option>
+       <option value="ocr">全自动-OCR真机</option></select></div></div>
+     <div class="row"><button class="btn-run" id="canconn" onclick="doConnect()">🔌 连接</button>
+      <button class="btn-stop" id="candisc" onclick="doDisconnect()">⏻ 断开</button></div>
+     <div id="canstate" class="canstate">○ CAN 未连接</div>
+     <div id="queue"></div>
+    </div>
+
+    <div class="ignbox" id="ignbox">
+     <h4>IGN 电源 (KL15) 串口继电器 <span class="ub-hint">IG ON 上电 / IG OFF 下电</span></h4>
+     <div class="row">
+      <div style="flex:1"><label class="fld">串口</label>
+       <select id="ign_port" onchange="onIgnFieldChange()"><option value="auto">自动探测 (auto)</option></select></div>
+      <button class="btn-c ignrbtn" style="align-self:flex-end" onclick="refreshIgnPorts()" title="刷新串口列表">⟳</button>
+      <div style="width:92px"><label class="fld">波特率</label><input id="ign_baud" value="9600" oninput="onIgnFieldChange()"></div>
+     </div>
+     <div class="row">
+      <button class="btn-c y" id="ignconn" onclick="ignConnect()" title="打开串口继电器(按上方串口/波特率)">🔌 连接</button>
+      <button class="btn-c n" id="igndisc" onclick="ignDisconnect()" title="关闭串口继电器(释放串口)">⏻ 断开</button>
+     </div>
+     <div class="row">
+      <div style="flex:1"><label class="fld">KL15 通道</label>
+       <select id="ign_ch" onchange="onIgnFieldChange()">
+        <option value="1">继电器1</option>
+        <option value="2">继电器2</option>
+       </select></div>
+     </div>
+     <div class="ignhdr">
+      <div class="ignrlbl"></div>
+      <div class="igncol">开指令</div>
+      <div class="igncol">关指令</div>
+      <div class="ignbtncol"></div>
+     </div>
+     <div class="row ignrow">
+      <div class="ignrlbl">继电器1</div>
+      <input id="ign_c1_on" class="igninp" placeholder="A11T" oninput="onIgnFieldChange()">
+      <input id="ign_c1_off" class="igninp" placeholder="A10T" oninput="onIgnFieldChange()">
+      <button class="btn-c y ignrbtn" onclick="ignRelay(1,true)" title="继电器1 开 (A11T)">开</button>
+      <button class="btn-c n ignrbtn" onclick="ignRelay(1,false)" title="继电器1 关 (A10T)">关</button>
+     </div>
+     <div class="row ignrow">
+      <div class="ignrlbl">继电器2</div>
+      <input id="ign_c2_on" class="igninp" placeholder="A21T" oninput="onIgnFieldChange()">
+      <input id="ign_c2_off" class="igninp" placeholder="A20T" oninput="onIgnFieldChange()">
+      <button class="btn-c y ignrbtn" onclick="ignRelay(2,true)" title="继电器2 开 (A21T)">开</button>
+      <button class="btn-c n ignrbtn" onclick="ignRelay(2,false)" title="继电器2 关 (A20T)">关</button>
+     </div>
+     <div class="row">
+      <button class="btn-c" onclick="ignProbe()">🔍 检测继电器</button>
+      <button class="btn-c y" onclick="ignSet(true)">🔌 IG ON</button>
+      <button class="btn-c n" onclick="ignSet(false)">⏻ IG OFF</button>
+      <button class="btn-c s" onclick="saveIgnCfg()" title="保存到 config/can_config.yaml (测试运行时使用)">💾 保存</button>
+     </div>
+     <div id="ignstate" class="canstate">○ IGN 继电器未检测</div>
+    </div>
+   </div>
+
+   <!-- ③ 功能模块 -->
+   <div class="sec-head"><span class="step">3</span><span class="st">功能模块</span><span class="sd">点击进入模块用例列表</span><span class="sp"></span><a class="sl" href="javascript:void(0)" onclick="openModList()">查看全部功能 →</a></div>
+   <div class="funcnav" id="funcnav"><span class="lbl" id="funcnav-tip">仪表功能: 加载中...</span></div>
   </div>
-  <div class="upload-box">
-   <h4>📂 测试用例导入 <span class="ub-hint">(.xlsx 多sheet → 自动生成用例)</span></h4>
-   <div class="row"><input type="file" id="xlsx" accept=".xlsx"></div>
-   <div class="row"><button class="btn-c r" id="impbtn" style="width:100%" onclick="doImport()">📂 导入xlsx用例</button></div>
-   <div id="impmsg">导入后自动解析模块并生成 cases/imported_*.yaml</div>
-   <div id="precheck"></div>
-  </div>
-  <div class="upload-box" id="udsbox">
-   <h4>🛠 UDS 配置字下发 <span class="ub-hint">(诊断调查表自动生成DID · .zuds 导入/导出)</span></h4>
-   <div class="row"><input type="file" id="uds_survey" accept=".xlsx"></div>
-   <div class="row"><button class="btn-c" style="width:100%" onclick="doUdsSurvey()">📄 上传诊断调查表(生成配置字DID)</button></div>
-   <div class="row"><input type="file" id="uds_file" accept=".zuds,.json"></div>
-   <div class="row">
-    <button class="btn-c" style="flex:1" onclick="doUdsImport()">📥 导入.zuds</button>
-    <button class="btn-c" style="flex:1" onclick="doUdsExport()">📤 导出.zuds</button>
-   </div>
-   <div id="udsmsg" class="srcmsg">尚未加载配置字: 请上传诊断调查表(.xlsx)或导入.zuds文件</div>
-   <div id="udslist" class="uds-list"></div>
-   <div class="row">
-    <button class="btn-c y" style="flex:1" onclick="doUdsSend()" title="通过已连接的CAN通道发送UDS 0x2E写入配置字(需先连接CAN)">📨 下发配置字</button>
-   </div>
-   <div id="udsstate" class="canstate">○ 未下发</div>
-  </div>
- </div>
- <div class="panel">
-  <h3>运行配置</h3>
-  <div class="row"><div style="flex:1">CAN接口
-    <select id="iface" onchange="syncCanUi()"><option value="zlg">zlg (USBCANFD-200U)</option>
-    <option value="zlg_2eu">zlg (USBCAN-2E-U)</option>
-    <option value="zlg_usbcan2">zlg (USBCAN2)</option>
-    <option value="virtual">virtual (无硬件)</option></select></div>
-   <div style="width:130px">协议
-    <select id="protocol" onchange="syncCanUi()">
-     <option value="can">CAN</option>
-     <option value="canfd">CAN FD</option>
-    </select></div>
-   <div style="width:80px">通道<input id="ch" value="0"></div></div>
-  <div class="row"><div style="flex:1">仲裁域波特率
-    <select id="bitrate" onchange="syncCanUi()">
-     <option value="1000000">1 Mbps 80%</option>
-     <option value="800000">800 kbps 80%</option>
-     <option value="500000" selected>500 kbps 80%</option>
-     <option value="250000">250 kbps 80%</option>
-     <option value="125000">125 kbps 80%</option>
-     <option value="100000">100 kbps 80%</option>
-     <option value="50000">50 kbps 80%</option>
-     <option value="custom">自定义…</option>
-    </select>
-    <span id="abit_custom_wrap" style="display:none">
-     <input id="abit_custom" type="number" min="1" value="500" style="width:72px" oninput="syncCanUi()"> kbps</span></div>
-   <div style="width:110px">采样点%<input id="abit_sample" type="number" min="1" max="100" step="0.1" list="sp_list" value="80" oninput="syncCanUi()"></div>
-   <div style="width:112px" id="dev_index_box">ZLG设备号
-    <select id="dev_index" onchange="syncCanUi()" title="同型号多台USBCANFD时选择: 0=第1台, 1=第2台(如空闲的另一台)">
-     <option value="0" selected>0 第1台</option>
-     <option value="1">1 第2台</option>
-     <option value="2">2 第3台</option>
-     <option value="3">3 第4台</option>
-    </select></div></div>
-  <details id="canadv" class="canadv">
-   <summary>高级参数（CANFD 标准 / 加速 / 数据域） <span id="canadvsum"></span></summary>
-   <div class="row"><div style="flex:1">CANFD标准
-     <select id="canfd_std" onchange="onCanfdFieldChange()">
-      <option value="iso">CAN FD ISO</option>
-      <option value="noniso">CAN FD 非ISO</option>
-     </select></div>
-    <div style="flex:1">CANFD加速(BRS)
-     <select id="brs" onchange="onCanfdFieldChange()">
-      <option value="1">是(数据域加速)</option>
-      <option value="0">否(数据域=仲裁域)</option>
-     </select></div></div>
-   <div class="row"><div style="flex:1">数据域波特率
-     <select id="dbitrate" onchange="onCanfdFieldChange()">
-      <option value="500000">500 kbps 80%</option>
-      <option value="1000000">1 Mbps 80%</option>
-      <option value="2000000" selected>2 Mbps 80%</option>
-      <option value="3000000">3 Mbps 80%</option>
-      <option value="4000000">4 Mbps 80%</option>
-      <option value="5000000">5 Mbps 80%</option>
-      <option value="custom">自定义…</option>
-     </select>
-     <span id="dbit_custom_wrap" style="display:none">
-      <input id="dbit_custom" type="number" min="1" value="2000" style="width:72px" oninput="syncCanUi()"> kbps</span></div>
-    <div style="width:110px">采样点%<input id="dbit_sample" type="number" min="1" max="100" step="0.1" list="sp_list" value="80" onchange="onCanfdFieldChange()"></div></div>
-  </details>
-  <datalist id="sp_list">
-   <option value="70"></option>
-   <option value="75"></option>
-   <option value="80"></option>
-   <option value="85"></option>
-   <option value="87.5"></option>
-   <option value="90"></option>
-  </datalist>
-  <div id="cansummary" class="cansummary"></div>
-  <div class="row"><div style="flex:1">模式
-   <select id="mode"><option value="manual">半自动(信号模拟+人工判定)</option>
-    <option value="simulator">全自动-模拟闭环</option>
-    <option value="ocr">全自动-OCR真机</option></select></div></div>
-  <div class="row"><button class="btn-run" id="canconn" onclick="doConnect()">🔌 连接</button>
-   <button class="btn-stop" id="candisc" onclick="doDisconnect()">⏻ 断开</button></div>
-  <div id="canstate" class="canstate">○ CAN 未连接</div>
-  <div class="ignbox" id="ignbox">
-   <h4>IGN 电源 (KL15) 串口继电器 <span class="ub-hint">IG ON 上电 / IG OFF 下电</span></h4>
-   <div class="row">
-    <div style="flex:1">串口 <select id="ign_port" onchange="onIgnFieldChange()"><option value="auto">自动探测 (auto)</option></select></div>
-    <button class="btn-c ignrbtn" style="align-self:flex-end" onclick="refreshIgnPorts()" title="刷新串口列表">⟳</button>
-    <div style="width:92px">波特率<input id="ign_baud" value="9600" oninput="onIgnFieldChange()"></div>
-   </div>
-   <div class="row">
-    <button class="btn-c y" id="ignconn" onclick="ignConnect()" title="打开串口继电器(按上方串口/波特率)">🔌 连接</button>
-    <button class="btn-c n" id="igndisc" onclick="ignDisconnect()" title="关闭串口继电器(释放串口)">⏻ 断开</button>
-   </div>
-   <div class="row">
-    <div style="flex:1">KL15 通道
-     <select id="ign_ch" onchange="onIgnFieldChange()">
-      <option value="1">继电器1</option>
-      <option value="2">继电器2</option>
-     </select></div>
-   </div>
-   <div class="ignhdr">
-    <div class="ignrlbl"></div>
-    <div class="igncol">开指令</div>
-    <div class="igncol">关指令</div>
-    <div class="ignbtncol"></div>
-   </div>
-   <div class="row ignrow">
-    <div class="ignrlbl">继电器1</div>
-    <input id="ign_c1_on" class="igninp" placeholder="A11T" oninput="onIgnFieldChange()">
-    <input id="ign_c1_off" class="igninp" placeholder="A10T" oninput="onIgnFieldChange()">
-    <button class="btn-c y ignrbtn" onclick="ignRelay(1,true)" title="继电器1 开 (A11T)">开</button>
-    <button class="btn-c n ignrbtn" onclick="ignRelay(1,false)" title="继电器1 关 (A10T)">关</button>
-   </div>
-   <div class="row ignrow">
-    <div class="ignrlbl">继电器2</div>
-    <input id="ign_c2_on" class="igninp" placeholder="A21T" oninput="onIgnFieldChange()">
-    <input id="ign_c2_off" class="igninp" placeholder="A20T" oninput="onIgnFieldChange()">
-    <button class="btn-c y ignrbtn" onclick="ignRelay(2,true)" title="继电器2 开 (A21T)">开</button>
-    <button class="btn-c n ignrbtn" onclick="ignRelay(2,false)" title="继电器2 关 (A20T)">关</button>
-   </div>
-   <div class="row">
-    <button class="btn-c" onclick="ignProbe()">🔍 检测继电器</button>
-    <button class="btn-c y" onclick="ignSet(true)">🔌 IG ON</button>
-    <button class="btn-c n" onclick="ignSet(false)">⏻ IG OFF</button>
-    <button class="btn-c s" onclick="saveIgnCfg()" title="保存到 config/can_config.yaml (测试运行时使用)">💾 保存</button>
-   </div>
-   <div id="ignstate" class="canstate">○ IGN 继电器未检测</div>
-  </div>
-  <div id="queue"></div>
-  <div id="confirm">
-    <div class="tag" id="ctag"></div>
-    <div class="q" id="q">?</div>
-    <div class="row" id="btns-step"><button class="btn-c y" onclick="doAns('y')">✓ 符合</button>
-     <button class="btn-c n" onclick="doAns('n')">✗ 不符合</button>
-     <button class="btn-c s" onclick="doAns('s')">→ 跳过</button></div>
-    <div class="row" id="btns-case" style="display:none">
-     <button class="btn-c y" onclick="doAns('p')">✓ 通过(下一条)</button>
-     <button class="btn-c n" onclick="doAns('f')">✗ 失败(下一条)</button>
-     <button class="btn-c r" onclick="doAns('r')">↻ 重试本条</button>
-     <button class="btn-c s" onclick="doAns('s')">■ 停止测试</button></div>
-    <div class="row" id="btns-uds" style="display:none">
-     <button class="btn-c y" onclick="doAns('y')">✓ 下发配置字并继续</button>
-     <button class="btn-c n" onclick="doAns('n')">→ 跳过不下发</button>
-     <button class="btn-c s" onclick="doAns('s')">■ 停止测试</button></div>
-  </div>
- </div>
-</main>
+ </main>
+</div>
+
+<div id="confirm">
+ <div class="tag" id="ctag"></div>
+ <div class="q" id="q">?</div>
+ <div class="row" id="btns-step"><button class="btn-c y" onclick="doAns('y')">✓ 符合</button>
+  <button class="btn-c n" onclick="doAns('n')">✗ 不符合</button>
+  <button class="btn-c s" onclick="doAns('s')">→ 跳过</button></div>
+ <div class="row" id="btns-case" style="display:none">
+  <button class="btn-c y" onclick="doAns('p')">✓ 通过(下一条)</button>
+  <button class="btn-c n" onclick="doAns('f')">✗ 失败(下一条)</button>
+  <button class="btn-c r" onclick="doAns('r')">↻ 重试本条</button>
+  <button class="btn-c s" onclick="doAns('s')">■ 停止测试</button></div>
+ <div class="row" id="btns-uds" style="display:none">
+  <button class="btn-c y" onclick="doAns('y')">✓ 下发配置字并继续</button>
+  <button class="btn-c n" onclick="doAns('n')">→ 跳过不下发</button>
+  <button class="btn-c s" onclick="doAns('s')">■ 停止测试</button></div>
+</div>
+
 <div id="modview">
  <div class="mv-head">
   <button class="btn-c" style="flex:none" onclick="closeMod()">← 返回</button>
