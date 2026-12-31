@@ -166,7 +166,7 @@ function toast(msg, cls, opts){
   }
   if(_toastTimer) clearTimeout(_toastTimer);
   const ms=(opts&&opts.ms)||((opts&&opts.btn)?6000:2600);
-  _toastTimer=setTimeout(()=>{ try{ t.classList.remove('on'); }catch(e){} }, ms);
+  _toastTimer=setTimeout(()=>{ try{ t.className='ptoast'; t.innerHTML=''; }catch(e){} }, ms);
  }
 }
 

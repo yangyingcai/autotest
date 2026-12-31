@@ -31,7 +31,8 @@
 .ptoast .ptoast-btn{pointer-events:auto;margin-left:10px;height:22px;padding:0 9px;font-size:11.5px;
   border-radius:5px;cursor:pointer;background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border);vertical-align:middle}
 .ptoast .ptoast-btn:hover{background:var(--btn-bg-hover)}
-.ptoast.hasbtn{pointer-events:auto}
+/* 仅当 toast 可见(.on)且带按钮时才接收鼠标事件; 隐藏后不得挡住下方按钮 */
+.ptoast.on.hasbtn{pointer-events:auto}
 
 /* 面板顶栏: 与工作台共用的 CAN 连接状态 */
 .pcan{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;
