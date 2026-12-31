@@ -231,6 +231,53 @@ class TestPanelStore(unittest.TestCase):
         self.assertEqual(len(saved2["pages"][0]["controls"][0]["bindings"]),
                          ps.MAX_BINDINGS)
 
+    def test_value_map_multivalue_blink_image(self):
+        """值表(valueMap)多值/闪烁/多状态图规范化(档1)"""
+        doc = ps.default_panel(self.prof, "值表")
+        doc["pages"][0]["controls"].append({
+            "id": "led1", "type": "led", "x": 10, "y": 10,
+            "props": {"valueMap": [
+                {"value": 4, "label": "报警", "on": True, "color": "#e06c6c"},
+                {"values": [2, 3], "label": "提醒", "on": True, "color": "#f0c063"},
+                {"value": "5", "label": "严重", "on": True, "blink": True},
+                {"value": "2-4", "label": "范围", "on": True},   # 范围写法展开
+            ]}})
+        doc["pages"][0]["controls"].append({
+            "id": "img1", "type": "image", "x": 10, "y": 60,
+            "props": {"src": "/a.png", "valueMap": [
+                {"value": 1, "src": "/b.png"}, {"value": 2, "label": "二", "src": "/c.png"}]}})
+        doc["pages"][0]["controls"].append({
+            "id": "tr1", "type": "trigger", "x": 10, "y": 120,
+            "props": {"sequence": [4, 5], "interval_ms": 500}})
+        saved = ps.save_panel(self.prof, doc)
+        cs = {c["id"]: c for c in saved["pages"][0]["controls"]}
+        vm = cs["led1"]["props"]["valueMap"]
+        self.assertEqual(vm[0]["value"], 4.0)
+        self.assertEqual(vm[0]["label"], "报警")
+        self.assertTrue(vm[0]["on"])
+        self.assertEqual(vm[0]["color"], "#e06c6c")
+        # values 数组 → value + values
+        self.assertEqual(vm[1]["value"], 2.0)
+        self.assertEqual(vm[1]["values"], [3.0])
+        # 字符串值 + blink
+        self.assertEqual(vm[2]["value"], 5.0)
+        self.assertTrue(vm[2]["blink"])
+        # 范围 "2-4" → 2,3,4
+        self.assertEqual(vm[3]["value"], 2.0)
+        self.assertEqual(vm[3]["values"], [3.0, 4.0])
+        # 图片多状态图 src
+        im = cs["img1"]["props"]["valueMap"]
+        self.assertEqual(im[0]["src"], "/b.png")
+        self.assertEqual(im[1]["src"], "/c.png")
+        self.assertEqual(cs["img1"]["props"]["src"], "/a.png")
+        # 序列触发 props 保留
+        self.assertEqual(cs["tr1"]["props"]["sequence"], [4, 5])
+        self.assertEqual(cs["tr1"]["props"]["interval_ms"], 500)
+        # 非法的 valueMap 条目被丢弃
+        bad = ps.normalize_value_map([{"label": "无值"}, {"value": "abc"}, {"value": 1}])
+        self.assertEqual(len(bad), 1)
+        self.assertEqual(bad[0]["value"], 1.0)
+
     def test_binding_label_note(self):
         """信号备注(中文/英文)随绑定保存; 空备注不输出; 超长截断为 60 字"""
         doc = ps.default_panel(self.prof, "备注")

@@ -141,6 +141,9 @@
 .pctl.v-led .leddot{width:70%;height:70%;border-radius:50%;background:#4a5568;transition:background .12s,box-shadow .12s}
 .pctl.v-led.on .leddot{background:var(--ledc, #6fd99a);box-shadow:0 0 10px var(--ledc, #6fd99a)}
 .pctl.v-led.android .leddot,.pctl.v-led.square{border-radius:5px}
+/* 闪烁(LED 值表条目 blink:true): 呼吸灯动画 */
+@keyframes pctl-led-blink{0%,100%{opacity:1}50%{opacity:.18}}
+.pctl.v-led.on.blink .leddot{animation:pctl-led-blink .7s ease-in-out infinite}
 
 /* 开关 */
 .pctl.v-switch{padding:0}
@@ -232,6 +235,33 @@
 .pr-row .pr-bind .bname.empty{color:var(--text-muted);font-style:italic}
 .pr-row .pr-bind button,.pr-hint{flex:none}
 .pr-btn{height:24px;padding:0 7px;font-size:10.5px;font-weight:normal;border-radius:5px;background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border)}
+
+/* 值表(valueMap)表格编辑器 */
+.vm-ed{margin-top:4px;border:1px solid var(--glass-box-border);border-radius:7px;padding:5px 6px 6px;background:var(--glass-box)}
+.vm-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--accent);margin-bottom:4px}
+.vm-hd .vm-imp{height:22px;font-size:10.5px}
+.vm-tbl{width:100%;border-collapse:collapse;table-layout:fixed}
+.vm-tbl th{font-size:10px;color:var(--text-muted);font-weight:normal;text-align:left;padding:0 2px 2px}
+.vm-tbl td{padding:1px 2px;vertical-align:middle}
+.vm-tbl .vm-c{width:20px;text-align:center}
+.vm-tbl .vm-c input[type=checkbox]{width:auto;margin:0;padding:0;accent-color:var(--accent)}
+.vm-in{width:100%;min-width:0;height:22px !important;padding:0 4px !important;font-size:10.5px !important;
+  background:var(--bg-input);color:var(--text);border:1px solid var(--border-input);border-radius:4px;box-sizing:border-box}
+.vm-in.vm-val{font-family:Consolas,monospace}
+.vm-in.vm-col{font-family:Consolas,monospace}
+.vm-del{width:18px;height:18px;padding:0;border-radius:4px;font-size:9px;font-weight:normal;line-height:1;
+  background:var(--btn-n-bg);color:var(--btn-n-text);border:1px solid var(--btn-n-border)}
+.vm-del:hover{background:var(--bad);color:#fff}
+.vm-empty{font-size:10.5px;color:var(--text-muted);text-align:center;padding:5px 0}
+.vm-add{display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap}
+.vm-add .pr-btn{height:22px}
+.vm-tip{font-size:10px;color:var(--text-muted)}
+.vm-tip b{color:var(--accent);font-family:Consolas,monospace}
+
+/* 序列触发(按钮/触发按钮) */
+.seq-ed{margin-top:5px;border:1px solid var(--glass-box-border);border-radius:7px;padding:4px 6px 2px;background:var(--glass-box)}
+.seq-hd{font-size:10.5px;color:var(--text-muted);padding:0 0 3px}
+.seq-ed .seq-in{font-family:Consolas,monospace;font-size:11px !important;height:24px !important}
 .pr-btn:hover{background:var(--btn-bg-hover)}
 .pr-hint{font-size:10.5px;color:var(--text-muted);line-height:1.5;padding:2px 1px 4px}
 .pr-sep{height:1px;background:var(--border);margin:3px 0}

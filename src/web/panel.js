@@ -513,6 +513,67 @@ function valueLabel(meta, v){
 }
 function hexColor(c, fallback){ return c || fallback || ''; }
 
+/* ---------------------------------------------------------------- 值表(valueMap)多值匹配
+   条目: {value:4, label, on, color, blink} 或 {values:[2,3], ...}
+   支持 值单值 / values 数组 / "2,3" / "2-4" 范围写法 → 统一成数值数组 */
+/* 序列触发: "4,5" / "4,5,6" / [4,5] → 数值数组 */
+function parseSeq(v){
+ if(v===null||v===undefined||v==='') return [];
+ if(Array.isArray(v)) return v.map(x=>Number(x)).filter(x=>isFinite(x));
+ const out=[];
+ String(v).split(/[,，;；\s]+/).forEach(part=>{
+  const n=parseFloat(part);
+  if(isFinite(n)) out.push(n);
+ });
+ return out;
+}
+function _vmValues(entry){
+ const out=[];
+ const push=(x)=>{
+  if(x===null||x===undefined||x==='') return;
+  if(typeof x==='string'){
+   const s=x.trim();
+   if(!s) return;
+   // "2,3" / "2-4" / "2~4"
+   s.split(/[,，;；]/).forEach(part=>{
+    const m=part.trim().match(/^(-?\d+(?:\.\d+)?)\s*[-~～]\s*(-?\d+(?:\.\d+)?)$/);
+    if(m){ const a=parseFloat(m[1]), b=parseFloat(m[2]); if(isFinite(a)&&isFinite(b)){
+      const lo=Math.min(a,b), hi=Math.max(a,b);
+      if(hi-lo<=1000){ for(let i=Math.ceil(lo); i<=Math.floor(hi); i++) out.push(i); }
+    } } else { const n=parseFloat(part); if(isFinite(n)) out.push(n); }
+   });
+   return;
+  }
+  const n=Number(x); if(isFinite(n)) out.push(n);
+ };
+ push(entry.value);
+ if(Array.isArray(entry.values)) entry.values.forEach(push);
+ else if(entry.values!==undefined) push(entry.values);
+ return out;
+}
+/* 在 valueMap 里按值找条目(支持多值/范围) */
+function valueMapHit(valueMap, v){
+ if(!valueMap || !valueMap.length) return null;
+ const n=Number(v);
+ for(const e of (valueMap||[])){
+  if(!e || typeof e!=='object') continue;
+  const vs=_vmValues(e);
+  if(vs.some(x=>x===n || Math.abs(x-n)<1e-9)) return e;
+ }
+ return null;
+}
+/* LED 状态: 由值表/开色/亮灭/闪烁算出 {on, color, blink} */
+function ledState(c, v){
+ const p=(c&&c.props)||{};
+ const m=p.valueMap||[];
+ let on=false, col=p.onColor||'', blink=false;
+ if(m.length){
+  const hit=valueMapHit(m, v);
+  if(hit){ on=!!hit.on; col=hit.color||col; blink=!!hit.blink; }
+ }else{ on=Number(v)!==0; }
+ return {on:on, color:col, blink:blink};
+}
+
 /* 生成控件内部 DOM(设计态/运行态共用; 运行态读 state.values) */
 /* 按钮类(按钮/触发按钮/状态按钮)显示文字: 直接用控件「名称」;
    名称未改(仍是类型默认名或空)时再用「文字」属性 p.text, 最后用默认文字。 */
@@ -544,13 +605,8 @@ function controlInner(c, running, liveVal){
   }
   case 'led':{
    if(v===undefined) return '<span class="leddot"></span>';
-   const m=(p.valueMap||[]);
-   let on=false, col=p.onColor||'';
-   if(m.length){
-    const hit=m.find(x=>Number(x.value)===Number(v));
-    if(hit){ on=!!hit.on; col=hit.color||col; }
-   }else{ on=Number(v)!==0; }
-   return `<span class="leddot" style="${on&&col?('--ledc:'+col):''}"></span>`;
+   const st=ledState(c, v);
+   return `<span class="leddot" style="${st.on&&st.color?('--ledc:'+st.color):''}"></span>`;
   }
   case 'gauge': return gaugeSvg(c, v);
   case 'progress':{
@@ -560,7 +616,13 @@ function controlInner(c, running, liveVal){
           (p.showValue?`<span class="pv">${v!==undefined?fmtVal(v,1):''}</span>`:'');
   }
   case 'image':{
-   if(p.src) return `<img src="${esc(p.src)}" style="object-fit:${esc(p.fit||'contain')}" alt="">`;
+   // 多状态图: 值表条目里有 src 时按当前值切换图片; 否则用默认 src
+   let src=p.src||'';
+   if(v!==undefined && p.valueMap && p.valueMap.length){
+    const hit=valueMapHit(p.valueMap, v);
+    if(hit && hit.src) src=hit.src;
+   }
+   if(src) return `<img src="${esc(src)}" style="object-fit:${esc(p.fit||'contain')}" alt="">`;
    return '<span class="imgph">🖼 图片</span>';
   }
   case 'switch':{
@@ -655,16 +717,11 @@ function buildControlEl(c, running, liveVal){
  d.style.width=c.w+'px'; d.style.height=c.h+'px';
  d.style.zIndex=c.z||0;
  if(c.type==='led'){
-  // 状态: 点亮
-  const pb=primaryBinding(c);
-  const meta=pb?sigMeta(pb.msg,pb.signal):null;
+  // 状态: 点亮(按值表多值匹配; 支持 blink 闪烁)
   if(liveVal!==undefined && liveVal!==null){
-   const p=c.props||{};
-   const m=(p.valueMap||[]);
-   let on=false;
-   if(m.length){ const hit=m.find(x=>Number(x.value)===Number(liveVal)); if(hit) on=!!hit.on; }
-   else on=Number(liveVal)!==0;
-   if(on) d.classList.add('on');
+   const st=ledState(c, liveVal);
+   if(st.on) d.classList.add('on');
+   if(st.on && st.blink) d.classList.add('blink');
   }
  }
  if(c.type==='switch'){
@@ -815,14 +872,25 @@ function bindRunEvents(stage){
    }
    case 'button':{
     const p=c.props||{};
-    el.onmousedown=()=>{ el._pressed=true; send(p.pressValue); };
+    // 序列触发(按钮): 配置 sequence 时按下按序写入多个值
+    el.onmousedown=()=>{
+     el._pressed=true;
+     const seq=parseSeq(p.sequence);
+     if(seq.length>1){ PanelRun.sendSequence(c, seq, intval(p.interval_ms, 500)); return; }
+     send(p.pressValue);
+    };
     el.onmouseup=()=>{ el._pressed=false; send(p.releaseValue); };
     el.onmouseleave=()=>{ if(el._pressed){ el._pressed=false; send(p.releaseValue); } };
     break;
    }
    case 'trigger':{
     const p=c.props||{};
-    el.onclick=()=>send(p.triggerValue);
+    // 序列触发: 配置了 sequence(多值, 如 4,5) 时点一次按序写入多个值(间隔 interval_ms)
+    el.onclick=()=>{
+     const seq=parseSeq(p.sequence);
+     if(seq.length>1){ PanelRun.sendSequence(c, seq, intval(p.interval_ms, 500)); return; }
+     send(p.triggerValue);
+    };
     break;
    }
    case 'statebtn':{
@@ -1563,10 +1631,11 @@ const PanelProps = {
     const cs=PanelEd.selectedControls(); if(!cs.length) return;
     const c=cs[0]; c.props=c.props||{};
     if(key==='choices'||key==='valueMap'||key==='tabs'){ try{ val=JSON.parse(val||'[]'); }catch(e){ toast('JSON 无效','bad'); return; } }
-    else if(['onValue','offValue','pressValue','releaseValue','triggerValue','min','max','step','decimals','fontSize','ticks','columns'].indexOf(key)>=0){
+    else if(['onValue','offValue','pressValue','releaseValue','triggerValue','min','max','step','decimals','fontSize','ticks','columns','interval_ms'].indexOf(key)>=0){
      if(key==='min'||key==='max') val= val==='' ? null : num(val,0); else val=num(val,0);
     }
     else if(['showValue','vertical','intOnly','scrollable'].indexOf(key)>=0) val=boolv(val);
+    else if(key==='sequence'){ val=parseSeq(val); }
     else val=String(val==null?'':val);
     c.props[key]=val;
     markDirty(); renderStage(); PanelEd.scheduleSave();
@@ -1633,6 +1702,103 @@ const PanelProps = {
   const cs=PanelEd.selectedControls(); if(!cs.length) return;
   pushUndo(); ctlBindings(cs[0]).length=0; markDirty(); renderStage(); PanelEd.scheduleSave();
  },
+ /* ---- 序列触发(按钮/触发按钮): 点一次按序写多个值, 如 4,5 ---- */
+ seqPropsHtml(p){
+  const seq=parseSeq(p.sequence);
+  const seqTxt=seq.length?seq.join(','):'';
+  return `<div class="seq-ed">
+   <div class="seq-hd">序列触发(可选) — 点一次按序写入多个值</div>
+   <div class="pr-row"><span class="prl">序列值</span>
+    <input data-bind="sequence" class="seq-in" value="${esc(seqTxt)}" placeholder="如 4,5  (留空=只写单个触发值)" title="逗号分隔: 点一次按钮会按顺序写入这些值"></div>
+   <div class="pr-row"><span class="prl">间隔ms</span>
+    <input data-bind="interval_ms" class="seq-in" value="${esc(String(p.interval_ms==null?'':p.interval_ms))}" placeholder="500" title="相邻两个值之间的间隔毫秒"></div>
+  </div>`;
+ },
+ /* ---- 值表(valueMap)表格编辑器: LED(亮/颜色/闪烁) 与 图片(多状态图 src) ---- */
+ valueMapEditorHtml(c, p, kind){
+  const vm=Array.isArray(p.valueMap)?p.valueMap:[];
+  const isLed=kind==='led';
+  let rows=vm.map((e,i)=>{
+   const vs=_vmValues(e).join(',');
+   const lab=String(e.label==null?'':e.label);
+   const col=String(e.color==null?'':e.color);
+   const on=!!e.on, blink=!!e.blink;
+   const src=String(e.src==null?'':e.src);
+   return `<tr class="vm-row" data-i="${i}">
+    <td><input class="vm-in vm-val" value="${esc(vs)}" placeholder="4 或 2,3 或 2-4" title="值: 可写单值 4 / 多值 2,3 / 范围 2-4" onchange="PanelProps.vmEdit(${i},'value',this.value)"></td>
+    <td><input class="vm-in vm-lab" value="${esc(lab)}" placeholder="标签" onchange="PanelProps.vmEdit(${i},'label',this.value)"></td>
+    ${isLed?`<td class="vm-c"><input type="checkbox" ${on?'checked':''} onchange="PanelProps.vmEdit(${i},'on',this.checked)"></td>
+    <td><input class="vm-in vm-col" value="${esc(col)}" placeholder="#e06c6c" onchange="PanelProps.vmEdit(${i},'color',this.value)"></td>
+    <td class="vm-c"><input type="checkbox" ${blink?'checked':''} title="闪烁" onchange="PanelProps.vmEdit(${i},'blink',this.checked)"></td>`
+    :`<td colspan="3"><input class="vm-in vm-src" value="${esc(src)}" placeholder="图片地址 /api/panel/asset/xxx.png" onchange="PanelProps.vmEdit(${i},'src',this.value)"></td>`}
+    <td class="vm-c"><button class="vm-del" title="删除该行" onclick="PanelProps.vmDel(${i})">✕</button></td>
+   </tr>`;
+  }).join('');
+  const head=isLed
+   ?`<tr><th>值</th><th>标签</th><th>亮</th><th>颜色</th><th>闪</th><th></th></tr>`
+   :`<tr><th>值</th><th>标签</th><th>图片地址</th><th></th></tr>`;
+  let h=`<div class="vm-ed">
+   <div class="vm-hd"><span>值表 (${vm.length} 行)</span>
+    <button class="pr-btn vm-imp" onclick="PanelProps.vmImportDbc()" title="用关联信号的 DBC 值表(VAL_) 自动生成值表行">从 DBC 值表导入</button></div>
+   <table class="vm-tbl"><thead>${head}</thead><tbody>${rows||`<tr><td colspan="${isLed?6:4}" class="vm-empty">暂无值表行</td></tr>`}</tbody></table>
+   <div class="vm-add"><button class="pr-btn" onclick="PanelProps.vmAdd()">＋ 添加一行</button>
+    <span class="vm-tip">值可写 <b>4</b> / 多值 <b>2,3</b> / 范围 <b>2-4</b></span></div>
+  </div>`;
+  return h;
+ },
+ _vm(c){ c.props=c.props||{}; if(!Array.isArray(c.props.valueMap)) c.props.valueMap=[]; return c.props.valueMap; },
+ vmAdd(){
+  const cs=PanelEd.selectedControls(); if(!cs.length) return;
+  pushUndo(); const vm=this._vm(cs[0]);
+  vm.push(cs[0].type==='image'?{value:0,label:'',src:''}:{value:0,label:'',on:false,color:'',blink:false});
+  markDirty(); renderStage(); PanelEd.scheduleSave();
+ },
+ vmDel(i){
+  const cs=PanelEd.selectedControls(); if(!cs.length) return;
+  const vm=this._vm(cs[0]); if(i<0||i>=vm.length) return;
+  pushUndo(); vm.splice(i,1); markDirty(); renderStage(); PanelEd.scheduleSave();
+ },
+ vmEdit(i, field, val){
+  const cs=PanelEd.selectedControls(); if(!cs.length) return;
+  const c=cs[0]; const vm=this._vm(c); if(!vm[i]) return;
+  pushUndo();
+  const e=vm[i];
+  if(field==='value'){
+   // 值: 支持 "2,3" / "2-4" → 统一为数值数组; 单值存 value
+   const vs=_vmValues({value:String(val||'')});
+   // 清理旧字段
+   delete e.value; delete e.values;
+   if(vs.length===1) e.value=vs[0];
+   else if(vs.length>1){ e.value=vs[0]; e.values=vs.slice(1); }
+   else e.value='';
+  } else if(field==='on'||field==='blink'){ e[field]=!!val; }
+  else { e[field]=String(val==null?'':val); }
+  markDirty(); renderStage(); PanelEd.scheduleSave();
+ },
+ /* 用关联信号(主绑定)的 DBC 值表(VAL_) 生成值表行(已有行保留, 只补缺) */
+ async vmImportDbc(){
+  const cs=PanelEd.selectedControls(); if(!cs.length) return;
+  const c=cs[0]; const pb=primaryBinding(c);
+  if(!pb){ toast('请先给控件关联信号(双击控件)', 'warn'); return; }
+  await loadCatalog();
+  const m=sigMeta(pb.msg, pb.signal);
+  const ch=(m && m.choices) || [];
+  if(!ch.length){ toast('该信号在 DBC 中没有值表(VAL_)', 'warn'); return; }
+  pushUndo();
+  const vm=this._vm(c);
+  const have=new Set();
+  vm.forEach(e=>_vmValues(e).forEach(x=>have.add(x)));
+  let added=0;
+  ch.forEach(x=>{
+   if(have.has(Number(x.value))) return;
+   if(c.type==='image') vm.push({value:Number(x.value), label:x.label, src:''});
+   else vm.push({value:Number(x.value), label:x.label, on:Number(x.value)!==0, color:'', blink:false});
+   added++;
+  });
+  vm.sort((a,b)=>{ const av=_vmValues(a)[0], bv=_vmValues(b)[0]; return (av==null?0:av)-(bv==null?0:bv); });
+  markDirty(); renderStage(); PanelEd.scheduleSave();
+  toast('已从 DBC 值表导入 '+added+' 行', 'ok');
+ },
  typePropsHtml(c, p, meta){
   const T=c.type;
   const row=(label, key, tag, attrs)=>propRow(label, tag==='textarea'
@@ -1643,16 +1809,16 @@ const PanelProps = {
   switch(T){
    case 'label': h+=row('文本','text','input','')+row('格式','format','input','placeholder="{value}"' )+row('字号','fontSize','input','type="number"')+row('对齐','align','input','')+row('颜色','color','input','placeholder="#xxx 或空"'); break;
    case 'numeric': h+=row('小数位','decimals','input','type="number" min="0" max="6"')+row('单位','unit','input','')+row('字号','fontSize','input','type="number"')+row('颜色','color','input','placeholder="#xxx 或空"'); break;
-   case 'led': h+=row('开色','onColor','input','placeholder="#6fd99a"')+row('值表 JSON','valueMap','textarea','placeholder=\'[{"value":1,"label":"ON","on":true,"color":"#6fd99a"}]\''); break;
+   case 'led': h+=row('开色','onColor','input','placeholder="#6fd99a"')+this.valueMapEditorHtml(c, p, 'led'); break;
    case 'gauge': h+=row('最小','min','input','type="number"')+row('最大','max','input','type="number"')+row('刻度数','ticks','input','type="number" min="2" max="20"')+row('单位','unit','input','')+row('主色','color','input','placeholder="#xxx 或空"'); break;
    case 'progress': h+=row('最小','min','input','type="number"')+row('最大','max','input','type="number"')+row('主色','color','input','placeholder="#xxx 或空"')+chk('显示数值','showValue')+chk('竖直','vertical'); break;
-   case 'image': h+=row('图片地址','src','input','placeholder="/api/panel/asset/xxx.png"')+row('值表 JSON','valueMap','textarea','placeholder=\'[{"value":1,"src":"..."}]\''); break;
+   case 'image': h+=row('图片地址','src','input','placeholder="/api/panel/asset/xxx.png"')+this.valueMapEditorHtml(c, p, 'image'); break;
    case 'switch': h+=row('开值','onValue','input','type="number"')+row('关值','offValue','input','type="number"')+row('开文字','onLabel','input','')+row('关文字','offLabel','input',''); break;
    case 'slider': h+=row('最小','min','input','type="number"')+row('最大','max','input','type="number"')+row('步长','step','input','type="number"')+row('小数位','decimals','input','type="number" min="0" max="6"')+row('单位','unit','input',''); break;
    case 'numinput': h+=row('最小','min','input','type="number" placeholder="空=信号默认"')+row('最大','max','input','type="number" placeholder="空=信号默认"')+row('步长','step','input','type="number"')+row('小数位','decimals','input','type="number"')+chk('仅整数','intOnly'); break;
    case 'combo': h+=row('选项 JSON','choices','textarea','placeholder=\'[{"value":0,"label":"关"},{"value":1,"label":"开"}]\''); break;
-   case 'button': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('按下值','pressValue','input','type="number"')+row('释放值','releaseValue','input','type="number"'); break;
-   case 'trigger': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('触发值','triggerValue','input','type="number"'); break;
+   case 'button': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('按下值','pressValue','input','type="number"')+row('释放值','releaseValue','input','type="number"')+this.seqPropsHtml(p); break;
+   case 'trigger': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('触发值','triggerValue','input','type="number"')+this.seqPropsHtml(p); break;
    case 'statebtn': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('选项 JSON','choices','textarea','placeholder=\'[{"value":0,"label":"A"},{"value":1,"label":"B"}]\''); break;
    case 'radiogroup': h+=row('选项 JSON','choices','textarea','placeholder=\'[{"value":0,"label":"A"},{"value":1,"label":"B"}]\''); break;
    case 'checkbox': h+=row('文字','text','input','')+row('勾选值','onValue','input','type="number"')+row('未选值','offValue','input','type="number"'); break;
@@ -2051,13 +2217,15 @@ const PanelRun = {
    const liveVal=vv?vv.v:undefined;
    // LED: 只切 class(不重建 innerHTML, 否则会吞掉正在进行的点击)
    if(c.type==='led'){
-    const p=c.props||{}; let on=false;
+    let on=false, blink=false, col='';
     if(liveVal!==undefined){
-     const m=(p.valueMap||[]);
-     if(m.length){ const hit=m.find(x=>Number(x.value)===Number(liveVal)); if(hit) on=!!hit.on; }
-     else on=Number(liveVal)!==0;
+     const st=ledState(c, liveVal);
+     on=st.on; blink=st.on && st.blink; col=st.color||'';
     }
     el.classList.toggle('on', on);
+    el.classList.toggle('blink', blink);
+    const dot=el.querySelector('.leddot');
+    if(dot) dot.style.setProperty('--ledc', col || '');
     el._lastVal=liveVal;
     return;
    }
@@ -2110,6 +2278,16 @@ const PanelRun = {
    }
    applyWrittenValues(j.written || items);
   }catch(e){ toast('写值失败: '+e, 'bad'); }
+ },
+ /* 序列触发: 按顺序逐个写入值(间隔 interval_ms), 用于"两个值都触发"的场景 */
+ async sendSequence(c, seq, intervalMs){
+  if(!seq || !seq.length) return;
+  if(!STATE.runState || STATE.runState.is_owner===false){ toast('只读: 面板运行态由他人占用','warn'); return; }
+  const gap=Math.max(50, intval(intervalMs, 500));
+  for(let i=0;i<seq.length;i++){
+   await this.write(c, seq[i]);
+   if(i<seq.length-1) await new Promise(r=>setTimeout(r, gap));
+  }
  }
 };
 function applyWrittenValues(written){

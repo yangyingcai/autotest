@@ -209,6 +209,75 @@ def normalize_bindings(c: dict) -> List[dict]:
     return out
 
 
+def _vm_num_list(x) -> List[float]:
+    """value/values 字段 → 数值列表(支持 "2,3" / "2-4" 写法)"""
+    out: List[float] = []
+    def push(v):
+        if v is None or v == "":
+            return
+        if isinstance(v, str):
+            for part in re.split(r"[,，;；]", v.strip()):
+                m = re.match(r"^\s*(-?\d+(?:\.\d+)?)\s*[-~～]\s*(-?\d+(?:\.\d+)?)\s*$", part)
+                if m:
+                    a, b = float(m.group(1)), float(m.group(2))
+                    lo, hi = min(a, b), max(a, b)
+                    if hi - lo <= 1000:
+                        i = int(lo)
+                        while i <= hi:
+                            out.append(float(i))
+                            i += 1
+                else:
+                    try:
+                        out.append(float(part))
+                    except ValueError:
+                        pass
+        else:
+            try:
+                out.append(float(v))
+            except (TypeError, ValueError):
+                pass
+    push(x.get("value") if isinstance(x, dict) else None)
+    if isinstance(x, dict):
+        vv = x.get("values")
+        if isinstance(vv, list):
+            for e in vv:
+                push(e)
+        elif vv is not None:
+            push(vv)
+    return out
+
+
+def normalize_value_map(vm) -> List[dict]:
+    """规范化值表(valueMap): 保留 value/values/label/on/color/blink/src 字段。
+    多值: value 单值 + 可选 values:[...]; 支持字符串 "2,3" / "2-4"。"""
+    if not isinstance(vm, list):
+        return []
+    out: List[dict] = []
+    for e in vm:
+        if not isinstance(e, dict):
+            continue
+        vs = _vm_num_list(e)
+        if not vs:
+            continue
+        ent = {"value": vs[0]}
+        if len(vs) > 1:
+            ent["values"] = vs[1:]
+        if e.get("label") is not None:
+            ent["label"] = _str(e.get("label"), "", 60)
+        if "on" in e:
+            ent["on"] = _bool(e.get("on"), False)
+        if e.get("color"):
+            ent["color"] = _str(e.get("color"), "", 32)
+        if e.get("blink"):
+            ent["blink"] = True
+        if e.get("src"):
+            ent["src"] = _str(e.get("src"), "", 256)
+        out.append(ent)
+        if len(out) >= 200:
+            break
+    return out
+
+
 def normalize_control(c: dict) -> dict:
     """规范化单个控件: 补齐默认属性, 校验类型/坐标/尺寸/绑定。"""
     if not isinstance(c, dict):
@@ -221,6 +290,9 @@ def normalize_control(c: dict) -> dict:
     raw_props = c.get("props")
     if isinstance(raw_props, dict):
         props.update(raw_props)
+    # 值表(多值/闪烁/多状态图): 统一规范化
+    if "valueMap" in props:
+        props["valueMap"] = normalize_value_map(props.get("valueMap"))
     out = {
         "id": _str(c.get("id"), "", 64) or new_id("c"),
         "type": ctype,
