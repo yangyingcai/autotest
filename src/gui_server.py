@@ -404,12 +404,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, obj, code: int = 200):
         b = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        except (ConnectionAbortedError, ConnectionResetError,
+                BrokenPipeError, ConnectionError):
+            # 浏览器刷新/关闭页面: 连接已断, 静默忽略(不再抛到 socketserver 打堆栈)
+            pass
 
     def _err(self, code: int, err_code: str, msg: str, **extra):
         self._json({"ok": False, "code": err_code, "error": msg, **extra}, code)
@@ -690,6 +695,9 @@ class Handler(BaseHTTPRequestHandler):
         导致前端 fetch 报 'TypeError: Failed to fetch')"""
         try:
             self._do_POST_impl()
+        except (ConnectionAbortedError, ConnectionResetError,
+                BrokenPipeError, ConnectionError):
+            return                                # 浏览器刷新/关闭导致的中断: 正常
         except Exception as e:                    # noqa: BLE001
             log.exception("POST %s 处理异常: %s", self.path, e)
             try:
@@ -1523,6 +1531,17 @@ class Server(ThreadingHTTPServer):
             except Exception:                     # noqa: BLE001
                 pass
         super().server_bind()
+
+    def handle_error(self, request, client_address):
+        """浏览器刷新/关闭页面时, 在途的 /api/* 响应会因连接中断抛
+        ConnectionAbortedError / ConnectionResetError / BrokenPipeError。
+        这类是正常现象, 不要往控制台打整段 traceback(用户会以为平台出错)。"""
+        import sys as _sys
+        exc = _sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError,
+                            BrokenPipeError, ConnectionError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def _lan_ips() -> list:
