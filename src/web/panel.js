@@ -2094,7 +2094,8 @@ const PanelPicker = {
   ids.forEach(id=>{
    const c=findControl(id); if(!c) return;
    const bs=ctlBindings(c);
-   const defaultMode=(CTRL_META[c.type]||{}).mode || 'rw';
+   // 信号关联后默认「读写」(之前 LED/图片/仪表盘等显示控件默认只读, 导致点击不发送)
+   const defaultMode='rw';
    if(editIdx!=null){
     // 替换指定索引: 取第一个勾选的信号; 备注优先用输入框, 否则保留原来的备注
     const p0=picked[0]; const m=sigMeta(p0.msg,p0.sig)||{};
