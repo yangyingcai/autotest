@@ -71,6 +71,12 @@
                    linear-gradient(to bottom, var(--glass-box-border) 1px, transparent 1px)}
 .pstage.nogrid{background-image:none}
 .pstage.runmode .pctl{cursor:default}
+/* 设计态: 控件内部的表单元素(下拉框/输入框/滑动条/单复选)不接收鼠标事件 ——
+   否则 disabled 的 select/input 会吞掉 mousedown/dblclick, 导致点不中控件、双击无反应 */
+.pstage:not(.runmode) .pctl input,
+.pstage:not(.runmode) .pctl select,
+.pstage:not(.runmode) .pctl textarea,
+.pstage:not(.runmode) .pctl label{pointer-events:none}
 
 /* 控件 */
 .pctl{position:absolute;box-sizing:border-box;cursor:move;user-select:none;
