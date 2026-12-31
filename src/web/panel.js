@@ -581,7 +581,9 @@ function buildControlEl(c, running, liveVal){
  if(!hasBinding(c) && c.type!=='group' && c.type!=='tabs' && c.type!=='label' && c.type!=='image') d.classList.add('unbound');
  if(c.locked) d.classList.add('locked');
  if(!running && STATE.sel.indexOf(c.id)>=0) d.classList.add('sel');
- d.innerHTML=`<div class="pctl-name">${esc(c.name||c.type)}</div>`+controlInner(c, running, liveVal);
+ // 控件名称: 默认显示在控件上方; y 很小(贴画布顶部)时放到控件内部左上角避免被裁掉
+ const nameInside = (c.y||0) < 18;
+ d.innerHTML=`<div class="pctl-name${nameInside?' inside':''}">${esc(c.name||c.type)}</div>`+controlInner(c, running, liveVal);
  // 悬浮提示: 控件名 + 各绑定信号(含备注)
  const bs=ctlBindings(c);
  if(bs.length){

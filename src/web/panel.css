@@ -75,10 +75,21 @@
 /* 控件 */
 .pctl{position:absolute;box-sizing:border-box;cursor:move;user-select:none;
   border:1px solid transparent;border-radius:6px;display:flex;align-items:center;justify-content:center;
-  overflow:hidden;color:var(--text);font-size:13px;background:transparent}
-.pctl .pctl-name{position:absolute;left:2px;top:2px;font-size:9px;color:var(--text-muted);
-  opacity:0;pointer-events:none;transition:opacity .1s;white-space:nowrap;max-width:96%;overflow:hidden;text-overflow:ellipsis}
-.pctl:hover .pctl-name{opacity:.9}
+  overflow:visible;color:var(--text);font-size:13px;background:transparent}
+/* 控件名称: 显示在控件上方(小控件如LED也能显示); 设计态常显, 选中时高亮 */
+.pctl .pctl-name{position:absolute;left:0;top:-16px;font-size:10px;line-height:1.4;color:var(--text-soft);
+  background:var(--bg-panel);border-radius:3px;padding:0 4px;opacity:.85;
+  pointer-events:none;transition:opacity .1s;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;z-index:2}
+/* 贴着画布顶部(y 很小)时名称放在控件内部左上角, 避免被画布裁掉 */
+.pctl .pctl-name.inside{top:1px;left:2px}
+.pctl:hover .pctl-name{opacity:1}
+/* 选中时高亮显示控件名称(改完名称在画布上立即可见) */
+.pctl.sel .pctl-name{opacity:1;color:var(--accent)}
+/* 运行态隐藏设计态控件名(避免干扰回显) */
+.pstage.runmode .pctl .pctl-name{opacity:0}
+/* 设计态: 给控件加一个清晰的浅边框, 便于看到控件范围 */
+.pctl:not(.v-gauge):not(.v-group):not(.v-tabs){border-color:var(--glass-box-border)}
+.pctl.sel{border-color:var(--accent) !important}
 /* 选中样式: 不改 z-index(否则重叠时被选中的会永远盖在最上面, 无法点选其后添加的控件) */
 .pctl.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent), 0 0 10px var(--glow)}
 .pctl.unbound{outline:1px dashed var(--warn);outline-offset:1px}
