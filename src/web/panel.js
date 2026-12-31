@@ -428,6 +428,15 @@ function valueLabel(meta, v){
 function hexColor(c, fallback){ return c || fallback || ''; }
 
 /* 生成控件内部 DOM(设计态/运行态共用; 运行态读 state.values) */
+/* 按钮类(按钮/触发按钮/状态按钮)显示文字: 直接用控件「名称」;
+   名称未改(仍是类型默认名或空)时再用「文字」属性 p.text, 最后用默认文字。 */
+function btnText(c, p, fallback){
+ const name=String(c.name||'').trim();
+ // 类型默认名(如 "按钮"/"触发按钮"/"状态按钮") 或空 → 用 文字属性 → 默认文字
+ const typeDefault=(CTRL_META[c.type]||{}).name||'';
+ if(name && name!==typeDefault && name!==fallback) return name;
+ return String((p&&p.text)||fallback);
+}
 function controlInner(c, running, liveVal){
  const p=c.props||{};
  const pb=primaryBinding(c);
@@ -488,9 +497,9 @@ function controlInner(c, running, liveVal){
     `<option value="${esc(String(x.value))}" ${(v!==undefined && Number(v)===Number(x.value))?'selected':''}>${esc(x.label)}</option>`).join('');
    return `<select ${running?'':'disabled'}>${opts}</select>`;
   }
-  case 'button': return esc(p.text||'按钮');
-  case 'trigger': return esc(p.text||'触发');
-  case 'statebtn': return esc(p.text||'状态');
+  case 'button': return esc(btnText(c, p, '按钮'));
+  case 'trigger': return esc(btnText(c, p, '触发'));
+  case 'statebtn': return esc(btnText(c, p, '状态'));
   case 'radiogroup':{
    const ch=p.choices||[];
    return ch.map((x,i)=>`<label><input type="radio" name="rg_${esc(c.id)}" value="${esc(String(x.value))}" ${(v!==undefined&&Number(v)===Number(x.value))?'checked':''} ${running?'':'disabled'}><span>${esc(x.label)}</span></label>`).join('') || '<span style="opacity:.6;font-size:10px">（未设置选项）</span>';
@@ -1549,9 +1558,9 @@ const PanelProps = {
    case 'slider': h+=row('最小','min','input','type="number"')+row('最大','max','input','type="number"')+row('步长','step','input','type="number"')+row('小数位','decimals','input','type="number" min="0" max="6"')+row('单位','unit','input',''); break;
    case 'numinput': h+=row('最小','min','input','type="number" placeholder="空=信号默认"')+row('最大','max','input','type="number" placeholder="空=信号默认"')+row('步长','step','input','type="number"')+row('小数位','decimals','input','type="number"')+chk('仅整数','intOnly'); break;
    case 'combo': h+=row('选项 JSON','choices','textarea','placeholder=\'[{"value":0,"label":"关"},{"value":1,"label":"开"}]\''); break;
-   case 'button': h+=row('文字','text','input','')+row('按下值','pressValue','input','type="number"')+row('释放值','releaseValue','input','type="number"'); break;
-   case 'trigger': h+=row('文字','text','input','')+row('触发值','triggerValue','input','type="number"'); break;
-   case 'statebtn': h+=row('文字','text','input','')+row('选项 JSON','choices','textarea','placeholder=\'[{"value":0,"label":"A"},{"value":1,"label":"B"}]\''); break;
+   case 'button': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('按下值','pressValue','input','type="number"')+row('释放值','releaseValue','input','type="number"'); break;
+   case 'trigger': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('触发值','triggerValue','input','type="number"'); break;
+   case 'statebtn': h+=`<div class="pr-hint">按钮显示文字 = 控件「名称」</div>`+row('选项 JSON','choices','textarea','placeholder=\'[{"value":0,"label":"A"},{"value":1,"label":"B"}]\''); break;
    case 'radiogroup': h+=row('选项 JSON','choices','textarea','placeholder=\'[{"value":0,"label":"A"},{"value":1,"label":"B"}]\''); break;
    case 'checkbox': h+=row('文字','text','input','')+row('勾选值','onValue','input','type="number"')+row('未选值','offValue','input','type="number"'); break;
    case 'group': h+=row('标题','title','input',''); break;
