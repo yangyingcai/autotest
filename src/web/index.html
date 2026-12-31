@@ -425,7 +425,15 @@
   <button class="plogf-btn" id="plogf_min" onclick="event.stopPropagation();PanelLog.minimize()" title="收起/展开">—</button>
  </div>
  <div class="plogf-body" id="plogf_body"><div class="plogf-empty">操作控件后，这里显示发送出去的信号与值</div></div>
- <div class="plogf-resize" id="plogf_resize" onmousedown="PanelLog.resizeStart(event)" title="拖动调整大小"></div>
+ <!-- 四边+四角调整大小手柄 -->
+ <div class="plogf-rz rz-n" data-rz="n" onmousedown="PanelLog.resizeStart(event)"></div>
+ <div class="plogf-rz rz-s" data-rz="s" onmousedown="PanelLog.resizeStart(event)"></div>
+ <div class="plogf-rz rz-w" data-rz="w" onmousedown="PanelLog.resizeStart(event)"></div>
+ <div class="plogf-rz rz-e" data-rz="e" onmousedown="PanelLog.resizeStart(event)"></div>
+ <div class="plogf-rz rz-nw" data-rz="nw" onmousedown="PanelLog.resizeStart(event)"></div>
+ <div class="plogf-rz rz-ne" data-rz="ne" onmousedown="PanelLog.resizeStart(event)"></div>
+ <div class="plogf-rz rz-sw" data-rz="sw" onmousedown="PanelLog.resizeStart(event)"></div>
+ <div class="plogf-rz rz-se" data-rz="se" onmousedown="PanelLog.resizeStart(event)" title="拖动调整大小"></div>
 </div>
 <!-- 另存为工程文件对话框(路径 + 格式 .zcp/.zpo) -->
 <div id="panel_saveas" class="spk">

@@ -18,6 +18,15 @@
 .pstatus.ok{color:var(--ok)}
 .pstatus.bad{color:var(--bad)}
 .pstatus.warn{color:var(--warn)}
+/* 独立浮层 toast(运行态状态条会被 updateStatus 覆盖, 提示走这个浮层) */
+.ptoast{position:fixed;left:50%;top:70px;transform:translateX(-50%) translateY(-8px);z-index:1200;
+  max-width:min(640px,86vw);padding:7px 14px;border-radius:8px;font-size:12.5px;line-height:1.5;
+  background:var(--bg-panel);border:1px solid var(--accent);box-shadow:0 6px 22px var(--shadow);
+  color:var(--text);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;word-break:break-word}
+.ptoast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.ptoast.warn{border-color:var(--warn);color:var(--warn)}
+.ptoast.bad{border-color:var(--bad);color:var(--bad)}
+.ptoast.ok{border-color:var(--ok);color:var(--ok)}
 
 /* 面板顶栏: 与工作台共用的 CAN 连接状态 */
 .pcan{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;
@@ -238,7 +247,7 @@
   box-shadow:0 8px 28px var(--shadow);overflow:hidden}
 .plogf.on{display:flex}
 .plogf.min .plogf-body{display:none}
-.plogf.min .plogf-resize{display:none}
+.plogf.min .plogf-rz{display:none}
 .plogf-hd{display:flex;align-items:center;gap:6px;padding:6px 8px;cursor:move;user-select:none;
   background:var(--glass-header);border-bottom:1px solid var(--glass-box-border);flex:none}
 .plogf-title{font-size:12px;font-weight:bold;color:var(--accent);white-space:nowrap}
@@ -251,12 +260,19 @@
 .plogf-body{flex:1 1 auto;min-height:0;max-height:200px;overflow-y:auto;padding:4px 8px 6px;display:flex;flex-direction:column;gap:1px;
   font-family:Consolas,monospace;font-size:11px}
 .plogf-empty{color:var(--text-muted);font-size:10.5px;padding:8px 2px;font-family:inherit;line-height:1.5}
-/* 右下角调整大小手柄 */
-.plogf-resize{position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;z-index:2;
+/* 四边+四角调整大小手柄 */
+.plogf-rz{position:absolute;z-index:3;opacity:.55}
+.plogf-rz:hover{opacity:1}
+.plogf-rz.rz-n{left:10px;right:10px;top:0;height:6px;cursor:ns-resize}
+.plogf-rz.rz-s{left:10px;right:10px;bottom:0;height:6px;cursor:ns-resize}
+.plogf-rz.rz-w{top:10px;bottom:10px;left:0;width:6px;cursor:ew-resize}
+.plogf-rz.rz-e{top:10px;bottom:10px;right:0;width:6px;cursor:ew-resize}
+.plogf-rz.rz-nw{left:0;top:0;width:12px;height:12px;cursor:nwse-resize}
+.plogf-rz.rz-ne{right:0;top:0;width:12px;height:12px;cursor:nesw-resize}
+.plogf-rz.rz-sw{left:0;bottom:0;width:12px;height:12px;cursor:nesw-resize}
+.plogf-rz.rz-se{right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;
   background:linear-gradient(135deg, transparent 45%, var(--text-muted) 45%, var(--text-muted) 55%, transparent 55%),
-             linear-gradient(135deg, transparent 70%, var(--text-muted) 70%, var(--text-muted) 80%, transparent 80%);
-  opacity:.6}
-.plogf-resize:hover{opacity:1}
+             linear-gradient(135deg, transparent 70%, var(--text-muted) 70%, var(--text-muted) 80%, transparent 80%)}
 
 /* 属性面板 */
 .pprops-body{flex:none;max-height:52%;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}

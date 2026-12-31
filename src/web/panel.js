@@ -145,11 +145,22 @@ function allControls(){
 let _toastTimer=null;
 function toast(msg, cls){
  const el=document.getElementById('panel_status');
- if(!el) return;
- el.textContent=msg||'';
- el.className='pstatus'+(cls?(' '+cls):'');
- if(_toastTimer) clearTimeout(_toastTimer);
- if(msg && cls!=='ok' && cls!=='warn'){ _toastTimer=setTimeout(()=>{ if(el.textContent===msg){ el.textContent=''; el.className='pstatus'; } }, 5000); }
+ if(el){
+  el.textContent=msg||'';
+  el.className='pstatus'+(cls?(' '+cls):'');
+ }
+ // 运行态: panel_status 会被 updateStatus 每 250ms 覆盖 → 同时弹一个独立浮层提示
+ if(msg){
+  let t=document.getElementById('panel_toast');
+  if(!t){
+   t=document.createElement('div'); t.id='panel_toast'; t.className='ptoast';
+   document.body.appendChild(t);
+  }
+  t.textContent=msg;
+  t.className='ptoast on'+(cls?(' '+cls):'');
+  if(_toastTimer) clearTimeout(_toastTimer);
+  _toastTimer=setTimeout(()=>{ try{ t.classList.remove('on'); }catch(e){} }, 2600);
+ }
 }
 
 /* ================================================================
@@ -897,7 +908,19 @@ function bindRunEvents(stage){
   el.querySelectorAll('input,select,button').forEach(inp=>{
    inp.disabled=!canWrite;
   });
-  if(!canWrite) return;
+  if(!canWrite){
+   // 只读控件: 点击时提示(避免"点了没反应"的困惑)
+   el.onclick=()=>{
+    if(!hasWritable){
+     toast('该控件只读(仅显示): 点击不会发送信号 — 在「信号绑定」里把方向改为 只写/读写 即可发送','warn');
+    }else if(STATE.runState && STATE.runState.is_owner===false){
+     toast('面板运行态由他人占用, 当前只读','warn');
+    }else if(STATE.runState && STATE.runState.paused){
+     toast('测试运行中，面板已暂停','warn');
+    }
+   };
+   return;
+  }
   const send=(val)=>PanelRun.write(c, val);
   switch(c.type){
    case 'slider':{
@@ -957,6 +980,20 @@ function bindRunEvents(stage){
    case 'combo':{
     const sel=el.querySelector('select');
     if(sel) sel.onchange=()=>send(num(sel.value,0));
+    break;
+   }
+   case 'led':{
+    // LED: 可写绑定时, 点击按值表(或 0/1)循环发送下一个值; 全只读则提示
+    const p=c.props||{};
+    const vm=(p.valueMap||[]).map(e=>_vmValues(e)).flat();
+    const vals=(vm.length?vm:[0,1]);
+    el.onclick=()=>{
+     const cur=liveValueOf(c);
+     let i=vals.findIndex(x=>Number(x)===Number(cur));
+     i=(i+1)%vals.length;
+     send(vals[i]);
+    };
+    el.style.cursor='pointer';
     break;
    }
   }
@@ -2061,6 +2098,14 @@ const PanelPicker = {
   // 按值排序(同信号内)
   added.sort((a,b)=>(Number(a.value)||0)-(Number(b.value)||0));
   p.valueMap=keep.concat(added);
+  // LED: 选了值(值表)说明要用它做点击触发 → 把这些信号的绑定方向改成可写(rw),
+  // 否则 LED 默认只读(r), 运行态点击不会发送信号
+  if(c.type==='led'){
+   const bs=ctlBindings(c);
+   bs.forEach(b=>{
+    if(sigKeys.has(b.msg+'|'+b.signal) && (b.mode==='r' || !b.mode)) b.mode='rw';
+   });
+  }
  },
  /* 按信号元信息初始化控件 props 范围/单位/值表(仅首个绑定或替换首个时) */
  _initPropsForSignal(c, m, first){
@@ -2441,22 +2486,37 @@ const PanelLog = {
   document.addEventListener('mouseup',up);
   ev.preventDefault();
  },
- /* 浮窗右下角拖动调整大小(拉大/拉小) */
+ /* 浮窗四边+四角拖动调整大小(拉大/拉小) */
  resizeStart(ev){
   const el=document.getElementById('plog_float');
   if(!el) return;
+  const dir=(ev.target && ev.target.dataset && ev.target.dataset.rz) || 'se';
   const r=el.getBoundingClientRect();
-  const sx=ev.clientX, sy=ev.clientY, w0=r.width, h0=r.height;
+  const sx=ev.clientX, sy=ev.clientY;
+  const x0=r.left, y0=r.top, w0=r.width, h0=r.height;
+  const MINW=200, MINH=56;
   el.style.right='auto'; el.style.bottom='auto';
-  el.style.left=r.left+'px'; el.style.top=r.top+'px';
+  el.style.left=x0+'px'; el.style.top=y0+'px';
+  el.style.maxWidth='none';
+  const body=document.getElementById('plogf_body');
+  if(body) body.style.maxHeight='none';
   const move=(e)=>{
-   const w=Math.min(Math.max(200, w0+(e.clientX-sx)), window.innerWidth-20);
-   const h=Math.min(Math.max(56, h0+(e.clientY-sy)), window.innerHeight-20);
-   el.style.width=w+'px';
-   el.style.height=h+'px';
-   el.style.maxWidth='none';
-   const body=document.getElementById('plogf_body');
-   if(body) body.style.maxHeight='none';   // 拉大后 body 撑满
+   let x=x0, y=y0, w=w0, h=h0;
+   const dx=e.clientX-sx, dy=e.clientY-sy;
+   if(dir.indexOf('e')>=0) w=w0+dx;
+   if(dir.indexOf('w')>=0){ w=w0-dx; x=x0+dx; }
+   if(dir.indexOf('s')>=0) h=h0+dy;
+   if(dir.indexOf('n')>=0){ h=h0-dy; y=y0+dy; }
+   // 最小尺寸钳位(向对应方向回推, 保持对侧边不动)
+   if(w<MINW){ if(dir.indexOf('w')>=0) x=x0+(w0-MINW); w=MINW; }
+   if(h<MINH){ if(dir.indexOf('n')>=0) y=y0+(h0-MINH); h=MINH; }
+   // 不超出视口
+   if(x<0){ if(dir.indexOf('w')>=0) w+=x; x=0; }
+   if(y<0){ if(dir.indexOf('n')>=0) h+=y; y=0; }
+   if(x+w>window.innerWidth-2){ if(dir.indexOf('e')>=0) w=window.innerWidth-2-x; }
+   if(y+h>window.innerHeight-2){ if(dir.indexOf('s')>=0) h=window.innerHeight-2-y; }
+   el.style.left=Math.round(x)+'px'; el.style.top=Math.round(y)+'px';
+   el.style.width=Math.round(w)+'px'; el.style.height=Math.round(h)+'px';
   };
   const up=()=>{ document.removeEventListener('mousemove',move); document.removeEventListener('mouseup',up); };
   document.addEventListener('mousemove',move);
