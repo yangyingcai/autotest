@@ -290,8 +290,7 @@ const PanelMgr = {
  },
  openProject(){
   if(STATE.mode==='run'){ PanelRun.stop(); }
-  const el=document.getElementById('panel_openfile');
-  if(el){ el.value=''; el.click(); }
+  PanelOpen.open();
  },
  async onOpenFile(input){
   const f=input.files && input.files[0];
@@ -525,6 +524,131 @@ const PanelSaveAs = {
    const j=await r.json();
    if(!j||!j.ok) toast('打开文件夹失败: '+((j&&j.error)||('HTTP '+r.status)), 'bad');
   }catch(e){ toast('打开文件夹失败: '+e, 'bad'); }
+ }
+};
+
+/* ================================================================
+   打开工程文件对话框 (PanelOpen): 浏览本机 .zcp/.zpo/.json 文件
+   ================================================================ */
+const PanelOpen = {
+ _curDir:'', _parent:'', _dirs:[], _drives:[], _files:[],
+ _picked:'',
+ open(){
+  const d=document.getElementById('panel_open');
+  if(!d) return;
+  const inp=document.getElementById('open_path');
+  if(inp){ inp.value=''; inp.focus(); }
+  this._curDir=''; this._parent=''; this._dirs=[]; this._drives=[]; this._files=[]; this._picked='';
+  const br=document.getElementById('open_browser'); if(br) br.classList.remove('on');
+  this.refreshFinal();
+  d.classList.add('on');
+  document.addEventListener('keydown', this._keyHandler=ev=>{
+   if(ev.key==='Escape') this.close();
+   else if(ev.key==='Enter' && d.classList.contains('on')){ ev.preventDefault(); this.submit(); }
+  });
+ },
+ close(){
+  const d=document.getElementById('panel_open');
+  if(d) d.classList.remove('on');
+  if(this._keyHandler){ document.removeEventListener('keydown', this._keyHandler); this._keyHandler=null; }
+ },
+ toggleBrowser(){
+  const br=document.getElementById('open_browser');
+  if(!br) return;
+  if(br.classList.contains('on')){ br.classList.remove('on'); return; }
+  br.classList.add('on');
+  // 初始定位: 优先数据根目录(便携版=exe目录)的 projects/<id>/panels; 不存在则磁盘列表
+  const pid=(STATE.doc && STATE.doc.project_id) || '';
+  const start=pid ? ('projects/'+pid+'/panels') : 'projects';
+  this.goDir(start);
+ },
+ async goDir(p){
+  try{
+   const url='/api/panel/fs?files=1'+(p?('&path='+encodeURIComponent(p)):'');
+   const r=await api(url);
+   const j=await r.json();
+   if(!r.ok || !j || !j.ok){
+    // 目录不存在: 退回磁盘列表
+    if(p){
+     const r2=await api('/api/panel/fs?files=1');
+     const j2=await r2.json();
+     if(j2 && j2.ok){
+      this._curDir=''; this._parent=''; this._dirs=j2.dirs||[]; this._drives=j2.drives||[]; this._files=j2.files||[];
+      this.renderBrowser(); return;
+     }
+    }
+    toast('浏览目录失败: '+((j&&j.error)||('HTTP '+r.status)), 'bad'); return;
+   }
+   this._curDir=j.path||'';
+   this._parent=j.parent||'';
+   this._dirs=j.dirs||[];
+   this._drives=j.drives||[];
+   this._files=j.files||[];
+   this.renderBrowser();
+  }catch(e){ toast('浏览目录失败: '+e, 'bad'); }
+ },
+ goParent(){
+  if(this._parent){ this.goDir(this._parent); }
+  else this.goDir('');
+ },
+ renderBrowser(){
+  const pathEl=document.getElementById('ob_curpath');
+  const listEl=document.getElementById('ob_list');
+  const drvEl=document.getElementById('ob_drives');
+  const selEl=document.getElementById('ob_sel');
+  if(pathEl) pathEl.textContent=this._curDir||'(磁盘列表)';
+  if(drvEl){
+   drvEl.innerHTML=(this._drives||[]).map(dr=>
+    `<span class="sb-drive${this._curDir&&this._curDir.toUpperCase().startsWith(dr.toUpperCase())?' act':''}" data-path="${esc(dr)}" onclick="PanelOpen.goDir(this.dataset.path)">${esc(dr)}</span>`).join('');
+  }
+  if(listEl){
+   let h='';
+   (this._dirs||[]).forEach(d=>{
+    h+=`<div class="sb-dir" data-path="${esc(d.path)}" onclick="PanelOpen.goDir(this.dataset.path)">
+      <span class="ic">📁</span><span class="nm">${esc(d.name)}</span><span class="go">打开 ›</span></div>`;
+   });
+   (this._files||[]).forEach(f=>{
+    const sz=f.size<1024?(f.size+'B'):(Math.round(f.size/1024)+'KB');
+    h+=`<div class="sb-dir sb-file${this._picked===f.path?' act':''}" data-path="${esc(f.path)}" onclick="PanelOpen.pickFile(this.dataset.path)">
+      <span class="ic">📄</span><span class="nm">${esc(f.name)}</span><span class="go">${sz}</span></div>`;
+   });
+   listEl.innerHTML=h||'<div class="sb-empty">（此目录没有文件夹/工程文件）</div>';
+  }
+  if(selEl) selEl.textContent=this._picked?('已选: '+this._picked):'点击文件选中';
+ },
+ pickFile(p){
+  this._picked=p;
+  const inp=document.getElementById('open_path');
+  if(inp) inp.value=p;
+  this.refreshFinal();
+  document.querySelectorAll('#ob_list .sb-file').forEach(el=>{
+   el.classList.toggle('act', el.dataset.path===p);
+  });
+  const selEl=document.getElementById('ob_sel');
+  if(selEl) selEl.textContent='已选: '+p;
+ },
+ openPicked(){
+  if(!this._picked){ toast('请先点击选择一个工程文件','warn'); return; }
+  this.submit();
+ },
+ onPathInput(){ this._picked=''; this.refreshFinal(); },
+ refreshFinal(){
+  const el=document.getElementById('open_final');
+  if(el) el.textContent=(this._picked || (document.getElementById('open_path')||{}).value || '').trim() || '(未选择)';
+ },
+ async submit(){
+  const inp=document.getElementById('open_path');
+  const p=(this._picked || (inp?inp.value:'') || '').trim();
+  if(!p){ toast('请选择要打开的工程文件','bad'); return; }
+  try{
+   const r=await api('/api/panel/import-path',{method:'POST',body:JSON.stringify({path:p})});
+   const j=await r.json();
+   if(!j||!j.ok){ toast('打开工程失败: '+((j&&j.error)||('HTTP '+r.status)), 'bad'); return; }
+   this.close();
+   await PanelMgr.refreshList();
+   await PanelMgr.select(j.panel.id);
+   toast('已打开工程: '+(j.filename||'')+' → 面板「'+j.panel.name+'」', 'ok');
+  }catch(e){ toast('打开工程失败: '+e, 'bad'); }
  }
 };
 
@@ -2667,6 +2791,7 @@ window.PanelProps=PanelProps;
 window.PanelPicker=PanelPicker;
 window.PanelRun=PanelRun;
 window.PanelSaveAs=PanelSaveAs;
+window.PanelOpen=PanelOpen;
 window.PanelLog=PanelLog;
 
 // app.js 在 panel.js 之前执行: 首次 showView(location.hash) 时 PanelMgr 还未定义,

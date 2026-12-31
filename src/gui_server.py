@@ -914,6 +914,8 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_panel_save(body, prof)
         elif path == "/api/panel/export":
             self._handle_panel_export(body, prof)
+        elif path == "/api/panel/import-path":
+            self._handle_panel_import_path(body, prof)
         elif path == "/api/panel/open-dir":
             self._handle_panel_open_dir(body, prof)
         elif path == "/api/panel/delete":
@@ -1366,6 +1368,38 @@ class Handler(BaseHTTPRequestHandler):
             f"(已打开面板工程: {fname} → 面板「{doc.get('name', '')}」)")
         self._json({"ok": True, "panel": doc, "filename": fname})
 
+    def _handle_panel_import_path(self, body: dict, prof):
+        """打开工程: 按本机路径读取 .zcp/.zpo/.json 工程文件 → 作为新面板导入。
+        {path: 文件路径(绝对或相对数据根)}"""
+        import panel_store as ps
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可打开工程文件")
+            return
+        raw = str(body.get("path") or "").strip().strip('"')
+        if not raw:
+            self._err(400, "BAD_PATH", "缺少文件路径")
+            return
+        p = raw if os.path.isabs(raw) else os.path.join(prof.data_root, raw)
+        if not os.path.isfile(p):
+            self._err(404, "NOT_FOUND", f"文件不存在: {p}")
+            return
+        if not p.lower().endswith((".zcp", ".zpo", ".json")):
+            self._err(400, "BAD_UPLOAD", "仅支持 .zcp / .zpo / .json 工程文件")
+            return
+        try:
+            with open(p, "rb") as f:
+                payload = f.read()
+            doc = ps.import_panel_text(prof, payload)
+        except ValueError as e:
+            self._err(400, "BAD_PANEL", str(e))
+            return
+        except Exception as e:                    # noqa: BLE001
+            self._err(500, "ERROR", f"打开工程失败: {e}")
+            return
+        APP.runs.log.push(
+            f"(已打开面板工程: {os.path.basename(p)} → 面板「{doc.get('name', '')}」)")
+        self._json({"ok": True, "panel": doc, "filename": os.path.basename(p)})
+
     def _handle_panel_open_dir(self, body: dict, prof):
         """在系统文件管理器中打开另存为的目录(仅本机)。{path: 文件或目录}"""
         raw = str(body.get("path") or "").strip().strip('"')
@@ -1493,16 +1527,29 @@ class Handler(BaseHTTPRequestHandler):
             self._err(403, "NO_ACCESS", f"无法读取目录: {e}")
             return
         dirs = []
+        files = []
+        want_files = (q.get("files") or [""])[0] in ("1", "true", "yes")
         for n in names:
             fp = os.path.join(p, n)
             try:
                 if os.path.isdir(fp):
                     dirs.append({"name": n, "path": fp})
+                elif want_files and n.lower().endswith((".zcp", ".zpo", ".json")):
+                    try:
+                        st = os.stat(fp)
+                        files.append({"name": n, "path": fp,
+                                      "size": st.st_size,
+                                      "mtime": int(st.st_mtime)})
+                    except OSError:
+                        pass
             except OSError:
                 continue
         # 只列前 500 个子目录, 避免大目录卡顿
         out["dirs"] = dirs[:500]
         out["truncated"] = len(dirs) > 500
+        if want_files:
+            files.sort(key=lambda x: x["mtime"], reverse=True)
+            out["files"] = files[:500]
         self._json(out)
 
     def _handle_panel_run_start(self, body: dict, prof):

@@ -449,6 +449,9 @@
 .sb-dir .ic{flex:none;opacity:.8}
 .sb-dir .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sb-dir .go{flex:none;font-size:10.5px;color:var(--text-muted)}
+/* 打开工程: 文件列表项(选中高亮) */
+.sb-dir.sb-file .ic{opacity:.9}
+.sb-dir.sb-file.act{background:var(--side-act-bg);border:1px solid var(--accent);color:var(--accent);font-weight:bold}
 .sb-empty{font-size:11.5px;color:var(--text-muted);padding:8px;text-align:center}
 .sb-foot{display:flex;align-items:center;gap:6px}
 .sb-sel{flex:1;min-width:0;font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

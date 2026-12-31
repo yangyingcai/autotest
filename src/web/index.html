@@ -473,6 +473,37 @@
   </div>
  </div>
 </div>
+<!-- 打开工程文件对话框(浏览本机 .zcp/.zpo/.json) -->
+<div id="panel_open" class="spk">
+ <div class="spk-box saveas-box">
+  <div class="spk-head"><b>📂 打开工程文件</b><button class="btn-c s pbtn" onclick="PanelOpen.close()">关闭</button></div>
+  <div class="saveas-body">
+   <div class="saveas-row"><label>文件路径</label>
+    <div class="saveas-pathrow">
+     <input id="open_path" placeholder="例如 D:\面板工程\我的面板.zcp 或 点击右侧浏览选择" oninput="PanelOpen.onPathInput()">
+     <button class="btn-c s pbtn" onclick="PanelOpen.toggleBrowser()" title="浏览本机文件夹, 选择 .zcp/.zpo/.json 工程文件">📁 浏览…</button>
+    </div></div>
+   <div class="saveas-browser" id="open_browser">
+    <div class="sb-head">
+     <span class="sb-drives" id="ob_drives"></span>
+     <button class="btn-c s pbtn sb-up" onclick="PanelOpen.goParent()" title="上一级目录">↑ 上一级</button>
+    </div>
+    <div class="sb-curpath" id="ob_curpath">-</div>
+    <div class="sb-list" id="ob_list"></div>
+    <div class="sb-foot">
+     <span class="sb-sel" id="ob_sel">点击文件选中</span>
+     <button class="btn-c s pbtn" onclick="PanelOpen.toggleBrowser()">收起</button>
+     <button class="btn-c y pbtn" onclick="PanelOpen.openPicked()">✓ 打开所选文件</button>
+    </div>
+   </div>
+   <div class="saveas-hint" id="open_hint">将打开: <b id="open_final">-</b></div>
+  </div>
+  <div class="spk-foot">
+   <button class="btn-c s pbtn" onclick="PanelOpen.close()">取消</button>
+   <button class="btn-c y pbtn" onclick="PanelOpen.submit()">✓ 打开工程</button>
+  </div>
+ </div>
+</div>
 <div id="logview">
  <div class="mv-head">
   <button class="btn-c" style="flex:none" onclick="closeLog()">← 返回</button>
