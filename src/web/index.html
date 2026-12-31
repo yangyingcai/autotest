@@ -409,7 +409,23 @@
   <div class="spk-head"><b>💾 另存为工程文件</b><button class="btn-c s pbtn" onclick="PanelSaveAs.close()">关闭</button></div>
   <div class="saveas-body">
    <div class="saveas-row"><label>保存路径</label>
-    <input id="saveas_path" placeholder="例如 D:\面板工程\我的面板.zcp 或 C:\temp\（填目录自动用工程名）" oninput="PanelSaveAs.onPathInput()"></div>
+    <div class="saveas-pathrow">
+     <input id="saveas_path" placeholder="例如 D:\面板工程\我的面板.zcp 或 C:\temp\（填目录自动用工程名）" oninput="PanelSaveAs.onPathInput()">
+     <button class="btn-c s pbtn" onclick="PanelSaveAs.toggleBrowser()" title="浏览本机文件夹, 选择保存目录">📁 浏览…</button>
+    </div></div>
+   <div class="saveas-browser" id="saveas_browser">
+    <div class="sb-head">
+     <span class="sb-drives" id="sb_drives"></span>
+     <button class="btn-c s pbtn sb-up" onclick="PanelSaveAs.goParent()" title="上一级目录">↑ 上一级</button>
+    </div>
+    <div class="sb-curpath" id="sb_curpath">-</div>
+    <div class="sb-list" id="sb_list"></div>
+    <div class="sb-foot">
+     <span class="sb-sel" id="sb_sel">未选择文件夹</span>
+     <button class="btn-c s pbtn" onclick="PanelSaveAs.toggleBrowser()">收起</button>
+     <button class="btn-c y pbtn" onclick="PanelSaveAs.pickCurrent()">✓ 选此文件夹</button>
+    </div>
+   </div>
    <div class="saveas-row"><label>文件格式</label>
     <div class="saveas-fmts">
      <label class="saveas-fmt"><input type="radio" name="saveas_fmt" value="zcp" checked onchange="PanelSaveAs.setFmt('zcp')"><span>.zcp <small>面板工程</small></span></label>

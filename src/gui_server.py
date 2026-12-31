@@ -545,6 +545,11 @@ class Handler(BaseHTTPRequestHandler):
                         "signal_index": cat.get("signal_index", {}),
                         "total": len(cat.get("messages", []))})
             return
+        if path == "/api/panel/fs":
+            # 本机目录浏览(供「另存为」选保存路径): 无 path → 返回磁盘列表;
+            # path=目录 → 返回子目录列表 + 上级目录。
+            self._handle_panel_fs(prof)
+            return
         if path == "/api/panel/run/state":
             q = parse_qs(urlsplit(self.path).query)
             try:
@@ -1390,8 +1395,17 @@ class Handler(BaseHTTPRequestHandler):
         try:
             doc = ps.normalize_panel(prof, panel)
             text = ps.export_panel_text(doc, fmt)
-            os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
-            rt.atomic_write_text(p, text)
+            d = os.path.dirname(os.path.abspath(p))
+            os.makedirs(d, exist_ok=True)
+            # 导出到用户任意路径: 不用同目录 mkstemp(某些 Windows 受限目录/杀软
+            # 下 mkstemp 会卡住), 直接写目标文件。
+            try:
+                with open(p, "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+            except OSError as e:
+                self._err(403, "NO_PERMISSION",
+                          f"无法写入该路径(权限不足或文件被占用): {p} — {e}")
+                return
         except ValueError as e:
             self._err(400, "BAD_PANEL", str(e))
             return
@@ -1401,6 +1415,64 @@ class Handler(BaseHTTPRequestHandler):
         APP.runs.log.push(f"(面板工程已另存为: {p})")
         self._json({"ok": True, "path": os.path.abspath(p), "format": fmt,
                     "bytes": len(text.encode("utf-8"))})
+
+    def _handle_panel_fs(self, prof):
+        """本机文件系统浏览(另存为选择路径):
+        无 path 参数 → 返回磁盘/根目录列表;
+        path=目录 → 返回该目录的子目录列表 + 当前路径 + 上级路径。
+        仅返回目录(便于选保存位置), 不返回文件。"""
+        q = parse_qs(urlsplit(self.path).query)
+        raw = (q.get("path") or [""])[0].strip().strip('"')
+        out = {"ok": True, "path": "", "parent": "", "dirs": [], "drives": []}
+        # 磁盘/根
+        if not raw or raw in ("/", "\\"):
+            if os.name == "nt":
+                import string
+                drives = []
+                for ch in string.ascii_uppercase:
+                    r = f"{ch}:\\"
+                    try:
+                        if os.path.exists(r):
+                            drives.append(r)
+                    except OSError:
+                        pass
+                out["drives"] = drives
+                out["dirs"] = [{"name": r, "path": r} for r in drives]
+            else:
+                out["dirs"] = [{"name": "/", "path": "/"}]
+            return self._json(out)
+        p = raw
+        try:
+            p = os.path.abspath(p)
+        except Exception:                         # noqa: BLE001
+            self._err(400, "BAD_PATH", "路径无效")
+            return
+        if not os.path.isdir(p):
+            self._err(404, "NOT_FOUND", f"目录不存在: {p}")
+            return
+        out["path"] = p
+        parent = os.path.dirname(p)
+        # 根目录的上级(如 C:\ 的上层)置空
+        if os.path.normcase(p) == os.path.normcase(os.path.dirname(p)):
+            parent = ""
+        out["parent"] = parent
+        try:
+            names = sorted(os.listdir(p), key=lambda s: s.lower())
+        except OSError as e:
+            self._err(403, "NO_ACCESS", f"无法读取目录: {e}")
+            return
+        dirs = []
+        for n in names:
+            fp = os.path.join(p, n)
+            try:
+                if os.path.isdir(fp):
+                    dirs.append({"name": n, "path": fp})
+            except OSError:
+                continue
+        # 只列前 500 个子目录, 避免大目录卡顿
+        out["dirs"] = dirs[:500]
+        out["truncated"] = len(dirs) > 500
+        self._json(out)
 
     def _handle_panel_run_start(self, body: dict, prof):
         if APP.runs.busy():

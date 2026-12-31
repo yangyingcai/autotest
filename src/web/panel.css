@@ -298,6 +298,31 @@
 .saveas-fmt small{color:var(--text-muted);font-size:10.5px;margin-left:2px}
 .saveas-hint{font-size:11.5px;color:var(--text-muted);line-height:1.6;word-break:break-all}
 .saveas-hint b{color:var(--accent);font-weight:bold}
+.saveas-pathrow{flex:1;min-width:0;display:flex;gap:6px}
+.saveas-pathrow input{flex:1;min-width:0}
+.saveas-pathrow .pbtn{flex:none;width:auto;height:32px !important;padding:0 10px !important;font-size:12px !important}
+/* 文件夹浏览器 */
+.saveas-browser{display:none;flex-direction:column;gap:6px;border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--glass-box)}
+.saveas-browser.on{display:flex}
+.sb-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sb-drives{display:flex;gap:4px;flex-wrap:wrap;flex:1;min-width:0}
+.sb-drive{font-size:11.5px;padding:3px 9px;border-radius:5px;border:1px solid var(--border-input);
+  background:var(--bg-input);color:var(--text-soft);cursor:pointer;white-space:nowrap}
+.sb-drive:hover{border-color:var(--accent);color:var(--accent)}
+.sb-drive.act{border-color:var(--accent);background:var(--side-act-bg);color:var(--accent);font-weight:bold}
+.sb-up{flex:none;width:auto !important;height:26px !important;padding:0 8px !important;font-size:11.5px !important}
+.sb-curpath{font-size:11px;color:var(--accent);font-family:Consolas,monospace;word-break:break-all;
+  padding:3px 6px;background:var(--bg-input);border-radius:5px}
+.sb-list{max-height:170px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;min-height:40px}
+.sb-dir{display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 7px;border-radius:5px;cursor:pointer;color:var(--text)}
+.sb-dir:hover{background:var(--bg-hover)}
+.sb-dir .ic{flex:none;opacity:.8}
+.sb-dir .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-dir .go{flex:none;font-size:10.5px;color:var(--text-muted)}
+.sb-empty{font-size:11.5px;color:var(--text-muted);padding:8px;text-align:center}
+.sb-foot{display:flex;align-items:center;gap:6px}
+.sb-sel{flex:1;min-width:0;font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sb-foot .pbtn{flex:none;width:auto;height:26px !important;padding:0 9px !important;font-size:11.5px !important}
 
 /* 画布操作提示条 */
 .pstage-tip{flex:none;padding:4px 10px;font-size:11px;color:var(--text-muted);background:var(--glass-box);

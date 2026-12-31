@@ -302,6 +302,10 @@ const PanelMgr = {
    ================================================================ */
 const PanelSaveAs = {
  _fmt:'zcp',
+ _curDir:'',        // 浏览中的当前目录
+ _parent:'',
+ _dirs:[],
+ _drives:[],
  open(){
   if(!STATE.doc) return;
   const d=document.getElementById('panel_saveas');
@@ -318,6 +322,9 @@ const PanelSaveAs = {
    try{ inp.select(); }catch(e){}
   }
   const nm=document.getElementById('saveas_name'); if(nm) nm.textContent='当前工程: '+(STATE.doc.name||'');
+  // 收起浏览器
+  const br=document.getElementById('saveas_browser'); if(br) br.classList.remove('on');
+  this._curDir=''; this._parent=''; this._dirs=[]; this._drives=[];
   this.refreshFinal();
   d.classList.add('on');
   document.addEventListener('keydown', this._keyHandler=ev=>{
@@ -329,6 +336,85 @@ const PanelSaveAs = {
   const d=document.getElementById('panel_saveas');
   if(d) d.classList.remove('on');
   if(this._keyHandler){ document.removeEventListener('keydown', this._keyHandler); this._keyHandler=null; }
+ },
+ /* ---- 文件夹浏览器 ---- */
+ toggleBrowser(){
+  const br=document.getElementById('saveas_browser');
+  if(!br) return;
+  if(br.classList.contains('on')){ br.classList.remove('on'); return; }
+  br.classList.add('on');
+  // 初始定位: 路径输入里已有的目录(若存在) → 否则数据根目录 → 否则磁盘列表
+  const inp=document.getElementById('saveas_path');
+  let start='';
+  if(inp){
+   const v=String(inp.value||'').trim().replace(/^"|"$/g,'');
+   if(v){
+    // 若输入的是文件路径, 取它的目录部分
+    start=/[\\\/]$/.test(v)?v:v.replace(/[\\\/][^\\\/]*$/, '');
+   }
+  }
+  this.goDir(start);
+ },
+ async goDir(p){
+  try{
+   const url='/api/panel/fs'+(p?('?path='+encodeURIComponent(p)):'');
+   const r=await api(url);
+   const j=await r.json();
+   if(!r.ok || !j || !j.ok){
+    // 目录不存在/无权限: 退回磁盘列表(不再提示错误)
+    if(p){
+     const r2=await api('/api/panel/fs');
+     const j2=await r2.json();
+     if(j2 && j2.ok){
+      this._curDir=''; this._parent=''; this._dirs=j2.dirs||[]; this._drives=j2.drives||[];
+      this.renderBrowser(); return;
+     }
+    }
+    toast('浏览目录失败: '+((j&&j.error)||('HTTP '+r.status)), 'bad'); return;
+   }
+   this._curDir=j.path||'';
+   this._parent=j.parent||'';
+   this._dirs=j.dirs||[];
+   this._drives=j.drives||[];
+   this.renderBrowser();
+  }catch(e){ toast('浏览目录失败: '+e, 'bad'); }
+ },
+ goParent(){
+  if(this._parent){ this.goDir(this._parent); }
+  else this.goDir('');      // 回到磁盘列表
+ },
+ renderBrowser(){
+  const pathEl=document.getElementById('sb_curpath');
+  const listEl=document.getElementById('sb_list');
+  const drvEl=document.getElementById('sb_drives');
+  const selEl=document.getElementById('sb_sel');
+  if(pathEl) pathEl.textContent=this._curDir||'(磁盘列表)';
+  // 磁盘按钮(用 data-path 传路径, 避免 Windows 反斜杠在内联 onclick 中转义出错)
+  if(drvEl){
+   drvEl.innerHTML=(this._drives||[]).map(dr=>
+    `<span class="sb-drive${this._curDir&&this._curDir.toUpperCase().startsWith(dr.toUpperCase())?' act':''}" data-path="${esc(dr)}" onclick="PanelSaveAs.goDir(this.dataset.path)">${esc(dr)}</span>`).join('');
+  }
+  if(listEl){
+   if(!this._dirs.length){
+    listEl.innerHTML='<div class="sb-empty">（没有子文件夹）</div>';
+   }else{
+    listEl.innerHTML=this._dirs.map(d=>
+     `<div class="sb-dir" data-path="${esc(d.path)}" onclick="PanelSaveAs.goDir(this.dataset.path)">
+       <span class="ic">📁</span><span class="nm">${esc(d.name)}</span><span class="go">打开 ›</span></div>`).join('');
+   }
+  }
+  if(selEl) selEl.textContent=this._curDir?('当前文件夹: '+this._curDir):'未选择文件夹';
+ },
+ /* 选中当前浏览的文件夹 → 写入保存路径(目录 + 工程名 + 扩展名) */
+ pickCurrent(){
+  if(!this._curDir){ toast('请先进入一个文件夹','warn'); return; }
+  const name=(STATE.doc&&STATE.doc.name||'panel').replace(/[\\/:*?"<>|]/g,'_');
+  const dir=this._curDir.replace(/[\\\/]+$/,'');
+  const p=dir+'\\'+name+'.'+this._fmt;
+  const inp=document.getElementById('saveas_path');
+  if(inp) inp.value=p;
+  this.onPathInput();
+  const br=document.getElementById('saveas_browser'); if(br) br.classList.remove('on');
  },
  _defPath(name, fmt){
   const base='projects/panels/'+name+'.'+fmt;
