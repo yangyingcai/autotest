@@ -143,7 +143,7 @@ function allControls(){
 
 /* ---------------------------------------------------------------- toast/状态 */
 let _toastTimer=null;
-function toast(msg, cls){
+function toast(msg, cls, opts){
  const el=document.getElementById('panel_status');
  if(el){
   el.textContent=msg||'';
@@ -157,9 +157,16 @@ function toast(msg, cls){
    document.body.appendChild(t);
   }
   t.textContent=msg;
-  t.className='ptoast on'+(cls?(' '+cls):'');
+  t.className='ptoast on'+(cls?(' '+cls):'')+((opts&&opts.btn)?' hasbtn':'');
+  if(opts && opts.btn){
+   const b=document.createElement('button');
+   b.className='ptoast-btn'; b.textContent=opts.btn.text;
+   b.onclick=(ev)=>{ ev.stopPropagation(); try{ opts.btn.onClick(); }catch(e){} };
+   t.appendChild(b);
+  }
   if(_toastTimer) clearTimeout(_toastTimer);
-  _toastTimer=setTimeout(()=>{ try{ t.classList.remove('on'); }catch(e){} }, 2600);
+  const ms=(opts&&opts.ms)||((opts&&opts.btn)?6000:2600);
+  _toastTimer=setTimeout(()=>{ try{ t.classList.remove('on'); }catch(e){} }, ms);
  }
 }
 
@@ -428,7 +435,10 @@ const PanelSaveAs = {
   const br=document.getElementById('saveas_browser'); if(br) br.classList.remove('on');
  },
  _defPath(name, fmt){
-  const base='projects/panels/'+name+'.'+fmt;
+  // 默认: 当前项目目录下的 panels/ (与面板数据同目录, 便于查找)
+  const pid=(STATE.doc && STATE.doc.project_id) || '';
+  const base=pid ? ('projects/'+pid+'/panels/'+name+'.'+fmt)
+                 : ('projects/panels/'+name+'.'+fmt);
   return base;
  },
  /* 用户改了路径: 若扩展名是 .zcp/.zpo 则自动同步格式单选 */
@@ -501,8 +511,20 @@ const PanelSaveAs = {
    const j=await r.json();
    if(!j||!j.ok){ toast('另存为失败: '+((j&&j.error)||('HTTP '+r.status)), 'bad'); return; }
    this.close();
-   toast('已保存为 '+String(j.format||'').toUpperCase()+' : '+j.path, 'ok');
+   // 保存成功: 提示完整路径 + 打开文件夹按钮(避免找不到文件)
+   const savedPath=j.path;
+   toast('已保存为 '+String(j.format||'').toUpperCase()+' : '+savedPath, 'ok',
+     {btn:{text:'📂 打开文件夹', onClick:()=>PanelSaveAs.openDir(savedPath)}, ms:6000});
+   this._lastSavedPath=savedPath;
   }catch(e){ toast('另存为失败: '+e, 'bad'); }
+ },
+ /* 让服务端用系统资源管理器打开已保存文件所在目录 */
+ async openDir(path){
+  try{
+   const r=await api('/api/panel/open-dir',{method:'POST',body:JSON.stringify({path:path})});
+   const j=await r.json();
+   if(!j||!j.ok) toast('打开文件夹失败: '+((j&&j.error)||('HTTP '+r.status)), 'bad');
+  }catch(e){ toast('打开文件夹失败: '+e, 'bad'); }
  }
 };
 
@@ -873,6 +895,46 @@ function renderPages(){
 /* 一个控件的可写绑定集合(按绑定顺序) */
 function writableBindings(c){ return ctlBindings(c).filter(isWritableBinding); }
 /* 控件写值: value=主绑定值, 其余绑定按值表/同值规则取值(写全部可写绑定, 一次请求) */
+/* LED 点击发送: 按值表(valueMap)里每个信号选中的值生成待发送项
+   - 值表行可指定 msg/signal; 没指定 → 归主绑定信号
+   - 某信号在值表里没有行(未选值) → 用默认 0/1 循环值(defaultVal)
+   - 某信号选了多个值 → 按当前值循环到下一个; 只选了 1 个 → 发该值 */
+function ledClickItems(c, defaultVal){
+ const p=c.props||{};
+ const vm=Array.isArray(p.valueMap)?p.valueMap:[];
+ const bs=ctlBindings(c);
+ if(!bs.length) return [];
+ const pb=primaryBinding(c);
+ const out=[];
+ const seen=new Set();
+ bs.forEach(b=>{
+  if(!isWritableBinding(b)) return;
+  const key=b.msg+'|'+b.signal;
+  if(seen.has(key)) return;
+  seen.add(key);
+  // 该信号对应的值表行: 行指定了该信号, 或行没指定信号(归主绑定)且该绑定是主绑定
+  const rows=vm.filter(e=>{
+   if(!e || typeof e!=='object') return false;
+   if(e.msg && e.signal) return e.msg===b.msg && e.signal===b.signal;
+   return sameBinding(b, pb);
+  });
+  // 收集该信号在值表里选中的所有值(去重、排序)
+  const vals=[];
+  rows.forEach(e=>_vmValues(e).forEach(x=>{ if(vals.indexOf(x)<0) vals.push(x); }));
+  if(!vals.length){
+   // 未选值 → 默认逻辑(0/1 循环值)
+   out.push({msg:b.msg, signal:b.signal, value:defaultVal});
+   return;
+  }
+  if(vals.length===1){ out.push({msg:b.msg, signal:b.signal, value:vals[0]}); return; }
+  // 多值: 当前值 → 下一个(循环)
+  const cur=liveValueOf(c);
+  let i=vals.findIndex(x=>Number(x)===Number(cur));
+  i=(i+1)%vals.length;
+  out.push({msg:b.msg, signal:b.signal, value:vals[i]});
+ });
+ return out;
+}
 function bindingValuesFor(c, value){
  const bs=ctlBindings(c);
  const pb=primaryBinding(c);
@@ -983,15 +1045,14 @@ function bindRunEvents(stage){
     break;
    }
    case 'led':{
-    // LED: 可写绑定时, 点击按值表(或 0/1)循环发送下一个值; 全只读则提示
-    const p=c.props||{};
-    const vm=(p.valueMap||[]).map(e=>_vmValues(e)).flat();
-    const vals=(vm.length?vm:[0,1]);
+    // LED 可写绑定: 点击按"值表里各信号选中的值"发送(每个信号发自己的值);
+    // 某信号没选值(无值表行) → 按默认逻辑 0/1 循环
     el.onclick=()=>{
      const cur=liveValueOf(c);
-     let i=vals.findIndex(x=>Number(x)===Number(cur));
-     i=(i+1)%vals.length;
-     send(vals[i]);
+     const defVal=(cur!==null && Number(cur)===1)?0:1;
+     const items=ledClickItems(c, defVal);
+     if(items.length){ PanelRun.writeItems(c, items); return; }
+     send(defVal);
     };
     el.style.cursor='pointer';
     break;
@@ -2403,6 +2464,23 @@ const PanelRun = {
    await this.write(c, seq[i]);
    if(i<seq.length-1) await new Promise(r=>setTimeout(r, gap));
   }
+ },
+ /* 直接发送指定 items([{msg,signal,value}], 用于 LED 点击按值表各信号选中的值) */
+ async writeItems(c, items){
+  if(!items || !items.length) return;
+  if(!STATE.runState || STATE.runState.is_owner===false){ toast('只读: 面板运行态由他人占用','warn'); return; }
+  try{
+   const r=await api('/api/panel/run/write',{method:'POST',body:JSON.stringify({
+    panel_id:STATE.doc.id, items:items})});
+   const j=await r.json();
+   if(!j || !j.ok){
+    if(j && Array.isArray(j.written)) applyWrittenValues(j.written);
+    toast('写值失败: '+((j&&j.error)||('HTTP '+r.status)), 'bad');
+    return;
+   }
+   applyWrittenValues(j.written || items);
+   try{ PanelLog.add(c, j.written || items); }catch(e){}
+  }catch(e){ toast('写值失败: '+e, 'bad'); }
  }
 };
 function applyWrittenValues(written){

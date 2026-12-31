@@ -914,6 +914,8 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_panel_save(body, prof)
         elif path == "/api/panel/export":
             self._handle_panel_export(body, prof)
+        elif path == "/api/panel/open-dir":
+            self._handle_panel_open_dir(body, prof)
         elif path == "/api/panel/delete":
             self._handle_panel_delete(body, prof)
         elif path == "/api/panel/duplicate":
@@ -1363,6 +1365,31 @@ class Handler(BaseHTTPRequestHandler):
         APP.runs.log.push(
             f"(已打开面板工程: {fname} → 面板「{doc.get('name', '')}」)")
         self._json({"ok": True, "panel": doc, "filename": fname})
+
+    def _handle_panel_open_dir(self, body: dict, prof):
+        """在系统文件管理器中打开另存为的目录(仅本机)。{path: 文件或目录}"""
+        raw = str(body.get("path") or "").strip().strip('"')
+        if not raw:
+            self._err(400, "BAD_PATH", "缺少路径")
+            return
+        p = raw if os.path.isabs(raw) else os.path.join(prof.data_root, raw)
+        d = p if os.path.isdir(p) else os.path.dirname(os.path.abspath(p))
+        if not os.path.isdir(d):
+            self._err(404, "NOT_FOUND", f"目录不存在: {d}")
+            return
+        try:
+            if os.name == "nt":
+                # 资源管理器打开目录; 若是文件则选中它
+                if os.path.isfile(p):
+                    subprocess.Popen(["explorer", "/select,", os.path.abspath(p)])
+                else:
+                    subprocess.Popen(["explorer", os.path.abspath(d)])
+            else:
+                subprocess.Popen(["xdg-open", d])
+        except Exception as e:                    # noqa: BLE001
+            self._err(500, "ERROR", f"无法打开文件夹: {e}")
+            return
+        self._json({"ok": True, "dir": d})
 
     def _handle_panel_export(self, body: dict, prof):
         """另存为: 把当前面板按 .zcp/.zpo 格式写到指定路径(本机绝对路径或相对数据目录)。
