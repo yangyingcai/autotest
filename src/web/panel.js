@@ -2376,17 +2376,20 @@ function applyWrittenValues(written){
    ================================================================ */
 const PanelLog = {
  MAX:100,
- _items:[],           // [{t, ctl, msg, signal, value}]
+ _items:[],           // [{t, cid, ctl, msg, signal, value}]  (cid=控件id, 用于"只显示当前控件")
  _min:false,          // 浮窗是否收起
  _shown:false,        // 浮窗是否显示(仅运行态)
+ _curCid:'',          // 当前操作的控件id (浮窗只显示该控件的记录)
  add(c, items){
   const now=new Date();
   const t=[now.getHours(),now.getMinutes(),now.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':')
     +'.'+String(now.getMilliseconds()).padStart(3,'0').slice(0,1);
   const ctl=(c && (c.name || (CTRL_META[c.type]||{}).name || c.type))||'';
+  const cid=(c && c.id)||'';
+  if(cid) this._curCid=cid;
   (items||[]).forEach(w=>{
    if(!w || !w.msg || !w.signal) return;
-   this._items.push({t:t, ctl:ctl, msg:w.msg, signal:w.signal, value:w.value});
+   this._items.push({t:t, cid:cid, ctl:ctl, msg:w.msg, signal:w.signal, value:w.value});
   });
   if(this._items.length>this.MAX) this._items=this._items.slice(-this.MAX);
   this.render();
@@ -2438,14 +2441,31 @@ const PanelLog = {
   document.addEventListener('mouseup',up);
   ev.preventDefault();
  },
- render(){
-  const body=document.getElementById('plog_body');
-  const cnt=document.getElementById('plog_cnt');
-  const fbody=document.getElementById('plogf_body');
-  const fcnt=document.getElementById('plogf_cnt');
-  const rowsHtml=this._items.length ? this._items.slice().reverse().map(it=>{
-   const label=valueLabel(sigMeta(it.msg,it.signal), it.value);
-   return `<div class="plog-row">
+ /* 浮窗右下角拖动调整大小(拉大/拉小) */
+ resizeStart(ev){
+  const el=document.getElementById('plog_float');
+  if(!el) return;
+  const r=el.getBoundingClientRect();
+  const sx=ev.clientX, sy=ev.clientY, w0=r.width, h0=r.height;
+  el.style.right='auto'; el.style.bottom='auto';
+  el.style.left=r.left+'px'; el.style.top=r.top+'px';
+  const move=(e)=>{
+   const w=Math.min(Math.max(200, w0+(e.clientX-sx)), window.innerWidth-20);
+   const h=Math.min(Math.max(56, h0+(e.clientY-sy)), window.innerHeight-20);
+   el.style.width=w+'px';
+   el.style.height=h+'px';
+   el.style.maxWidth='none';
+   const body=document.getElementById('plogf_body');
+   if(body) body.style.maxHeight='none';   // 拉大后 body 撑满
+  };
+  const up=()=>{ document.removeEventListener('mousemove',move); document.removeEventListener('mouseup',up); };
+  document.addEventListener('mousemove',move);
+  document.addEventListener('mouseup',up);
+  ev.preventDefault(); ev.stopPropagation();
+ },
+ _rowHtml(it){
+  const label=valueLabel(sigMeta(it.msg,it.signal), it.value);
+  return `<div class="plog-row">
      <span class="plog-t">${esc(it.t)}</span>
      <span class="plog-ctl" title="${esc(it.ctl)}">${esc(it.ctl)}</span>
      <span class="plog-sig" title="${esc(it.msg+'.'+it.signal)}">${esc(it.signal)}</span>
@@ -2453,16 +2473,33 @@ const PanelLog = {
      <span class="plog-val">${esc(fmtVal(it.value,3))}</span>
      ${label?`<span class="plog-lab">${esc(label)}</span>`:''}
     </div>`;
-  }).join('') : '';
+ },
+ render(){
+  const body=document.getElementById('plog_body');
+  const cnt=document.getElementById('plog_cnt');
+  const fbody=document.getElementById('plogf_body');
+  const fcnt=document.getElementById('plogf_cnt');
+  const fctl=document.getElementById('plogf_ctl');
+  // 画布下方记录区: 全部记录
+  const rowsHtml=this._items.length ? this._items.slice().reverse().map(it=>this._rowHtml(it)).join('') : '';
   const cntTxt=this._items.length?('('+this._items.length+')'):'';
   if(cnt) cnt.textContent=cntTxt;
-  if(fcnt) fcnt.textContent=cntTxt;
   if(body){
    body.innerHTML=rowsHtml||'<div class="plog-empty">运行模式下操作控件（按钮/开关/滑动条…）时，这里显示发出的信号与值</div>';
    body.scrollTop=0;
   }
+  // 浮动窗口: 只显示"当前操作控件"的记录
+  const curCid=this._curCid;
+  const curItems=curCid ? this._items.filter(it=>it.cid===curCid) : this._items;
+  const curRows=curItems.length ? curItems.slice().reverse().map(it=>this._rowHtml(it)).join('') : '';
+  if(fcnt) fcnt.textContent=curItems.length?('('+curItems.length+')'):'';
+  if(fctl){
+   const ctlName=(curItems.length && curItems[curItems.length-1].ctl)||'';
+   fctl.textContent=ctlName||'';
+   fctl.title=ctlName||'';
+  }
   if(fbody){
-   fbody.innerHTML=rowsHtml||'<div class="plogf-empty">操作控件后，这里显示发送出去的信号与值</div>';
+   fbody.innerHTML=curRows||'<div class="plogf-empty">操作控件后，这里显示该控件关联信号发出的值</div>';
    fbody.scrollTop=0;
   }
  }
