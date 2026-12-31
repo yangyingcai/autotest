@@ -543,6 +543,10 @@ class Handler(BaseHTTPRequestHandler):
                         or any(kw in s["name"].lower() for s in m["signals"])]
             self._json({"ok": True, "messages": msgs,
                         "signal_index": cat.get("signal_index", {}),
+                        "source": cat.get("source", ""),
+                        "dbc_name": cat.get("dbc_name", ""),
+                        "project_id": cat.get("project_id", prof.id),
+                        "project_name": cat.get("project_name", prof.name),
                         "total": len(cat.get("messages", []))})
             return
         if path == "/api/panel/fs":

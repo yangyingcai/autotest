@@ -59,7 +59,7 @@ async function loadCatalog(force){
  if(CATALOG.loaded && !force) return;
  try{
   const j=await (await api('/api/panel/catalog')).json();
-  if(j && j.ok){ CATALOG={messages:j.messages||[], signal_index:j.signal_index||{}, loaded:true}; rebuildIndex(); }
+  if(j && j.ok){ CATALOG={messages:j.messages||[], signal_index:j.signal_index||{}, source:j.source||'', dbc_name:j.dbc_name||'', project_id:j.project_id||'', project_name:j.project_name||'', loaded:true}; rebuildIndex(); }
  }catch(e){ console.warn('加载信号目录失败', e); }
 }
 
@@ -1709,7 +1709,10 @@ const PanelPicker = {
   if(nt) nt.value=(opts && opts.note)||'';
   this._kw='';
   const title=document.getElementById('spk_title');
-  if(title) title.textContent=(this._editIndex!=null)?('选择信号 — 替换第 '+(this._editIndex+1)+' 个绑定'):'选择信号 — 关联到控件(可多选)';
+  if(title){
+   const src=CATALOG.source==='dbc' ? ((CATALOG.project_name?CATALOG.project_name+' · ':'')+'DBC: '+(CATALOG.dbc_name||'active.dbc')) : (CATALOG.source==='raw'?'矩阵/内置':'');
+   title.textContent=((this._editIndex!=null)?('选择信号 — 替换第 '+(this._editIndex+1)+' 个绑定'):'选择信号 — 关联到控件(可多选)')+(src?('  ['+src+']'):'');
+  }
   this.render();
  },
  close(){
@@ -1728,15 +1731,16 @@ const PanelPicker = {
   let msgs=CATALOG.messages||[];
   if(kw){
    msgs=msgs.filter(m=>m.msg.toLowerCase().includes(kw) || (m.id||'').toLowerCase().includes(kw) ||
+    (m.dbc_name||'').toLowerCase().includes(kw) ||
     (m.signals||[]).some(s=>s.name.toLowerCase().includes(kw)));
   }
   // 限制渲染数量(性能): 最多 60 报文
   const shown=msgs.slice(0,60);
   let h='';
   shown.forEach(m=>{
-   const sigs=kw ? (m.signals||[]).filter(s=>s.name.toLowerCase().includes(kw)||m.msg.toLowerCase().includes(kw)||(m.id||'').toLowerCase().includes(kw)) : (m.signals||[]);
+   const sigs=kw ? (m.signals||[]).filter(s=>s.name.toLowerCase().includes(kw)||m.msg.toLowerCase().includes(kw)||(m.id||'').toLowerCase().includes(kw)||(m.dbc_name||'').toLowerCase().includes(kw)) : (m.signals||[]);
    if(!sigs.length) return;
-   h+=`<div class="spk-msg">${esc(m.msg)}<small>${esc(m.id)} · ${m.cycle_ms}ms</small></div>`;
+   h+=`<div class="spk-msg">${esc(m.msg)}${m.dbc_name?(' · '+esc(m.dbc_name)):''}<small>${esc(m.id)} · ${m.cycle_ms}ms</small></div>`;
    sigs.slice(0,80).forEach(s=>{
     const key=m.msg+'|'+s.name;
     const on=this._sel.has(key);

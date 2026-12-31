@@ -88,6 +88,73 @@ class TestSignalCatalog(unittest.TestCase):
         sc.insert_signal(buf, meta, -5)
         self.assertEqual(sc.extract_signal(bytes(buf), meta), -5)
 
+    def test_catalog_from_uploaded_dbc(self):
+        """面板关联信号目录: 优先取资源准备上传的 DBC(不是矩阵/内置合并);
+        未上传 DBC 时才回退矩阵。"""
+        tmp = tempfile.mkdtemp(prefix="ic_cat_")
+        try:
+            prof = pp.create_project(tmp, "p_cat", "目录测试")
+            # 矩阵里有 A_MAT 信号(不在 DBC)
+            mj = {"messages": {"MAT": {"msg_id": "0x18FF0001", "cycle_ms": 100,
+                                       "dlc": 8, "signals": {"A_MAT": {
+                                           "start_bit": 0, "length": 8,
+                                           "scale": 1, "offset": 0, "init": 0}}}},
+                  "signal_index": {"A_MAT": "MAT"}}
+            pp.register_matrix(prof, "m.json", json.dumps(mj).encode())
+            # 未上传 DBC → 回退矩阵
+            cat0 = sc.catalog(prof)
+            self.assertEqual(cat0.get("source"), "raw")
+            self.assertTrue(any(m["msg"] == "MSG_18FF0001" for m in cat0["messages"]))
+            # 上传 DBC → 目录来自 DBC
+            dbc_txt = ('VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+                       'BO_ 256 TestMsg: 8 ECU\n'
+                       ' SG_ TestSig : 0|8@1+ (2,10) [0|500] "km/h" ECU\n'
+                       'VAL_ 256 TestSig 0 "Off" 1 "On" ;\n')
+            pp.register_dbc(prof, "my.dbc", dbc_txt.encode())
+            prof = pp.load_project("p_cat", tmp, refresh=True)
+            cat = sc.catalog(prof)
+            self.assertEqual(cat.get("source"), "dbc")
+            self.assertEqual(cat.get("dbc_name"), "my.dbc")
+            msgs = cat["messages"]
+            self.assertEqual(len(msgs), 1)
+            m = msgs[0]
+            self.assertEqual(m["msg"], "MSG_00000100")
+            self.assertEqual(m.get("dbc_name"), "TestMsg")
+            self.assertEqual([s["name"] for s in m["signals"]], ["TestSig"])
+            s = m["signals"][0]
+            self.assertAlmostEqual(s["scale"], 2.0)
+            self.assertAlmostEqual(s["offset"], 10.0)
+            self.assertEqual(s["unit"], "km/h")
+            self.assertEqual(s["min"], 0)
+            self.assertEqual(s["max"], 500)
+            self.assertEqual([(c["value"], c["label"]) for c in s["choices"]],
+                             [(0, "Off"), (1, "On")])
+            # 矩阵独有的 MSG_18FF0001 不应出现
+            self.assertFalse(any(x["msg"] == "MSG_18FF0001" for x in msgs))
+            # find_signal 也从 DBC 目录查
+            meta = sc.find_signal(prof, "MSG_00000100", "TestSig")
+            self.assertIsNotNone(meta)
+            self.assertEqual(meta["length"], 8)
+            # 不同项目上传的 DBC 互相隔离(各自目录 + 各自目录缓存)
+            prof_b = pp.create_project(tmp, "p_cat_b", "目录测试B")
+            dbc_b = ('VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+                     'BO_ 512 OtherMsg: 8 ECU\n'
+                     ' SG_ OtherSig : 0|8@1+ (1,0) [0|255] "" ECU\n')
+            pp.register_dbc(prof_b, "b.dbc", dbc_b.encode())
+            prof_b = pp.load_project("p_cat_b", tmp, refresh=True)
+            cat_b = sc.catalog(prof_b)
+            self.assertEqual(cat_b.get("source"), "dbc")
+            self.assertEqual(cat_b.get("dbc_name"), "b.dbc")
+            self.assertEqual([m["msg"] for m in cat_b["messages"]],
+                             ["MSG_00000200"])
+            # A 项目目录不受 B 影响
+            cat_a2 = sc.catalog(prof)
+            self.assertEqual([m["msg"] for m in cat_a2["messages"]],
+                             ["MSG_00000100"])
+            self.assertEqual(cat_a2.get("dbc_name"), "my.dbc")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class TestPanelStore(unittest.TestCase):
     def setUp(self):

@@ -48,26 +48,101 @@ def _choices(d: dict) -> list:
     return out
 
 
+def _from_dbc(db, profile=None) -> dict:
+    """从上传的 DBC 数据库(DbcDatabase)构建目录。"""
+    messages = []
+    signal_index = {}
+    for m in sorted(db.messages.values(), key=lambda x: x.frame_id):
+        name = f"MSG_{m.frame_id:08X}"
+        sigs = []
+        for sn in sorted(m.signals):
+            sd = m.signals[sn]
+            sigs.append({
+                "name": sn,
+                "start_bit": int(sd.start_bit),
+                "length": int(sd.length),
+                "scale": _num(sd.scale, 1.0),
+                "offset": _num(sd.offset, 0.0),
+                "init": 0,
+                "unit": str(sd.unit or ""),
+                "min": sd.minimum,
+                "max": sd.maximum,
+                "is_signed": bool(sd.is_signed),
+                "byte_order": str(sd.byte_order or "little_endian"),
+                "choices": _choices({"choices": sd.choices}),
+            })
+            signal_index.setdefault(sn, name)
+        messages.append({
+            "msg": name, "id": f"0x{m.frame_id:08X}", "msg_id": int(m.frame_id),
+            "dbc_name": m.name,
+            "cycle_ms": int(m.cycle_ms or 100),
+            "dlc": int(m.dlc or 8),
+            "signals": sigs,
+        })
+    # 项目档案里记录的上传原文件名(区别于各项目都叫 active.dbc 的落盘名)
+    info_name = ""
+    project_name = ""
+    if profile is not None:
+        try:
+            info_name = str(((profile.raw or {}).get("dbc_info") or {}).get("name") or "")
+            project_name = str(getattr(profile, "name", "") or "")
+        except Exception:                         # noqa: BLE001
+            pass
+    dbc_name = info_name or os.path.basename(getattr(db, "path", "") or "")
+    return {"messages": messages, "signal_index": signal_index,
+            "source": "dbc", "dbc_name": dbc_name,
+            "project_id": getattr(profile, "id", ""),
+            "project_name": project_name}
+
+
 def catalog(profile) -> dict:
-    """返回 {"messages": [...], "signal_index": {...}}（按文件 mtime 缓存）。"""
+    """返回 {"messages": [...], "signal_index": {...}}。
+    数据来源: 资源准备中上传的 DBC (dbc/active.dbc);
+    未上传 DBC 时退回 矩阵/内置 合并 (_raw_msgdefs)。按文件 mtime 缓存。"""
     if profile is None:
         return {"messages": [], "signal_index": {}}
+    dbc_path = ""
+    try:
+        dbc_path = profile.resolve_source(profile.sources.get("dbc") or "dbc/active.dbc") or ""
+    except Exception:                             # noqa: BLE001
+        pass
+    dbc_mtime = 0
+    dbc_size = 0
+    if dbc_path and os.path.isfile(dbc_path):
+        try:
+            st = os.stat(dbc_path)
+            dbc_mtime, dbc_size = st.st_mtime_ns, st.st_size
+        except OSError:
+            pass
+    # 优先: 资源准备上传的 DBC
     try:
         import project_profile as pp
+        db = pp.load_dbc(profile)
+    except Exception as e:                        # noqa: BLE001
+        log.warning("加载 DBC 失败: %s", e)
+        db = None
+    if db is not None and getattr(db, "messages", None):
+        key = ("dbc", profile.id, dbc_path, dbc_mtime, dbc_size)
+        hit = _CACHE.get(key)
+        if hit is None:
+            hit = _from_dbc(db, profile)
+            _CACHE[key] = hit
+        return hit
+
+    # 回退: 未上传 DBC → 矩阵/内置合并
+    try:
         raw = pp._raw_msgdefs(profile)
     except Exception as e:                        # noqa: BLE001
         log.warning("信号目录生成失败: %s", e)
         return {"messages": [], "signal_index": {}}
-
-    mtx_path = dbc_path = ""
+    mtx_path = ""
     try:
         mtx_path = profile.resolve_source(profile.sources.get("matrix") or "") or ""
-        dbc_path = profile.resolve_source(profile.sources.get("dbc") or "dbc/active.dbc") or ""
     except Exception:                             # noqa: BLE001
         pass
-    key = (profile.id, len(raw),
+    key = ("raw", profile.id, len(raw),
            os.path.getmtime(mtx_path) if mtx_path and os.path.isfile(mtx_path) else 0,
-           os.path.getmtime(dbc_path) if dbc_path and os.path.isfile(dbc_path) else 0)
+           dbc_mtime)
     hit = _CACHE.get(key)
     if hit is not None:
         return hit
@@ -104,7 +179,8 @@ def catalog(profile) -> dict:
             "dlc": int(d.get("dlc") or 8),
             "signals": sigs,
         })
-    data = {"messages": messages, "signal_index": signal_index}
+    data = {"messages": messages, "signal_index": signal_index,
+            "source": "raw"}
     _CACHE[key] = data
     return data
 
