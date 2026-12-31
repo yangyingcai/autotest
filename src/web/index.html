@@ -414,6 +414,17 @@
 </div>
 <!-- 控件右键菜单(关联信号/复制/删除/层级等) -->
 <div id="panel_ctx" class="pctx"></div>
+<!-- 运行态浮动窗口: 显示发送出去的信号与值(可拖动/可收起) -->
+<div id="plog_float" class="plogf">
+ <div class="plogf-hd" id="plogf_hd" onmousedown="PanelLog.dragStart(event)">
+  <span class="plogf-title">📤 发送信号</span>
+  <span class="plogf-cnt" id="plogf_cnt"></span>
+  <span class="plogf-sp"></span>
+  <button class="plogf-btn" onclick="event.stopPropagation();PanelLog.clear()" title="清空">清空</button>
+  <button class="plogf-btn" id="plogf_min" onclick="event.stopPropagation();PanelLog.minimize()" title="收起/展开">—</button>
+ </div>
+ <div class="plogf-body" id="plogf_body"><div class="plogf-empty">操作控件后，这里显示发送出去的信号与值</div></div>
+</div>
 <!-- 另存为工程文件对话框(路径 + 格式 .zcp/.zpo) -->
 <div id="panel_saveas" class="spk">
  <div class="spk-box saveas-box">

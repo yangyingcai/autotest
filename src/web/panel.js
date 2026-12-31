@@ -1753,134 +1753,6 @@ const PanelProps = {
     <input data-bind="interval_ms" class="seq-in" value="${esc(String(p.interval_ms==null?'':p.interval_ms))}" placeholder="500" title="相邻两个值之间的间隔毫秒"></div>
   </div>`;
  },
- /* ---- 值表(valueMap)表格编辑器: LED(亮/颜色/闪烁) 与 图片(多状态图 src)
-    每行可选「信号」(该控件已绑定的信号; 留空=默认/主绑定信号) ---- */
- _vmSigOptions(c){
-  const bs=ctlBindings(c);
-  return bs.map((b,i)=>({msg:b.msg, signal:b.signal, label:(i===0?'主绑定 · ':'')+b.signal+(b.label?(' ('+b.label+')'):'')}));
- },
- valueMapEditorHtml(c, p, kind){
-  const vm=Array.isArray(p.valueMap)?p.valueMap:[];
-  const isLed=kind==='led';
-  const opts=this._vmSigOptions(c);
-  const optHtml=(cur)=>{
-   const curMsg=(cur&&cur.msg)||'', curSig=(cur&&cur.signal)||'';
-   let h=`<option value="" ${(!curMsg&&!curSig)?'selected':''}>默认(主绑定)</option>`;
-   opts.forEach(o=>{
-    const v=o.msg+'|'+o.signal;
-    h+=`<option value="${esc(v)}" ${(curMsg===o.msg&&curSig===o.signal)?'selected':''}>${esc(o.label)}</option>`;
-   });
-   return h;
-  };
-  let rows=vm.map((e,i)=>{
-   const vs=_vmValues(e).join(',');
-   const lab=String(e.label==null?'':e.label);
-   const col=String(e.color==null?'':e.color);
-   const on=!!e.on, blink=!!e.blink;
-   const src=String(e.src==null?'':e.src);
-   return `<tr class="vm-row" data-i="${i}">
-    <td class="vm-sigcell"><select class="vm-in vm-sig" title="该行匹配的信号(默认=主绑定信号)" onchange="PanelProps.vmEdit(${i},'signal',this.value)">${optHtml(e)}</select></td>
-    <td><input class="vm-in vm-val" value="${esc(vs)}" placeholder="4 或 2,3 或 2-4" title="值: 可写单值 4 / 多值 2,3 / 范围 2-4" onchange="PanelProps.vmEdit(${i},'value',this.value)"></td>
-    <td><input class="vm-in vm-lab" value="${esc(lab)}" placeholder="标签" onchange="PanelProps.vmEdit(${i},'label',this.value)"></td>
-    ${isLed?`<td class="vm-c"><input type="checkbox" ${on?'checked':''} onchange="PanelProps.vmEdit(${i},'on',this.checked)"></td>
-    <td><input class="vm-in vm-col" value="${esc(col)}" placeholder="#e06c6c" onchange="PanelProps.vmEdit(${i},'color',this.value)"></td>
-    <td class="vm-c"><input type="checkbox" ${blink?'checked':''} title="闪烁" onchange="PanelProps.vmEdit(${i},'blink',this.checked)"></td>`
-    :`<td colspan="3"><input class="vm-in vm-src" value="${esc(src)}" placeholder="图片地址 /api/panel/asset/xxx.png" onchange="PanelProps.vmEdit(${i},'src',this.value)"></td>`}
-    <td class="vm-c"><button class="vm-del" title="删除该行" onclick="PanelProps.vmDel(${i})">✕</button></td>
-   </tr>`;
-  }).join('');
-  const head=isLed
-   ?`<tr><th>信号</th><th>值</th><th>标签</th><th>亮</th><th>颜色</th><th>闪</th><th></th></tr>`
-   :`<tr><th>信号</th><th>值</th><th>标签</th><th>图片地址</th><th></th></tr>`;
-  let h=`<div class="vm-ed">
-   <div class="vm-hd"><span>值表 (${vm.length} 行)</span>
-    <span class="vm-impwrap">
-     <select class="vm-in vm-impsig" id="vm_impsig" title="从哪个信号的 DBC 值表导入">
-      ${opts.map((o,i)=>`<option value="${esc(o.msg+'|'+o.signal)}" ${i===0?'selected':''}>${esc(o.label)}</option>`).join('')}
-     </select>
-     <button class="pr-btn vm-imp" onclick="PanelProps.vmImportDbc()" title="用所选信号的 DBC 值表(VAL_) 自动生成值表行">从 DBC 值表导入</button>
-    </span></div>
-   <table class="vm-tbl"><thead>${head}</thead><tbody>${rows||`<tr><td colspan="${isLed?7:5}" class="vm-empty">暂无值表行</td></tr>`}</tbody></table>
-   <div class="vm-add"><button class="pr-btn" onclick="PanelProps.vmAdd()">＋ 添加一行</button>
-    <span class="vm-tip">信号留空=默认(主绑定) · 值可写 <b>4</b>/<b>2,3</b>/<b>2-4</b></span></div>
-  </div>`;
-  return h;
- },
- _vm(c){ c.props=c.props||{}; if(!Array.isArray(c.props.valueMap)) c.props.valueMap=[]; return c.props.valueMap; },
- vmAdd(){
-  const cs=PanelEd.selectedControls(); if(!cs.length) return;
-  pushUndo(); const vm=this._vm(cs[0]);
-  vm.push(cs[0].type==='image'?{value:0,label:'',src:''}:{value:0,label:'',on:false,color:'',blink:false});
-  markDirty(); renderStage(); PanelEd.scheduleSave();
- },
- vmDel(i){
-  const cs=PanelEd.selectedControls(); if(!cs.length) return;
-  const vm=this._vm(cs[0]); if(i<0||i>=vm.length) return;
-  pushUndo(); vm.splice(i,1); markDirty(); renderStage(); PanelEd.scheduleSave();
- },
- vmEdit(i, field, val){
-  const cs=PanelEd.selectedControls(); if(!cs.length) return;
-  const c=cs[0]; const vm=this._vm(c); if(!vm[i]) return;
-  pushUndo();
-  const e=vm[i];
-  if(field==='signal'){
-   // 值: "MSG|SIG" → 存 msg/signal; 空 → 删除(默认主绑定)
-   const s=String(val||'');
-   if(s){
-    const k=s.indexOf('|');
-    if(k>0){ e.msg=s.slice(0,k); e.signal=s.slice(k+1); }
-   }else{ delete e.msg; delete e.signal; }
-  } else if(field==='value'){
-   // 值: 支持 "2,3" / "2-4" → 统一为数值数组; 单值存 value
-   const vs=_vmValues({value:String(val||'')});
-   // 清理旧字段
-   delete e.value; delete e.values;
-   if(vs.length===1) e.value=vs[0];
-   else if(vs.length>1){ e.value=vs[0]; e.values=vs.slice(1); }
-   else e.value='';
-  } else if(field==='on'||field==='blink'){ e[field]=!!val; }
-  else { e[field]=String(val==null?'':val); }
-  markDirty(); renderStage(); PanelEd.scheduleSave();
- },
- /* 用「所选信号」(下拉 #vm_impsig, 默认主绑定) 的 DBC 值表(VAL_) 生成值表行(已有行保留, 只补缺) */
- async vmImportDbc(){
-  const cs=PanelEd.selectedControls(); if(!cs.length) return;
-  const c=cs[0]; const pb=primaryBinding(c);
-  if(!pb){ toast('请先给控件关联信号(双击控件)', 'warn'); return; }
-  await loadCatalog();
-  // 导入信号: 下拉选择(若为空用主绑定)
-  let impMsg=pb.msg, impSig=pb.signal;
-  const sel=document.getElementById('vm_impsig');
-  if(sel && sel.value){
-   const k=sel.value.indexOf('|');
-   if(k>0){ impMsg=sel.value.slice(0,k); impSig=sel.value.slice(k+1); }
-  }
-  const m=sigMeta(impMsg, impSig);
-  const ch=(m && m.choices) || [];
-  if(!ch.length){ toast('信号 '+impSig+' 在 DBC 中没有值表(VAL_)', 'warn'); return; }
-  pushUndo();
-  const vm=this._vm(c);
-  // 仅对"同信号"的行去重(该行信号=导入信号 或 未指定信号)
-  const have=new Set();
-  vm.forEach(e=>{
-   const isSame=(!e.msg && !e.signal) || (e.msg===impMsg && e.signal===impSig);
-   if(isSame) _vmValues(e).forEach(x=>have.add(x));
-  });
-  const rowSig=(impMsg===pb.msg && impSig===pb.signal)?null:{msg:impMsg, signal:impSig};
-  let added=0;
-  ch.forEach(x=>{
-   if(have.has(Number(x.value))) return;
-   const base=c.type==='image'
-     ? {value:Number(x.value), label:x.label, src:''}
-     : {value:Number(x.value), label:x.label, on:Number(x.value)!==0, color:'', blink:false};
-   if(rowSig){ base.msg=rowSig.msg; base.signal=rowSig.signal; }
-   vm.push(base);
-   added++;
-  });
-  vm.sort((a,b)=>{ const av=_vmValues(a)[0], bv=_vmValues(b)[0]; return (av==null?0:av)-(bv==null?0:bv); });
-  markDirty(); renderStage(); PanelEd.scheduleSave();
-  toast('已从 '+impSig+' 的 DBC 值表导入 '+added+' 行', 'ok');
- },
  typePropsHtml(c, p, meta){
   const T=c.type;
   const row=(label, key, tag, attrs)=>propRow(label, tag==='textarea'
@@ -1891,10 +1763,10 @@ const PanelProps = {
   switch(T){
    case 'label': h+=row('文本','text','input','')+row('格式','format','input','placeholder="{value}"' )+row('字号','fontSize','input','type="number"')+row('对齐','align','input','')+row('颜色','color','input','placeholder="#xxx 或空"'); break;
    case 'numeric': h+=row('小数位','decimals','input','type="number" min="0" max="6"')+row('单位','unit','input','')+row('字号','fontSize','input','type="number"')+row('颜色','color','input','placeholder="#xxx 或空"'); break;
-   case 'led': h+=row('开色','onColor','input','placeholder="#6fd99a"')+this.valueMapEditorHtml(c, p, 'led'); break;
+   case 'led': h+=row('开色','onColor','input','placeholder="#6fd99a"'); break;
    case 'gauge': h+=row('最小','min','input','type="number"')+row('最大','max','input','type="number"')+row('刻度数','ticks','input','type="number" min="2" max="20"')+row('单位','unit','input','')+row('主色','color','input','placeholder="#xxx 或空"'); break;
    case 'progress': h+=row('最小','min','input','type="number"')+row('最大','max','input','type="number"')+row('主色','color','input','placeholder="#xxx 或空"')+chk('显示数值','showValue')+chk('竖直','vertical'); break;
-   case 'image': h+=row('图片地址','src','input','placeholder="/api/panel/asset/xxx.png"')+this.valueMapEditorHtml(c, p, 'image'); break;
+   case 'image': h+=row('图片地址','src','input','placeholder="/api/panel/asset/xxx.png"'); break;
    case 'switch': h+=row('开值','onValue','input','type="number"')+row('关值','offValue','input','type="number"')+row('开文字','onLabel','input','')+row('关文字','offLabel','input',''); break;
    case 'slider': h+=row('最小','min','input','type="number"')+row('最大','max','input','type="number"')+row('步长','step','input','type="number"')+row('小数位','decimals','input','type="number" min="0" max="6"')+row('单位','unit','input',''); break;
    case 'numinput': h+=row('最小','min','input','type="number" placeholder="空=信号默认"')+row('最大','max','input','type="number" placeholder="空=信号默认"')+row('步长','step','input','type="number"')+row('小数位','decimals','input','type="number"')+chk('仅整数','intOnly'); break;
@@ -2324,6 +2196,7 @@ const PanelRun = {
   STATE.mode='run'; STATE.sel=[]; STATE.runState=null; STATE._since=0;
   STATE.runState=await this.fetchState();
   PanelEd.renderAll();
+  try{ PanelLog.show(); }catch(e){}
   this.startPolling();
   toast('运行模式: 已进入 — 操作控件即可向CAN写信号','ok');
  },
@@ -2331,6 +2204,7 @@ const PanelRun = {
   this.stopPolling();
   try{ await api('/api/panel/run/stop',{method:'POST',body:'{}'}); }catch(e){}
   STATE.mode='design'; STATE.runState=null;
+  try{ PanelLog.hide(); }catch(e){}
   PanelEd.renderAll();
   this.refreshCan();
   toast('已退出运行模式 (发送的报文已停发)','');
@@ -2503,6 +2377,8 @@ function applyWrittenValues(written){
 const PanelLog = {
  MAX:100,
  _items:[],           // [{t, ctl, msg, signal, value}]
+ _min:false,          // 浮窗是否收起
+ _shown:false,        // 浮窗是否显示(仅运行态)
  add(c, items){
   const now=new Date();
   const t=[now.getHours(),now.getMinutes(),now.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':')
@@ -2525,17 +2401,49 @@ const PanelLog = {
   const btn=document.getElementById('plog_toggle');
   if(btn) btn.textContent=col?'展开':'收起';
  },
+ /* ---- 运行态浮动窗口 ---- */
+ show(){
+  this._shown=true;
+  const el=document.getElementById('plog_float');
+  if(el) el.classList.add('on');
+  this.render();
+ },
+ hide(){
+  this._shown=false;
+  const el=document.getElementById('plog_float');
+  if(el) el.classList.remove('on');
+ },
+ minimize(){
+  this._min=!this._min;
+  const el=document.getElementById('plog_float');
+  if(el) el.classList.toggle('min', this._min);
+  const b=document.getElementById('plogf_min');
+  if(b) b.textContent=this._min?'▢':'—';
+ },
+ dragStart(ev){
+  if(ev.target && ev.target.closest && ev.target.closest('button')) return;
+  const el=document.getElementById('plog_float');
+  if(!el) return;
+  const r=el.getBoundingClientRect();
+  const dx=ev.clientX-r.left, dy=ev.clientY-r.top;
+  el.style.right='auto'; el.style.bottom='auto';
+  el.style.left=r.left+'px'; el.style.top=r.top+'px';
+  const move=(e)=>{
+   let x=Math.min(Math.max(0,e.clientX-dx), window.innerWidth-120);
+   let y=Math.min(Math.max(0,e.clientY-dy), window.innerHeight-30);
+   el.style.left=x+'px'; el.style.top=y+'px';
+  };
+  const up=()=>{ document.removeEventListener('mousemove',move); document.removeEventListener('mouseup',up); };
+  document.addEventListener('mousemove',move);
+  document.addEventListener('mouseup',up);
+  ev.preventDefault();
+ },
  render(){
   const body=document.getElementById('plog_body');
   const cnt=document.getElementById('plog_cnt');
-  if(!body) return;
-  if(cnt) cnt.textContent=this._items.length?('('+this._items.length+')'):'';
-  if(!this._items.length){
-   body.innerHTML='<div class="plog-empty">运行模式下操作控件（按钮/开关/滑动条…）时，这里显示发出的信号与值</div>';
-   return;
-  }
-  // 最新的在最上面
-  const rows=this._items.slice().reverse().map(it=>{
+  const fbody=document.getElementById('plogf_body');
+  const fcnt=document.getElementById('plogf_cnt');
+  const rowsHtml=this._items.length ? this._items.slice().reverse().map(it=>{
    const label=valueLabel(sigMeta(it.msg,it.signal), it.value);
    return `<div class="plog-row">
      <span class="plog-t">${esc(it.t)}</span>
@@ -2545,10 +2453,18 @@ const PanelLog = {
      <span class="plog-val">${esc(fmtVal(it.value,3))}</span>
      ${label?`<span class="plog-lab">${esc(label)}</span>`:''}
     </div>`;
-  }).join('');
-  body.innerHTML=rows;
-  // 新记录滚动到顶部(最新在上)
-  body.scrollTop=0;
+  }).join('') : '';
+  const cntTxt=this._items.length?('('+this._items.length+')'):'';
+  if(cnt) cnt.textContent=cntTxt;
+  if(fcnt) fcnt.textContent=cntTxt;
+  if(body){
+   body.innerHTML=rowsHtml||'<div class="plog-empty">运行模式下操作控件（按钮/开关/滑动条…）时，这里显示发出的信号与值</div>';
+   body.scrollTop=0;
+  }
+  if(fbody){
+   fbody.innerHTML=rowsHtml||'<div class="plogf-empty">操作控件后，这里显示发送出去的信号与值</div>';
+   fbody.scrollTop=0;
+  }
  }
 };
 

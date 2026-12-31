@@ -232,6 +232,24 @@
 .plog-val{flex:none;color:var(--ok);font-weight:bold}
 .plog-lab{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted);font-size:10px}
 
+/* 运行态浮动窗口: 发送信号与值 (可拖动/收起) */
+.plogf{display:none;position:fixed;right:16px;bottom:16px;z-index:900;width:340px;max-width:92vw;
+  flex-direction:column;background:var(--bg-panel);border:1px solid var(--accent);border-radius:10px;
+  box-shadow:0 8px 28px var(--shadow);overflow:hidden}
+.plogf.on{display:flex}
+.plogf.min .plogf-body{display:none}
+.plogf-hd{display:flex;align-items:center;gap:6px;padding:6px 8px;cursor:move;user-select:none;
+  background:var(--glass-header);border-bottom:1px solid var(--glass-box-border);flex:none}
+.plogf-title{font-size:12px;font-weight:bold;color:var(--accent);white-space:nowrap}
+.plogf-cnt{font-size:10.5px;color:var(--text-muted)}
+.plogf-sp{flex:1}
+.plogf-btn{height:20px;padding:0 7px;font-size:10.5px;font-weight:normal;border-radius:5px;
+  background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border);cursor:pointer}
+.plogf-btn:hover{background:var(--btn-bg-hover)}
+.plogf-body{flex:none;max-height:200px;overflow-y:auto;padding:4px 8px 6px;display:flex;flex-direction:column;gap:1px;
+  font-family:Consolas,monospace;font-size:11px}
+.plogf-empty{color:var(--text-muted);font-size:10.5px;padding:8px 2px;font-family:inherit;line-height:1.5}
+
 /* 属性面板 */
 .pprops-body{flex:none;max-height:52%;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
 .pr-row{display:flex;align-items:center;gap:6px;font-size:11.5px}
