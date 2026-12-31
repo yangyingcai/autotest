@@ -679,6 +679,7 @@ function buildControlEl(c, running, liveVal){
  // 控件名称: 默认显示在控件上方; y 很小(贴画布顶部)时放到控件内部左上角避免被裁掉
  const nameInside = (c.y||0) < 18;
  d.innerHTML=`<div class="pctl-name${nameInside?' inside':''}">${esc(c.name||c.type)}</div>`+controlInner(c, running, liveVal);
+ d._lastVal=liveVal;
  // 悬浮提示: 控件名 + 各绑定信号(含备注)
  const bs=ctlBindings(c);
  if(bs.length){
@@ -1249,6 +1250,12 @@ function controlAtPoint(clientX, clientY, tolerance){
   if(m && m.classList.contains('on') && !(ev.target.closest && ev.target.closest('#panel_ctx'))) hideControlMenu();
  });
  document.addEventListener('keydown', ev=>{ if(ev.key==='Escape') hideControlMenu(); });
+ // 运行态: 鼠标按下期间不重建控件 innerHTML(否则 mousedown/mouseup 落在不同元素上, click 丢失)
+ document.addEventListener('mousedown', ()=>{ STATE._pressing=true; }, true);
+ document.addEventListener('mouseup', ()=>{ STATE._pressing=false; }, true);
+ document.addEventListener('touchstart', ()=>{ STATE._pressing=true; }, {capture:true, passive:true});
+ document.addEventListener('touchend', ()=>{ STATE._pressing=false; }, {capture:true, passive:true});
+ window.addEventListener('blur', ()=>{ STATE._pressing=false; });
 }
 
 /* ---- 控件右键菜单 ---- */
@@ -2042,7 +2049,7 @@ const PanelRun = {
    const pb=primaryBinding(c);
    const vv=st.values?st.values[pb.msg+'|'+pb.signal]:null;
    const liveVal=vv?vv.v:undefined;
-   // 更新 LED/开关的 on 状态(按主绑定)
+   // LED: 只切 class(不重建 innerHTML, 否则会吞掉正在进行的点击)
    if(c.type==='led'){
     const p=c.props||{}; let on=false;
     if(liveVal!==undefined){
@@ -2051,18 +2058,35 @@ const PanelRun = {
      else on=Number(liveVal)!==0;
     }
     el.classList.toggle('on', on);
+    el._lastVal=liveVal;
+    return;
    }
+   // 开关: 只切 class + 改文字, 不重建 innerHTML
    if(c.type==='switch'){
-    const on=(liveVal!==undefined)?(Number(liveVal)===Number(c.props.onValue)):false;
+    const p=c.props||{};
+    const on=(liveVal!==undefined)?(Number(liveVal)===Number(p.onValue)):false;
     el.classList.toggle('on', on);
+    const t=el.querySelector('.sw-txt');
+    if(t) t.textContent=on?(p.onLabel||'ON'):(p.offLabel||'OFF');
+    el._lastVal=liveVal;
+    return;
    }
-   // 数值/文本/仪表盘/进度条/滑动条等: 重建 inner(保留 .pctl-name)
+   // 按钮类(按钮/触发按钮/状态按钮): 显示文字不依赖实时值, 无需重建
+   if(c.type==='button'||c.type==='trigger'||c.type==='statebtn'){
+    el._lastVal=liveVal;
+    return;
+   }
+   // 值没变 → 不重建(避免每 250ms 无条件重建 DOM 吞掉点击)
+   if(el._lastVal===liveVal) return;
+   // 鼠标按下期间不重建: 否则 mousedown 与 mouseup 落在不同元素上, 浏览器不派发 click
+   if(STATE._pressing) return;
    // 输入框在聚焦编辑时不重建, 避免吞输入
    const ae=document.activeElement;
    if(ae && el.contains(ae) && (ae.tagName==='INPUT'||ae.tagName==='SELECT'||ae.tagName==='TEXTAREA')) return;
    const inner=controlInner(c, run, liveVal);
    const nm=el.querySelector('.pctl-name');
    el.innerHTML=(nm?nm.outerHTML:'')+inner;
+   el._lastVal=liveVal;
   });
   // 运行态下新生成的控件可能没有事件绑定 → 重新绑定一次
   bindRunEvents(stage);
