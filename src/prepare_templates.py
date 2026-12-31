@@ -134,6 +134,10 @@ def cmd_templates(cfg: dict, triggers: list, all_rules: bool,
     can_cfg = dict(cfg)
     tx = CANSender(can_cfg)
     tx.register_all(list(MESSAGES.values()))
+    # register_message 默认停发(面板/曲线运行态只启用被写过的报文):
+    # 模板截取需要全部内置报文处于启用状态
+    for _n in list(getattr(tx, "_enabled", {}) or {}):
+        tx._enabled[_n] = True
     targets = _rule_texts(triggers, all_rules)
     if not targets:
         print("未匹配到弹窗规则。--triggers 用弹窗文字或规则键的子串, "

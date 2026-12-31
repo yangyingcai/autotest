@@ -351,6 +351,7 @@ class ZlgCanBus:
         self._dev = None
         self._chn = None
         self._dll = None
+        self._io_lock = threading.RLock()     # 收发互斥(TX线程与RX轮询线程共用一个通道)
 
     # ------------------------------------------------------------ dll
 
@@ -666,15 +667,16 @@ class ZlgCanBus:
     def close(self, record_ts: bool = True) -> None:
         d = self._dll
         closed = False
-        if d is not None:
-            if self._chn:
-                d.ZCAN_ResetCAN(self._chn)
-                self._chn = None
-                closed = True
-            if self._dev:
-                d.ZCAN_CloseDevice(self._dev)
-                self._dev = None
-                closed = True
+        with self._io_lock:
+            if d is not None:
+                if self._chn:
+                    d.ZCAN_ResetCAN(self._chn)
+                    self._chn = None
+                    closed = True
+                if self._dev:
+                    d.ZCAN_CloseDevice(self._dev)
+                    self._dev = None
+                    closed = True
         if closed:
             if record_ts:
                 _write_last_close(time.time(), self.device_index)
@@ -696,29 +698,34 @@ class ZlgCanBus:
         tx.frame.can_dlc = n
         for i in range(n):
             tx.frame.data[i] = data[i] & 0xFF
-        return self._dll.ZCAN_Transmit(self._chn, C.byref(tx), 1) == 1
+        with self._io_lock:
+            return self._dll.ZCAN_Transmit(self._chn, C.byref(tx), 1) == 1
 
     def receive(self, timeout_ms: int = 100) -> List[Tuple[int, bytes, int]]:
-        """收帧 → [(arb_id, data, hw_ts_us), ...]（硬件us时间戳）"""
+        """收帧 → [(arb_id, data, hw_ts_us), ...]（硬件us时间戳）。
+        timeout_ms=0: 立即取当前已到达的帧(非阻塞, 面板/曲线轮询用)。"""
         if not self._chn:
             raise RuntimeError("ZLG通道未打开")
         d = self._dll
         frames: List[Tuple[int, bytes, int]] = []
         deadline = time.perf_counter() + timeout_ms / 1000.0
-        while time.perf_counter() < deadline:
-            n = d.ZCAN_GetReceiveNum(self._chn, TYPE_CAN)
-            if n > 0:
-                n = min(n, self.MAX_RECV)
-                arr = (ReceiveData * n)()
-                got = d.ZCAN_Receive(self._chn, C.byref(arr), n, 0)
-                for i in range(got):
-                    f = arr[i].frame
-                    frames.append((f.can_id,
-                                   bytes(f.data[:f.can_dlc]),
-                                   arr[i].timestamp))
+        while True:
+            with self._io_lock:
+                if not self._chn:
+                    return frames
+                n = d.ZCAN_GetReceiveNum(self._chn, TYPE_CAN)
+                if n > 0:
+                    n = min(n, self.MAX_RECV)
+                    arr = (ReceiveData * n)()
+                    got = d.ZCAN_Receive(self._chn, C.byref(arr), n, 0)
+                    for i in range(got):
+                        f = arr[i].frame
+                        frames.append((f.can_id,
+                                       bytes(f.data[:f.can_dlc]),
+                                       arr[i].timestamp))
+            if frames or time.perf_counter() >= deadline:
                 return frames
             time.sleep(0.005)
-        return frames
 
     # ------------------------------------------------------------ 信息
 

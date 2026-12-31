@@ -346,11 +346,12 @@ def _on_console_break(signum, frame):
 
 def _ask_send_config_words(c: dict, uds_cfg: dict, can_tx, pause_tx=None,
                            resume_tx=None, sent_state: list = None,
-                           log_fn=None, read_line=None) -> bool:
+                           log_fn=None, read_line=None, auto_yes: bool = False) -> bool:
     """用例前提涉及配置字时: 弹窗提示测试员选择下发, 选择下发则先发 UDS 配置字.
     返回 False 表示测试员选择停止测试(结束本批).
     · 弹窗确认期间(从提示到收到判定)暂停自动测试(CAN周期发送静默), 判定后恢复
     · sent_state=[(did,raw) 元组或 None]: 本轮此前已下发相同配置字时跳过重复下发
+    · auto_yes=True(自动确认/取消人工验证弹窗): 不弹窗直接下发配置字
     """
     log_fn = log_fn or log.info
     if not uds_cfg or not uds_cfg.get("enabled") or not uds_cfg.get("words"):
@@ -366,40 +367,44 @@ def _ask_send_config_words(c: dict, uds_cfg: dict, can_tx, pause_tx=None,
     if sent_state is not None and sent_state[0] == sig:
         log_fn("配置字已满足当前前提(本轮此前已下发相同值), 跳过下发: %s", desc)
         return True
-    import console_input
-    reader = read_line or console_input.read_line
-    console_input.drain()
-    # 弹窗确认期间: 暂停自动测试(CAN周期发送静默), 判定后恢复
-    if pause_tx:
-        pause_tx()
-    try:
-        print("\n" + "★" * 62, flush=True)
-        print(f"★ 配置字: 用例 {c.get('case_id', '')} {c.get('name', '')}"
-              " — 前提涉及配置字, 需要先下发配置字", flush=True)
-        for r in reqs:
-            sz = int(r.get("size", 1) or 1)
-            lb = f" ({r['label']})" if r.get("label") else ""
-            print(f"★ 配置字: {r['name']} DID=0x{int(r['did']):04X} "
-                  f"值=0x{int(r['raw']):0{sz * 2}X}{lb}", flush=True)
-        print("★ 配置字判定: y=下发配置字并继续  n=跳过不下发  s=停止测试"
-              "  [120s超时=下发]", flush=True)
-        ans = reader(120, STOP_REQUESTED)
-    finally:
-        if resume_tx:
-            resume_tx()
-    if STOP_REQUESTED.is_set():
-        raise KeyboardInterrupt
-    ans = (ans or "y").strip().lower()
-    if ans[:1] == "s":
-        log.warning("人工选择停止(配置字下发)")
-        return False
-    if ans[:1] == "n":
-        log.info("人工选择跳过后继续(未下发配置字)")
-        return True
+    if auto_yes:
+        log_fn("自动确认: 跳过配置字确认弹窗, 直接下发配置字: %s", desc)
+    else:
+        import console_input
+        reader = read_line or console_input.read_line
+        console_input.drain()
+        # 弹窗确认期间: 暂停自动测试(CAN周期发送静默), 判定后恢复
+        if pause_tx:
+            pause_tx()
+        try:
+            print("\n" + "★" * 62, flush=True)
+            print(f"★ 配置字: 用例 {c.get('case_id', '')} {c.get('name', '')}"
+                  " — 前提涉及配置字, 需要先下发配置字", flush=True)
+            for r in reqs:
+                sz = int(r.get("size", 1) or 1)
+                lb = f" ({r['label']})" if r.get("label") else ""
+                print(f"★ 配置字: {r['name']} DID=0x{int(r['did']):04X} "
+                      f"值=0x{int(r['raw']):0{sz * 2}X}{lb}", flush=True)
+            print("★ 配置字判定: y=下发配置字并继续  n=跳过不下发  s=停止测试"
+                  "  [120s超时=下发]", flush=True)
+            ans = reader(120, STOP_REQUESTED)
+        finally:
+            if resume_tx:
+                resume_tx()
+        if STOP_REQUESTED.is_set():
+            raise KeyboardInterrupt
+        ans = (ans or "y").strip().lower()
+        if ans[:1] == "s":
+            log.warning("人工选择停止(配置字下发)")
+            return False
+        if ans[:1] == "n":
+            log.info("人工选择跳过后继续(未下发配置字)")
+            return True
     entries = uds_config.build_entries_for_requirements(reqs, uds_cfg)
     res = uds_config.send_entries(can_tx, entries,
                                   uds_cfg.get("can") or {},
-                                  log_fn=log_fn)
+                                  log_fn=log_fn,
+                                  security=uds_cfg.get("security"))
     if res.get("ok"):
         if sent_state is not None:
             sent_state[0] = sig
@@ -470,6 +475,9 @@ def main() -> int:
     ap.add_argument("--case-confirm", action="store_true",
                     help="用例级人工确认: 每条用例信号模拟执行完后暂停, 控制台判定"
                          " p=通过(下一条) r=重试本条 s=停止 (GUI模式自动启用)")
+    ap.add_argument("--auto-confirm", action="store_true",
+                    help="自动确认: 取消'是否符合'人工验证弹窗(步骤级/用例级/配置字确认"
+                         "均自动通过, 不弹窗等待人工判定; 适合无人值守连续执行)")
     ap.add_argument("--check-bus", action="store_true",
                     help="真机链路检查: CAN收发 + 采集源抓帧 + IGN适配器, 三项预检")
     ap.add_argument("--project", default=None,
@@ -720,6 +728,10 @@ def main() -> int:
                               expects: list) -> str:
         """控制台用例级确认: p通过/f失败/r重试/s停止 (GUI模式经管道注入同样有效)
         统一经 console_input 单读线程读取, 避免与步骤级确认残留线程抢读 stdin"""
+        if args.auto_confirm:
+            print(f"\n【自动确认】用例 {case_id} {name} — 跳过用例级判定弹窗, 自动通过",
+                  flush=True)
+            return "pass"
         import console_input
         console_input.drain()
         print("\n" + "★" * 62, flush=True)
@@ -736,12 +748,6 @@ def main() -> int:
         return {"p": "pass", "f": "fail", "r": "retry",
                 "s": "stop"}.get(ans[:1], "pass")
 
-    runner = PopupTestRunner(can_tx, det, cfg.get("timing", {}), ign=ign,
-                             evchain=evchain, manual=args.manual,
-                             case_confirm=args.case_confirm,
-                             case_confirm_cb=_console_case_confirm
-                             if args.case_confirm else None)
-
     # ---- 3.1 UDS 配置字: 用例前提涉及配置字时, 先提示测试员选择下发 ----
     uds_cfg = {}
     try:
@@ -755,7 +761,46 @@ def main() -> int:
             c, uds_cfg, can_tx,
             pause_tx=runner._pause_auto_tx,
             resume_tx=runner._resume_auto_tx,
-            sent_state=_uds_sent_sig, log_fn=log.info)
+            sent_state=_uds_sent_sig, log_fn=log.info,
+            auto_yes=args.auto_confirm)
+
+    def _step_send_config_words(step_no: int, st: dict) -> None:
+        """步骤级配置字下发: 手动步骤文本里出现的配置字(如
+        '1.配置TPMS胎压监测：TireMonTypeCfg =02 && DrvTypCfg =0x0000:4×2')
+        在执行该步骤前通过 UDS 0x2E 下发(含 0x27 解锁); 与上一步相同则跳过。"""
+        if not uds_cfg or not uds_cfg.get("enabled") or not uds_cfg.get("words"):
+            return
+        act = str(st.get("action") or "")
+        if not act:
+            return
+        reqs = uds_config.match_step_requirements(act, uds_cfg)
+        if not reqs:
+            return
+        sig = tuple((int(r["did"]), int(r["raw"])) for r in reqs)
+        if _uds_sent_sig[0] == sig:
+            log.info("步骤%d 配置字未变化, 跳过重复下发", step_no)
+            return
+        desc = ", ".join(f"{r['name']}=0x{int(r['raw']):X}" for r in reqs)
+        entries = uds_config.build_entries_for_requirements(reqs, uds_cfg)
+        res = uds_config.send_entries(can_tx, entries,
+                                      uds_cfg.get("can") or {},
+                                      log_fn=log.info,
+                                      security=uds_cfg.get("security"))
+        if res.get("ok"):
+            _uds_sent_sig[0] = sig
+            log.info("步骤%d 配置字下发完成: %s", step_no, desc)
+        else:
+            _uds_sent_sig[0] = None
+            log.warning("步骤%d 配置字下发失败(继续执行): %s", step_no,
+                        res.get("error"))
+
+    runner = PopupTestRunner(can_tx, det, cfg.get("timing", {}), ign=ign,
+                             evchain=evchain, manual=args.manual,
+                             case_confirm=args.case_confirm,
+                             case_confirm_cb=_console_case_confirm
+                             if args.case_confirm else None,
+                             auto_confirm=args.auto_confirm,
+                             step_config_cb=_step_send_config_words)
 
     all_results = []
     t_start = time.time()

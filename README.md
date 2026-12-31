@@ -13,6 +13,7 @@
 | 能力 | 文件 | 作用 |
 |------|------|------|
 | **Web GUI** | [src/gui_server.py](src/gui_server.py) + [src/web/](src/web/) | IC自动化测试平台（localhost:8600）：DBC/矩阵/xlsx 上传、项目切换与新建、CAN 连接管理、模块/用例视图、用例编辑覆盖、实时日志、历史报告与结果 xlsx 下载——详见 §3.0 |
+| **面板工程（图形面板）** | [src/panel_store.py](src/panel_store.py) + [src/panel_runtime.py](src/panel_runtime.py) + [src/signal_catalog.py](src/signal_catalog.py) + [src/web/panel.js](src/web/panel.js) | 侧栏「🎛 面板工程」：对标 ZXDoc 面板仿真——工具箱 17 类控件（显示/输入/按钮/容器）、画布拖拽/框选/缩放/对齐/等距/撤销重做/复制粘贴/锁定、属性面板+对象查看器、**信号选择器**（按项目DBC/矩阵搜索）；设计 ⇄ 运行模式，运行态读写 CAN（`/api/panel/*`）。方案见 [docs/方案-面板设计.md](docs/方案-面板设计.md) |
 | **xlsx用例导入** | [src/xlsx_importer.py](src/xlsx_importer.py) | 解析多 sheet xlsx → 框架步骤（项目别名/矩阵/DBC 信号兜底），按“自动化=否”过滤，步骤去重，用例 ID 取“用例唯一标识符”，`≠`/`= =` 等写法归一，无定义 tx 降级人工；生成 `cases/imported_*.yaml`、转换预检报告并归档旧快照 |
 | **结果回填** | [src/xlsx_report.py](src/xlsx_report.py) | 运行结束后将上传的测试用例 xlsx 拷贝一份并把 P/F 回填到这份拷贝（原上传 xlsx 不改动），输出为 `projects/<id>/reports/report_<时间戳>_cases.xlsx`（含“测试结果明细”sheet），可从历史报告表下载 |
 | **UDS 配置字下发** | [src/uds_config.py](src/uds_config.py) | 参考 ZCANPRO UDS 诊断：上传诊断调查表自动生成可写配置字 DID 列表；导入/导出 `.zuds` 配置字文件；GUI 勾选后通过 ISO-TP 0x2E 下发；用例前提涉及配置字时弹窗提示测试员选择下发，再继续执行用例 |
@@ -146,7 +147,6 @@ IC_AUTOTEST/
 ├── tests/test_core.py         # unittest 回归测试（25 类 / 51 用例）
 ├── dist/IC_AUTOTEST_PORTABLE/ # 打包产物（约 96MB）
 ├── run_server.bat             # 多实例启动示例
-├── 启动测试平台.html          # 服务探测/入口页（不启动服务）
 ├── HDMI采集卡接入向导.md      # 画面采集硬件接入与排障
 └── README.md
 ```
@@ -172,12 +172,31 @@ python src/gui_server.py --stop  # 优雅停止（停止测试→断开 CAN→�
 | 步骤级确认 | 半自动下步骤验证逐条人工判定：`✓ 符合 / ✗ 不符合 / → 跳过` |
 | **模块/用例视图** | 每条用例独立卡片，显示分组/变体、case_id、等级/类型/步数、前提/信号/伴随持续发送/弹窗文案、三列步骤与期望（序号 / 测试步骤 / 期望结果）；支持搜索；`✎` 可编辑步骤/期望/模拟信号（保存修改写入 `config/signal_overrides.yaml`，project 模式为 `projects/<id>/overrides.yaml`；可“恢复默认”，卡片显示“已修改”） |
 | 实时日志 / 历史报告 | 顶栏 `📜 运行日志` 打开日志视图：实时日志每秒增量刷新、着色；历史报告表列“时间/通过/模式/接口/结果xlsx”，点行打开 HTML，`📊` 下载 `report_<时间戳>_cases.xlsx` |
-| 启动入口 | `启动测试平台.html` 只是服务探测/入口页，**不会启动服务**；源码版先 `python src/gui_server.py`，便携版双击 `IC_AUTOTEST.exe`（单 exe，内含测试执行器）或 `启动测试平台.bat`；服务启动后浏览器自动打开 `http://127.0.0.1:8600` |
-| 局域网共享给同事 | 台架主机运行服务后，控制台会打印 `局域网访问: http://<本机IP>:8600`，把该地址直接发给同事浏览器打开即可（首次需在主机放行防火墙 TCP 8600）；也可发 `启动测试平台.html`，在"服务器地址"框填 `<主机IP>:8600` 点检测/进入（或链接 `启动测试平台.html?host=<主机IP>&port=8600`） |
+| 启动入口 | 源码版 `python src/gui_server.py`；便携版双击 `IC_AUTOTEST.exe`（单 exe，内含测试执行器）或 `启动测试平台.bat`；服务启动后浏览器自动打开 `http://127.0.0.1:8600` |
+| 局域网共享给同事 | 台架主机运行服务后，控制台会打印 `局域网访问: http://<本机IP>:8600`，把该地址直接发给同事浏览器打开即可（首次需在主机放行防火墙 TCP 8600） |
 | **主题切换** | 页面右上角 `🌙 深色` / `☀ 浅色` 一键切换两套主题（深灰/白色），选择保存在浏览器 localStorage，刷新后保持 |
 | **客户端与提示** | 每个浏览器带 `X-Client-Id` + `X-Client-Name`（运行归属/排队归属显示）；连接/运行错误显示顶部红色横幅，可 `✕ 忽略` 手动关闭；项目信息行显示当前 DBC/矩阵 的报文/信号统计；导入含白名单外模块时给出提示（切换项目或补白名单后可见） |
 
 对应的命令行等价：`python src/main.py --interface zlg --channel 0 --manual --case-confirm --cases-file runtime/<项目ID>/selected_xxx.yaml`（GUI 将当前用例集写入 `runtime/<项目ID>/selected_*.yaml` 再调用 CLI；`--case-confirm` 判定 p=通过/f=失败/r=重试/s=停止）。
+
+### 3.0.1 面板工程（图形面板 / 控件组态 + 运行模式）
+
+侧栏「🎛 面板工程」对标 ZXDoc `仿真→面板仿真`：设计态把控件拖到画布并绑定项目 DBC/矩阵信号；切到「▶ 运行」后按报文周期向总线写信号、并实时回显信号值。数据存 `projects/<id>/panels/<panel_id>.json`（+ `panels/assets/` 图片）。
+
+| 区域 | 能力 |
+|------|------|
+| 顶栏 | 面板下拉选择、**＋ 新建工程 / 📂 打开工程(.zcp/.zpo/.json) / 💾 另存为…(.zcp/.zpo 到指定路径)**、✎重命名 / ⧉复制 / 🗑删除；↶撤销 / ↷重做（50 步）/ 💾保存（Ctrl+S，编辑后自动保存）/ ▶运行 ⇄ ■停止运行 |
+| 工具箱（17 类控件） | 显示：静态文本、数值显示、LED 指示灯、仪表盘、进度条、图片；输入：开关、滑动条、输入框、下拉框；按钮：按钮、触发按钮、状态按钮、单选组、复选框；容器：分组框、选项卡 |
+| 画布 | 拖入 / 点击添加；移动（拖动、方向键 1px、Shift=网格）；8 手柄缩放；框选多选（Shift/Ctrl 加选）；网格吸附 + 对齐辅助线；**双击控件 = 关联信号**（命中容差 ±10px，控件边缘/间隙也可双击）；**右键菜单**：关联信号…、替换首个信号…、清除全部绑定、复制/粘贴、锁定、置顶/置底、**🗑 删除该控件**（只删被右键的控件）；工具栏：左/中/右/顶/中/底对齐、水平/垂直等距、复制/粘贴/剪切/删除、锁定/解锁、置顶/置底、🔗关联信号、网格开关、缩放 40~200%（Ctrl+滚轮）；页签（多页 + 新增/删除页） |
+| 属性面板 | 名称/位置/大小/层级、**信号绑定（支持一个控件关联多个 DBC 信号）**：绑定列表逐条显示信号名/报文/方向（只读/只写/读写），`＋ 添加信号` 继续追加、点击信号名替换、`✕` 移除、清除全部；**每条绑定可在「备注」框填写中文/英文名称说明**（如 `车外温度 Ambient Temp`，最长 60 字，随绑定保存 `label` 字段；对象查看器/控件悬浮提示/右键菜单/选择器均显示备注）；按控件类型的属性（范围/单位/步长/值表 JSON/文字/颜色/字号…）；未选中时显示画布宽高/网格/吸附。**运行态写值时把该控件所有可写绑定一次请求同时下发（多信号同时发送，跨报文也可）** |
+| 对象查看器 | 当前页控件列表（类型图标/名称/绑定信号），点击选中；未绑定标注为「未绑定」 |
+| 信号选择器 | 搜索报文/信号名/ID；鼠标悬停预览位布局/scale/offset/单位/范围/值表；选择后自动按信号元信息初始化范围/单位/值表 |
+| 运行模式 | **与工作台共用同一条 CAN 连接**（服务端 `CanSession`）：面板顶栏显示 `● CAN 已连接: 接口 通道N` / `○ CAN 未连接(与工作台共用)` + `🔌 连接CAN/⏻ 断开CAN` 按钮（连接沿用工作台「运行配置」的接口/通道/协议/波特率），任一处连接/断开另一处同步；点「▶ 运行」时若未连接会先按工作台配置自动连接；工作台断开 CAN 或测试运行占用时面板运行态自动停止/暂停，测试结束自动恢复。运行态顶部状态条显示 `● 运行中 · 占用人 · 发送报文 N 条 · 正在发送: ...`；可写控件（滑动条/开关/按钮/触发/状态按钮/单选/复选/输入框/下拉）写值（物理值按 min/max 钳位，无范围按位宽）；只读控件实时回显总线解码值（LED 按值表变色、开关/数值/仪表盘/进度条/下拉/单选同步）；「■ 停止运行」停发全部报文；单客户端租约（他人只读） |
+
+**后端接口**（`gui_server.py`）：`GET /api/panel/list|get?id=|catalog|run/state?since=`、`POST /api/panel/save|export|import|delete|duplicate|run/start|run/stop|run/write|run/stop_tx|asset`；静态资源 `/panel.js`、`/panel.css`、`/api/panel/asset/<name>`。`/api/panel/run/write` 支持单信号 `{msg,signal,value}` 与多信号 `{items:[{msg,signal,value},...]}`（同时写：先整体校验，任一信号未定义则整体拒绝；ZLG 持有进程走 `tx_set_many` 一条命令、同一时刻生效）。控件文档为 `bindings:[{msg,signal,mode,label?}]`（兼容旧 `binding` 单对象；最多 32 个/控件，同信号去重；`label` 为可选备注，最长 60 字）。
+**工程文件**：`.zcp` / `.zpo` 均为 JSON 文本（`{magic:"ic_autotest_panel_project", format:"zcp|zpo", version:1, exported_at, panel:{...}}`，与 ZXDoc `.zcp` 同为 JSON 文本格式）。`POST /api/panel/export {panel, path, format}` 写到指定路径（绝对路径；相对路径相对数据根；填目录则自动 `<工程名>.zcp`；`format` 缺省按扩展名）。`POST /api/panel/import`（multipart 上传 `.zcp/.zpo/.json`）→ 作为新工程导入（重名自动加序号），兼容 ZXDoc `.zcp`（`subWindows[].windowType=="Panel Window"` 的 `panelControls`，typeName 映射到本平台控件类型、信号置未绑定）。
+**代码**：`signal_catalog.py`（信号目录+位编解码）、`panel_store.py`（文档规范化/CRUD/工程导出导入）、`panel_runtime.py`（运行态写值/回读/租约）、`live_bridge.py`（帧解码，面板/曲线共用）、`can_holder.py`（持有多进程协议新增 `tx_sync/tx_set/tx_stop/rx_poll`）、`can_session.py`（`live_sync/live_write/live_stop/live_read`）、`can_interface.py`（`register_message` 默认停发、`external_tx/external_stop/external_rx_poll`）、`zlg_interface.py`（收发互斥锁 + `receive(timeout_ms=0)` 非阻塞）。
+**测试**：`python -m unittest tests.test_panel -v`（信号编解码/面板存储/多绑定/备注/工程导出导入/运行态 virtual 全链路/holder 子进程协议）。
 
 ### 3.1 命令行
 
@@ -500,7 +519,6 @@ projects/<新项目>/
 python src/gui_server.py --port 8601 --data-dir D:\bench2_data --project my_proj
 # 或: run_server.bat 8601 D:\bench2_data
 # 停止该实例: python src/gui_server.py --port 8601 --stop [--stop-wait 30]
-# 启动页指定地址: 启动测试平台.html?host=127.0.0.1&port=8601（只写 ?port= 不生效）
 # 其它: --host 0.0.0.0、--no-browser（不自动打开浏览器）
 ```
 
@@ -515,11 +533,10 @@ python -m pip install pyinstaller
 python scripts/build_portable.py      # 生成 dist/IC_AUTOTEST_PORTABLE/（约 96MB，随数据增长）
 ```
 
-- 产物：**`IC_AUTOTEST.exe`（唯一程序：双击=Web GUI 服务；GUI 内部以 `--executor` 启动自身作为测试执行器，无需第二个 exe）**、`_internal/`（含前端与依赖）、`config/`、`projects/`（全部项目档案）、`cases/`（最新导入 + 内置用例）、`uploads/cases/`、`projects/<id>/reports/`、`runtime/`、`启动测试平台.html`、`启动测试平台.bat`、`停止测试平台.bat`、`使用说明.txt`。
+- 产物：**`IC_AUTOTEST.exe`（唯一程序：双击=Web GUI 服务；GUI 内部以 `--executor` 启动自身作为测试执行器，无需第二个 exe）**、`_internal/`（含前端与依赖）、`config/`、`projects/`（全部项目档案）、`cases/`（最新导入 + 内置用例）、`uploads/cases/`、`projects/<id>/reports/`、`runtime/`、`启动测试平台.bat`、`停止测试平台.bat`、`使用说明.txt`。
 - 目标电脑**无需安装 Python**；整个目录即数据目录（拷贝目录即可迁移/备份）；压缩成 zip 发给对方解压后双击 exe 或 bat 即可。
 - **启动**：双击 `IC_AUTOTEST.exe` 或 `启动测试平台.bat`（同窗口前台运行，启动失败会打印原因并暂停；自动打开 `http://127.0.0.1:8600`，控制台显示局域网地址）。
 - **停止**：双击 `停止测试平台.bat`（等价 `IC_AUTOTEST.exe --stop`，优雅停止并释放 CAN），或直接关闭黑色控制台窗口（`SetConsoleCtrlHandler` 接管 `CTRL_CLOSE_EVENT`：先停测试子进程/断 CAN/释放实例锁再退出），或点页面右上角 `⏻ 关闭平台`；控制台中 `Ctrl+C` 被忽略，可用 `Ctrl+Pause/Break`。
-- **不要只双击** `启动测试平台.html`——它只是入口/检测页，不会启动服务；服务已启动或要连接局域网其它主机时才用。
 - 打包已剔除 `cv2/numpy/pandas/lxml/mss/pytesseract` 等重型可选依赖（**Pillow 保留**）：半自动人工判定、virtual 闭环、用例导入/DBC/矩阵上传、报告均可用；真机 OCR/template 全自动模式需在装有这些依赖的源码环境运行。
 - 真机 ZLG 仍需安装周立功驱动（zlgcan.dll 默认找 `E:\ZXDoc\` 或 `E:\ZCANPRO\`，可在 `can_config.yaml: can.zlg.dll_path` 指定）。
 - 多实例：`IC_AUTOTEST.exe --port 8601 --data-dir D:\bench2_data`；首次运行若被 SmartScreen 拦截点"更多信息→仍要运行"。

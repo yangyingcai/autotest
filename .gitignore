@@ -28,6 +28,7 @@ uploads/
 projects/*/runtime/
 projects/*/reports/
 projects/*/uploads/
+projects/*/panels/
 projects/*/dbc/
 projects/*/cases/archive/
 *.lock

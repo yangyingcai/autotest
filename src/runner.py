@@ -191,7 +191,8 @@ class PopupTestRunner:
 
     def __init__(self, can, det: PopupDetectorBase, timing: dict, ign=None,
                  evchain=None, manual: bool = False, manual_timeout_s: int = 120,
-                 case_confirm: bool = False, case_confirm_cb=None):
+                 case_confirm: bool = False, case_confirm_cb=None,
+                 auto_confirm: bool = False, step_config_cb=None):
         self.can = can
         self.det = det          # manual模式可为None(不启动检测器)
         self.t = timing
@@ -201,6 +202,10 @@ class PopupTestRunner:
         self.manual_timeout_s = manual_timeout_s
         self.case_confirm = case_confirm
         self.case_confirm_cb = case_confirm_cb
+        # 自动确认: 取消"是否符合"人工验证弹窗(步骤级/用例级/配置字确认均自动通过)
+        self.auto_confirm = auto_confirm
+        # 步骤级配置字回调: fn(step_no, step) → 该步骤涉及配置字时先下发(UDS 0x2E/0x27)
+        self.step_config_cb = step_config_cb
         self.asserts = PopupAssertions(det, timing) if det else None
         self.stop_requested = False
         self.last_confirm = "pass"
@@ -245,6 +250,13 @@ class PopupTestRunner:
         case_label = getattr(self, "_cur_case", "") or ""
         action_disp = re.sub(r"\s*\[(?:人工验证点|[^\]]*-人工[^\]]*)\]$", "",
                              str(action or ""))
+        if self.auto_confirm:
+            # 自动确认: 取消"是否符合"人工验证弹窗 → 直接判通过(仍打印步骤信息入日志/报告)
+            print(f"\n【自动确认】" + (f"用例 {case_label} — " if case_label else "")
+                  + f"步骤{step_no}: {action_disp}")
+            print(f"  期望结果: {expect}")
+            print("  (已开启自动确认: 跳过人工验证弹窗, 自动判通过)", flush=True)
+            return StepResult(step_no, action, expect, True, "自动确认: 符合(跳过人工验证弹窗)")
         print("\n" + "=" * 62)
         print(f"【人工确认】" + (f"用例 {case_label} — " if case_label else "")
               + f"步骤{step_no}: {action_disp}")
@@ -327,6 +339,13 @@ class PopupTestRunner:
                     raise KeyboardInterrupt
                 if self.ev:
                     self.ev.set_step(i)
+                # 步骤级配置字: 步骤涉及配置字(如 TireMonTypeCfg=02 && DrvTypCfg=0x0000)时
+                # 先通过 UDS 0x2E 下发该步骤的配置字值(含 0x27 解锁), 再执行步骤/人工确认
+                if self.step_config_cb is not None:
+                    try:
+                        self.step_config_cb(i, st)
+                    except Exception as e:        # noqa: BLE001
+                        log.warning("步骤%d配置字下发异常(忽略): %s", i, e)
                 # 半自动: 验证类步骤转人工; 操作类照常自动执行
                 # 导入器标记的人工点(wait + "[人工验证点]"/"[...-人工]")同样转人工确认,
                 # 否则只静默等待10ms直接判通过, 测试员端看不到任何提示
@@ -378,37 +397,47 @@ class PopupTestRunner:
         # ---- 用例级确认(半自动批跑): 信号模拟完成→等人工判定 ----
         if self.case_confirm and self.case_confirm_cb:
             expects = [s.expect for s in cr.steps if s.expect]
-            # 用例级判定弹窗出现: 停止自动测试(暂停CAN周期发送), 判定后恢复
-            self._pause_auto_tx()
-            try:
-                ans = self.case_confirm_cb(cr.case_id, cr.name,
-                                           cr.verdict, expects)
-                # 点击通过/失败后等待1~2s再执行下一条用例(期间保持发送暂停);
-                # 停止测试无需等待
-                if self.confirm_after_s > 0 and ans != "stop":
-                    self._sleep_interruptible(self.confirm_after_s)
-            finally:
-                self._resume_auto_tx()
-            self.last_confirm = ans            # 批跑层读取: pass/fail/retry/stop
-            if ans == "stop":
-                self.stop_requested = True
+            if self.auto_confirm:
+                # 自动确认: 取消用例级判定弹窗 → 直接通过, 不等人工
+                ans = "pass"
+                print(f"\n【自动确认】用例 {cr.case_id} {cr.name} — 跳过用例级判定弹窗, 自动通过",
+                      flush=True)
                 cr.steps.append(StepResult(
-                    len(cr.steps) + 1, "人工判定", "停止测试", True,
-                    "人工选择停止, 结束本批测试"))
-            elif ans == "retry":
-                cr.steps.append(StepResult(
-                    len(cr.steps) + 1, "人工判定", "重试本条", True,
-                    "人工选择重试(本条将重新执行)"))
-            elif ans == "fail":
-                # 人工判定失败: 标记本条为F, 继续下一条用例
-                cr.steps.append(StepResult(
-                    len(cr.steps) + 1, "人工判定", "人工判定失败", False,
-                    "人工判定: 失败/不符合(继续下一条)"))
-            elif ans == "pass":
-                # 人工判定通过: 显式记录人工确认(用例整体判P)
-                cr.steps.append(StepResult(
-                    len(cr.steps) + 1, "人工判定", "人工判定通过", True,
-                    "人工判定: 通过/符合(继续下一条)"))
+                    len(cr.steps) + 1, "人工判定", "自动判定通过", True,
+                    "自动确认: 跳过人工用例级判定弹窗(自动通过)"))
+                self.last_confirm = ans
+            else:
+                # 用例级判定弹窗出现: 停止自动测试(暂停CAN周期发送), 判定后恢复
+                self._pause_auto_tx()
+                try:
+                    ans = self.case_confirm_cb(cr.case_id, cr.name,
+                                               cr.verdict, expects)
+                    # 点击通过/失败后等待1~2s再执行下一条用例(期间保持发送暂停);
+                    # 停止测试无需等待
+                    if self.confirm_after_s > 0 and ans != "stop":
+                        self._sleep_interruptible(self.confirm_after_s)
+                finally:
+                    self._resume_auto_tx()
+                self.last_confirm = ans            # 批跑层读取: pass/fail/retry/stop
+                if ans == "stop":
+                    self.stop_requested = True
+                    cr.steps.append(StepResult(
+                        len(cr.steps) + 1, "人工判定", "停止测试", True,
+                        "人工选择停止, 结束本批测试"))
+                elif ans == "retry":
+                    cr.steps.append(StepResult(
+                        len(cr.steps) + 1, "人工判定", "重试本条", True,
+                        "人工选择重试(本条将重新执行)"))
+                elif ans == "fail":
+                    # 人工判定失败: 标记本条为F, 继续下一条用例
+                    cr.steps.append(StepResult(
+                        len(cr.steps) + 1, "人工判定", "人工判定失败", False,
+                        "人工判定: 失败/不符合(继续下一条)"))
+                elif ans == "pass":
+                    # 人工判定通过: 显式记录人工确认(用例整体判P)
+                    cr.steps.append(StepResult(
+                        len(cr.steps) + 1, "人工判定", "人工判定通过", True,
+                        "人工判定: 通过/符合(继续下一条)"))
         return cr
 
     def _evidence_shot(self, step_no: int, sr) -> None:

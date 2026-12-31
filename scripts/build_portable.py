@@ -11,7 +11,6 @@ IC自动化测试平台 - 免安装便携版打包脚本 (PyInstaller)
       projects/                 # 默认项目档案(徐工E20 legacy)
       cases/                    # 默认用例(最新导入 + 内置)
       runtime/                  # 运行生成(各项目报告在 projects/<id>/reports/)
-      启动测试平台.html
       使用说明.txt
 
 用法(在仓库根目录):
@@ -43,6 +42,10 @@ COMMON_HIDDEN = [
     "console_input",                            # 统一控制台输入(防超时线程抢读判定)
     "zlg_interface",                            # ZLG后端 + 设备序号探测子进程
     "uds_config",                               # UDS配置字下发(调查表/.zuds/ISO-TP)
+    "signal_catalog",                           # 面板设计/曲线分析: 信号目录+位编解码
+    "panel_store",                              # 面板设计: 面板文档存储
+    "panel_runtime",                            # 面板设计: 运行态(写值回读/租约)
+    "live_bridge",                              # 面板/曲线共用: 帧解码
 ]
 
 # 可选的重型依赖(仅真机OCR/模板全自动模式需要): 不打包以控制体积
@@ -114,6 +117,10 @@ def main() -> int:
         p = os.path.join(ROOT, "config", fn)
         if os.path.isfile(p):
             shutil.copy2(p, os.path.join(OUT, "config", fn))
+    # Seed/Key 安全访问算法DLL(0x27 解锁用; 32位, 运行时经32位PowerShell调用)
+    lib_dir = os.path.join(ROOT, "lib")
+    if os.path.isdir(lib_dir):
+        copy_tree(lib_dir, os.path.join(OUT, "lib"))
     # 项目档案: 注册表 + 全部项目目录(排除运行期数据/上传原文件/锁)
     proj_root = os.path.join(ROOT, "projects")
     if os.path.isdir(proj_root):
@@ -149,9 +156,6 @@ def main() -> int:
         if os.path.isdir(pdir):
             os.makedirs(os.path.join(pdir, "reports", "shots"),
                         exist_ok=True)
-    html = os.path.join(ROOT, "启动测试平台.html")
-    if os.path.isfile(html):
-        shutil.copy2(html, os.path.join(OUT, "启动测试平台.html"))
     # 启动脚本: 直接在本控制台窗口运行服务(同窗口便于看到地址/错误; 闪退时也能看到原因并停住)
     # 不用 start 后台方式: exe 启动失败(如端口被占用)时窗口一闪而过看不到任何提示
     with open(os.path.join(OUT, "启动测试平台.bat"), "w",
@@ -185,8 +189,6 @@ def main() -> int:
             "   · IC_AUTOTEST.exe   或  · 启动测试平台.bat\n"
             "   启动后会自动打开浏览器 http://127.0.0.1:8600；黑色控制台窗口显示状态与局域网地址"
             "（关闭控制台=停止服务）。\n"
-            "   ※ 不要只双击『启动测试平台.html』——它只是入口/检测页，不会启动服务；\n"
-            "     仅在服务已启动(或要连接局域网内其它主机)时使用。\n"
             "   停止平台: 双击『停止测试平台.bat』(优雅停止并释放CAN), 或直接关闭黑色控制台窗口;\n"
             "     注意: 控制台里按 Ctrl+C 不会退出(仅忽略), 可用 Ctrl+Pause/Break 或停止脚本。\n"
             "2. 给同事用：把控制台打印的『局域网访问: http://<本机IP>:8600』发给对方，\n"

@@ -41,6 +41,9 @@ DEFAULT_CAN = {
     "inter_delay_ms": 30,
 }
 DEFAULT_PRELUDE = [{"sid": "10", "request": "03", "remark": "扩展诊断会话"}]
+# 默认安全访问级别: 0x27 01/02 = Level1 (2E 写配置字需 Level1; 见诊断调查表 Services 页)
+DEFAULT_SECURITY_LEVEL = 1
+DEFAULT_SEEDKEY_DLL = "lib/XG_GenerateKeyEx.dll"
 
 #: 诊断调查表未覆盖的别名(用例写法 → 调查表英文名)
 _EXTRA_ALIASES = {
@@ -150,9 +153,32 @@ def default_config() -> dict:
         "source": "",
         "zuds_file": "",
         "can": dict(DEFAULT_CAN),
+        "security": {"enabled": True,
+                     "level": DEFAULT_SECURITY_LEVEL,
+                     "dll_path": DEFAULT_SEEDKEY_DLL,
+                     "variant": ""},
         "prelude": [dict(x) for x in DEFAULT_PRELUDE],
         "words": [],
     }
+
+
+def _norm_security(sec) -> dict:
+    c = {"enabled": True, "level": DEFAULT_SECURITY_LEVEL,
+         "dll_path": DEFAULT_SEEDKEY_DLL, "variant": ""}
+    if not isinstance(sec, dict):
+        return c
+    if "enabled" in sec:
+        c["enabled"] = bool(sec.get("enabled"))
+    if sec.get("level") is not None:
+        try:
+            c["level"] = max(1, int(str(sec.get("level")).strip(), 0))
+        except (TypeError, ValueError):
+            pass
+    if sec.get("dll_path"):
+        c["dll_path"] = str(sec.get("dll_path"))
+    if sec.get("variant") is not None:
+        c["variant"] = str(sec.get("variant") or "")
+    return c
 
 
 def _norm_can(can) -> dict:
@@ -187,6 +213,7 @@ def load_config(profile) -> dict:
     cfg["source"] = str(data.get("source") or "")
     cfg["zuds_file"] = str(data.get("zuds_file") or "")
     cfg["can"] = _norm_can(data.get("can"))
+    cfg["security"] = _norm_security(data.get("security"))
     if isinstance(data.get("prelude"), list) and data.get("prelude"):
         cfg["prelude"] = [dict(x) for x in data["prelude"] if isinstance(x, dict)]
     words = []
@@ -237,6 +264,7 @@ def save_config(profile, cfg: dict) -> None:
         "source": cfg.get("source", ""),
         "zuds_file": cfg.get("zuds_file", ""),
         "can": _norm_can(cfg.get("can")),
+        "security": _norm_security(cfg.get("security")),
         "prelude": list(cfg.get("prelude") or DEFAULT_PRELUDE),
         "words": [
             {k: w.get(k) for k in ("did", "did_hex", "name", "desc", "size",
@@ -550,7 +578,11 @@ def _word_label(w: dict, raw) -> str:
     return ""
 
 
-def _coerce_val(tok: str, options: Dict[int, str], max_raw: int):
+def _coerce_val(tok: str, options: Dict[int, str], max_raw: int,
+                allow_hex_any: bool = False):
+    """取值文本 → raw。选项键(如 02/03 十进制)优先按选项匹配;
+    裸数字(无 0x 前缀)若命中选项值/十六进制均可: 先选项十进制, 再选项十六进制,
+    再按十进制。allow_hex_any=True 时裸数字优先按十六进制(如 '02'→2, '10'→16)。"""
     t = str(tok or "").strip()
     if not t:
         return None
@@ -567,6 +599,9 @@ def _coerce_val(tok: str, options: Dict[int, str], max_raw: int):
                 raw = dec
             elif hexv is not None and hexv in options:
                 raw = hexv
+            elif dec is not None and hexv is not None and allow_hex_any \
+                    and hexv <= max_raw:
+                raw = hexv
             elif dec is not None:
                 raw = dec
             else:
@@ -579,11 +614,12 @@ def _coerce_val(tok: str, options: Dict[int, str], max_raw: int):
 
 
 def _first_number(tail: str) -> Optional[str]:
-    m = re.search(r"0[xX][0-9A-Fa-f]+", tail)
+    """紧随配置字/运算符之后的第一个数值(锚定开头, 不扫描后续信号, 否则
+    'TireMonTypeCfg =02 && DrvTypCfg =0x0000' 会把 02 误取成下一个的 0x0000)"""
+    m = re.match(r"\s*(0[xX][0-9A-Fa-f]+|\d+)", tail or "")
     if m:
-        return m.group(0)
-    m = re.search(r"\d+", tail)
-    return m.group(0) if m else None
+        return m.group(1)
+    return None
 
 
 def _parse_value_after(rest: str, w: dict) -> Tuple[Optional[int], str, str]:
@@ -723,6 +759,185 @@ def match_preconditions(pre_text: str, steps_text: str, cfg: dict) -> List[dict]
         # 前提未写配置字, 步骤动作中"配置字：..."(可能换行写名字) → 兜底解析
         reqs = _extract_requirements(str(steps_text), words)
     return reqs
+
+
+def match_step_requirements(step_text: str, cfg: dict) -> List[dict]:
+    """解析单个步骤文本中的配置字需求(步骤级配置字, 如
+    '1.配置TPMS胎压监测：TireMonTypeCfg =02 && DrvTypCfg =0x0000:4×2').
+    只识别步骤中真正出现的配置字名(不做前提/步骤兜底), 无则返回 []。"""
+    words = cfg.get("words") or []
+    if not words or not step_text:
+        return []
+    return _extract_requirements(str(step_text), words)
+
+
+# ---------------------------------------------------------------- 安全访问(0x27 Seed/Key)
+
+def resolve_seedkey_dll(dll_path: str = "", profile=None) -> str:
+    """定位 Seed/Key 算法 DLL: 绝对路径 > 数据目录/项目目录 > 资源目录 > 代码根"""
+    p = str(dll_path or "").strip() or DEFAULT_SEEDKEY_DLL
+    if os.path.isabs(p):
+        return p if os.path.isfile(p) else ""
+    cands = []
+    try:
+        import runtime as _rt
+        cands.append(_rt.resource_path(p))
+        cands.append(os.path.join(_rt.CODE_ROOT, p))
+    except Exception:                             # noqa: BLE001
+        pass
+    if profile is not None:
+        for attr in ("data_root", "project_dir"):
+            d = getattr(profile, attr, "") or ""
+            if d:
+                cands.append(os.path.join(d, p))
+    try:
+        cands.append(os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), p))
+    except Exception:                             # noqa: BLE001
+        pass
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def compute_key(seed: bytes, level: int = DEFAULT_SECURITY_LEVEL,
+                dll_path: str = "", variant: str = "") -> bytes:
+    """调用 Seed/Key 算法 DLL(GenerateKeyEx) 由 seed 计算 key。
+
+    ZLG/车厂提供的 XG_GenerateKeyEx.dll 为 32 位 DLL, 64 位 Python 不能直接
+    ctypes.LoadLibrary → 回退到 32 位 PowerShell(SysWOW64) P/Invoke 计算。
+    若 DLL 与当前 Python 位数一致则直接 ctypes 调用。
+    """
+    dll = resolve_seedkey_dll(dll_path)
+    if not dll:
+        raise UdsError(f"Seed/Key 算法DLL不存在: {dll_path or DEFAULT_SEEDKEY_DLL}")
+    seed = bytes(seed or b"")
+    if not seed:
+        raise UdsError("seed 为空, 无法计算 key")
+    key = _compute_key_ctypes(dll, seed, int(level), variant)
+    if key is None:
+        key = _compute_key_ps32(dll, seed, int(level), variant)
+    return key
+
+
+def _compute_key_ctypes(dll: str, seed: bytes, level: int,
+                        variant: str) -> Optional[bytes]:
+    """同位数 DLL: ctypes 直接调用 GenerateKeyEx; 位数不匹配(193)返回 None"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        lib = ctypes.WinDLL(dll)
+        fn = getattr(lib, "GenerateKeyEx", None)
+        if fn is None:
+            return None
+        fn.argtypes = [ctypes.c_char_p, ctypes.c_ushort, ctypes.c_uint,
+                       ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint,
+                       ctypes.POINTER(ctypes.c_uint)]
+        fn.restype = ctypes.c_int
+        keybuf = ctypes.create_string_buffer(64)
+        outsz = ctypes.c_uint(0)
+        rc = fn(seed, len(seed), level, str(variant or "").encode(),
+                keybuf, 64, ctypes.byref(outsz))
+        if rc != 0 or outsz.value <= 0:
+            raise UdsError(f"GenerateKeyEx 返回 {rc}")
+        return keybuf.raw[:outsz.value]
+    except OSError:                               # 193=位数不匹配 → 走 32 位桥
+        return None
+
+
+def _compute_key_ps32(dll: str, seed: bytes, level: int,
+                      variant: str) -> bytes:
+    """32 位 PowerShell(SysWOW64) P/Invoke 调用 GenerateKeyEx(64位Python兼容)"""
+    import base64
+    import subprocess
+    ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                      "SysWOW64", "WindowsPowerShell", "v1.0", "powershell.exe")
+    if not os.path.isfile(ps):
+        raise UdsError("未找到32位PowerShell(SysWOW64), 无法调用32位Seed/Key DLL")
+    dll_esc = dll.replace("\\", "/").replace('"', '\\"')
+    seed_hex = bytes(seed).hex().upper()
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$sig = @"
+using System;
+using System.Runtime.InteropServices;
+public class UdsKeyGen {{
+  [DllImport("{dll_esc}", EntryPoint = "GenerateKeyEx",
+             CallingConvention = CallingConvention.StdCall)]
+  public static extern int GenerateKeyEx(byte[] seed, ushort seedLen,
+      uint level, string variant, byte[] key, uint keySize, out uint outSize);
+}}
+"@
+Add-Type -TypeDefinition $sig
+$seed = [byte[]]({', '.join('0x' + seed_hex[i:i + 2] for i in range(0, len(seed_hex), 2))})
+$key = New-Object byte[] 64
+$o = [uint32]0
+$r = [UdsKeyGen]::GenerateKeyEx($seed, [uint16]{len(seed)}, [uint32]{int(level)}, "{variant or ''}", $key, [uint32]64, [ref]$o)
+if ($r -ne 0) {{ Write-Output ("ERR:" + $r); exit 1 }}
+Write-Output (-join ($key[0..([int]$o - 1)] | ForEach-Object {{ $_.ToString('X2') }}))
+"""
+    enc = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    try:
+        r = subprocess.run(
+            [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-EncodedCommand", enc],
+            capture_output=True, timeout=20)
+    except Exception as e:                        # noqa: BLE001
+        raise UdsError(f"调用32位PowerShell计算key失败: {e}")
+    out = (r.stdout or b"").decode("utf-8", "replace").strip()
+    if r.returncode != 0 or not out or out.startswith("ERR:"):
+        err = (r.stderr or b"").decode("utf-8", "replace").strip()
+        raise UdsError(f"计算key失败: {out[:80] or err[:240]}")
+    try:
+        return bytes.fromhex(re.sub(r"\s+", "", out))
+    except ValueError:
+        raise UdsError(f"计算key返回格式错误: {out[:80]}")
+
+
+def security_unlock_entries(client: "IsoTpClient", sec: dict,
+                            log_fn=None) -> dict:
+    """执行 UDS 0x27 安全访问解锁(请求Seed → GenerateKeyEx → 发送Key)。
+
+    level=1 → 0x27 01/02; level=2 → 0x27 09/0A (sendKey 子功能 = request+1)
+    """
+    level = int((sec or {}).get("level", DEFAULT_SECURITY_LEVEL) or 1)
+    req_sub = 0x01 if level == 1 else 0x09
+    key_sub = req_sub + 1
+    dll_path = str((sec or {}).get("dll_path") or "")
+    variant = str((sec or {}).get("variant") or "")
+    r = client._parse(0x27, bytes([req_sub]))
+    if not r.get("ok"):
+        return {"ok": False, "error": f"请求Seed(27 {req_sub:02X})失败: {r.get('error')}",
+                "request": r.get("request", ""), "response": r.get("response", "")}
+    resp = bytes.fromhex(re.sub(r"\s+", "", str(r.get("response") or "")))
+    if len(resp) < 2 or resp[0] != 0x67 or resp[1] != req_sub:
+        return {"ok": False, "error": f"请求Seed响应异常: {r.get('response')}"}
+    seed = resp[2:]
+    remark = f"安全访问 Level{level} Seed→Key"
+    if not seed or all(b == 0 for b in seed):
+        # 全0 seed 表示已解锁
+        if log_fn:
+            log_fn("配置字安全访问: 已处于解锁状态(seed全0), 跳过发送Key")
+        return {"ok": True, "skipped": True, "request": r.get("request", ""),
+                "response": r.get("response", ""), "remark": remark}
+    try:
+        key = compute_key(seed, level, dll_path, variant)
+    except UdsError as e:
+        return {"ok": False, "error": str(e), "response": r.get("response", "")}
+    if log_fn:
+        log_fn("配置字安全访问: %s seed=%s → key=%s", remark, seed.hex().upper(),
+               key.hex().upper())
+    r2 = client._parse(0x27, bytes([key_sub]) + key)
+    if not r2.get("ok"):
+        return {"ok": False, "error": f"发送Key(27 {key_sub:02X})失败: {r2.get('error')}",
+                "request": r2.get("request", ""), "response": r2.get("response", "")}
+    if log_fn:
+        log_fn("配置字安全访问: 解锁成功 → %s", r2.get("response", ""))
+    return {"ok": True, "request": r2.get("request", ""),
+            "response": r2.get("response", ""), "remark": remark}
 
 
 # ---------------------------------------------------------------- UDS ISO-TP 传输
@@ -940,12 +1155,20 @@ class IsoTpClient:
 
 
 def send_entries(can_tx, entries: List[dict],
-                 uds_can: Optional[dict] = None, log_fn=None) -> dict:
-    """依次发送 UDS 请求(entries: [{sid, data/request, remark}]) → 结果dict"""
+                 uds_can: Optional[dict] = None, log_fn=None,
+                 security: Optional[dict] = None) -> dict:
+    """依次发送 UDS 请求(entries: [{sid, data/request, remark}]) → 结果dict
+
+    security: {enabled, level, dll_path, variant} — 在首个 0x2E 写入前执行
+              UDS 0x27 Seed/Key 安全访问解锁(ECU 要求 2E 前必须解锁 Level1)
+    """
     entries = list(entries or [])
     if not entries:
         return {"ok": False, "error": "没有需要下发的配置字", "results": []}
     client = IsoTpClient(can_tx, uds_can or {})
+    sec = security if isinstance(security, dict) else None
+    sec_enabled = bool(sec and sec.get("enabled", True))
+    unlocked = not sec_enabled
     results = []
     overall = True
     err = ""
@@ -959,14 +1182,34 @@ def send_entries(can_tx, entries: List[dict],
     except Exception:                             # noqa: BLE001
         paused = False
     try:
+        seq = 0
         for i, e in enumerate(entries):
             sid = _sid_int(e.get("sid") if e.get("sid") is not None
                            else e.get("code"))
             data = _hex_to_bytes(e.get("data") if e.get("data") is not None
                                  else e.get("request"))
             remark = str(e.get("remark") or "")
+            # 首个 0x2E 写入前: 0x27 安全访问解锁(请求Seed→计算Key→发送Key)
+            if sid == 0x2E and not unlocked:
+                unlocked = True
+                u = security_unlock_entries(client, sec or {}, log_fn=log_fn)
+                if not u.get("ok"):
+                    overall = False
+                    err = f"安全访问解锁失败: {u.get('error')}"
+                    if log_fn:
+                        log_fn("配置字下发安全访问失败: %s", u.get("error"))
+                    break
+                if not u.get("skipped"):
+                    seq += 1
+                    results.append({
+                        "index": seq - 1, "sid": 0x27,
+                        "request": u.get("request", ""),
+                        "response": u.get("response", ""),
+                        "remark": u.get("remark", "安全访问解锁"),
+                        "ok": True})
             r = client._parse(sid, data)
-            r.update({"index": i, "sid": sid,
+            seq += 1
+            r.update({"index": seq - 1, "sid": sid,
                       "request": f"{sid:02X} {_hex(data)}".strip(),
                       "remark": remark})
             results.append(r)

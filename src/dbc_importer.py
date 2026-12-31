@@ -37,6 +37,9 @@ class DbcSignal:
     maximum: Optional[float] = None
     unit: str = ""
     is_float: bool = False
+    is_signed: bool = False
+    byte_order: str = "little_endian"
+    choices: Dict[int, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -91,6 +94,14 @@ def parse_dbc(path: str) -> DbcDatabase:
             extended=m.is_extended_frame,
         )
         for s in m.signals:
+            choices: Dict[int, str] = {}
+            raw_choices = getattr(s, "choices", None)
+            if raw_choices:
+                for k, v in raw_choices.items():
+                    try:
+                        choices[int(k)] = str(v)
+                    except (TypeError, ValueError):
+                        continue
             dm.signals[s.name] = DbcSignal(
                 name=s.name,
                 start_bit=s.start,
@@ -101,6 +112,10 @@ def parse_dbc(path: str) -> DbcDatabase:
                 maximum=s.maximum,
                 unit=s.unit or "",
                 is_float=bool(getattr(s, "is_float", False)),
+                is_signed=bool(getattr(s, "is_signed", False)),
+                byte_order=str(getattr(s, "byte_order", "little_endian") or
+                               "little_endian"),
+                choices=choices,
             )
         dbc.messages[dm.name] = dm
         dbc.by_id[dm.frame_id] = dm

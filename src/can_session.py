@@ -52,8 +52,14 @@ class CanSession:
         self.reconnect_delay_s = 5.0               # 测试结束后自动重连的宽限期(秒)
         self._pending_cancel = threading.Event()   # 置位=取消尚未执行的后台重连
         self.on_connected = None                   # 连接成功后回调(用于清除过期的错误横幅)
-        self._holder_q = None                      # 持有子进程 stdout 行队列(UDS命令结果)
+        self._holder_q = None                      # 持有子进程 stdout 行队列(全部行)
         self._holder_lock = threading.RLock()
+        self._holder_shared_q = None               # 持有进程: 两个消费者共享的队列(uds/同步)
+        self._holder_disp_lock = threading.RLock()
+        self._holder_uds_q = queue.Queue()         # 持有进程: @@UDS_RESULT@@ 结果
+        self._holder_sync_q = queue.Queue()        # 持有进程: @@SYNC_RESULT@@ 结果
+        self._holder_rx_q = queue.Queue()          # 持有进程: @@RX_RESULT@@ 结果
+        self._holder_raw_q = queue.Queue()         # 持有进程: 其它未识别行(诊断)
 
     # ---- 配置 ----
     def _load_cfg(self, iface, ch, bitrate, dbitrate, *,
@@ -130,23 +136,21 @@ class CanSession:
             proc.stdin.flush()
             self._holder_q = None
             q = queue.Queue()
+            # 先读第一行(OK/ERR), 带超时; 期间不启动命令分发线程
+            q0 = queue.Queue()
 
-            def _reader() -> None:
+            def _first_reader() -> None:
                 try:
-                    while True:
-                        raw = proc.stdout.readline()
-                        if not raw:
-                            break
-                        q.put(raw.decode("utf-8", errors="replace").strip())
+                    raw = proc.stdout.readline()
+                    q0.put(raw.decode("utf-8", errors="replace").strip()
+                           if raw else None)
                 except Exception:                  # noqa: BLE001
-                    pass
-                finally:
-                    q.put(None)
+                    q0.put(None)
 
-            threading.Thread(target=_reader, daemon=True,
-                             name="can-holder-read").start()
+            threading.Thread(target=_first_reader, daemon=True,
+                             name="can-holder-init").start()
             try:
-                line = q.get(timeout=self.ZLG_OPEN_TIMEOUT_S)
+                line = q0.get(timeout=self.ZLG_OPEN_TIMEOUT_S)
             except queue.Empty:
                 raise RuntimeError(
                     f"CAN设备打开超时({self.ZLG_OPEN_TIMEOUT_S:.0f}s)") from None
@@ -154,6 +158,48 @@ class CanSession:
                 raise RuntimeError("CAN持有进程异常退出(无返回信息)")
             if line.startswith("OK"):
                 self._holder_q = q
+                # 清空旧的分类队列(防止上一条连接残留结果串到新连接)
+                for _q in (self._holder_uds_q, self._holder_sync_q,
+                           self._holder_rx_q, self._holder_raw_q):
+                    while True:
+                        try:
+                            _q.get_nowait()
+                        except queue.Empty:
+                            break
+
+                def _reader() -> None:
+                    """读持有进程所有 stdout 行并分发到分类队列(按 @@...@@ 前缀):
+                    @@UDS_RESULT@@ / @@SYNC_RESULT@@ / @@RX_RESULT@@ / 其它。
+                    (原实现单队列消费, 一旦面板命令与UDS并存会互相吞掉结果)"""
+                    try:
+                        while True:
+                            raw = proc.stdout.readline()
+                            if not raw:
+                                break
+                            ln = raw.decode("utf-8", errors="replace").strip()
+                            if ln.startswith("@@UDS_RESULT@@"):
+                                self._holder_uds_q.put(
+                                    json.loads(ln[len("@@UDS_RESULT@@"):]))
+                            elif ln.startswith("@@SYNC_RESULT@@"):
+                                self._holder_sync_q.put(
+                                    json.loads(ln[len("@@SYNC_RESULT@@"):]))
+                            elif ln.startswith("@@RX_RESULT@@"):
+                                self._holder_rx_q.put(
+                                    json.loads(ln[len("@@RX_RESULT@@"):]))
+                            else:
+                                self._holder_raw_q.put(ln)
+                    except Exception:              # noqa: BLE001
+                        pass
+                    finally:
+                        for _q in (self._holder_uds_q, self._holder_sync_q,
+                                   self._holder_rx_q, self._holder_raw_q):
+                            try:
+                                _q.put(None)       # 通知等待方: 进程已退出
+                            except Exception:      # noqa: BLE001
+                                pass
+
+                threading.Thread(target=_reader, daemon=True,
+                                 name="can-holder-read").start()
                 return proc
             if line.startswith("ERR:"):
                 raise RuntimeError(line[4:].strip() or "CAN设备打开失败")
@@ -406,9 +452,11 @@ class CanSession:
                          name="can-reconnect").start()
 
     # ---- UDS 配置字下发(复用当前连接) ----
-    def uds_send(self, entries: list, uds_can: dict = None) -> dict:
+    def uds_send(self, entries: list, uds_can: dict = None,
+                 security: dict = None) -> dict:
         """通过当前已打开的 CAN 连接下发 UDS 请求序列(ISO-TP).
-        ZLG 经持有子进程执行(设备句柄在子进程内); 其它接口在进程内用 CANSender."""
+        ZLG 经持有子进程执行(设备句柄在子进程内); 其它接口在进程内用 CANSender.
+        security: {enabled, level, dll_path, variant} — 2E 前 0x27 安全访问解锁"""
         with self.lock:
             tx = self._tx
             if tx is None or not self._tx_alive():
@@ -430,6 +478,7 @@ class CanSession:
                 "cmd": "uds_send",
                 "entries": [_jentry(e) for e in (entries or [])],
                 "can": dict(uds_can or {}),
+                "security": dict(security or {}),
             }
             with self._holder_lock:
                 if tx.poll() is not None or q is None:
@@ -446,23 +495,22 @@ class CanSession:
                 deadline = time.time() + 30.0
                 while time.time() < deadline:
                     try:
-                        line = q.get(timeout=max(0.05, deadline - time.time()))
+                        res = self._holder_uds_q.get(
+                            timeout=max(0.05, deadline - time.time()))
                     except queue.Empty:
                         break
-                    if line is None:
+                    if res is None:
                         return {"ok": False, "results": [],
                                 "error": "CAN设备持有进程已退出"}
-                    if line.startswith("@@UDS_RESULT@@"):
-                        try:
-                            return json.loads(line[len("@@UDS_RESULT@@"):])
-                        except Exception as e:    # noqa: BLE001
-                            return {"ok": False, "results": [],
-                                    "error": f"UDS结果解析失败: {e}"}
+                    return res if isinstance(res, dict) else {
+                        "ok": False, "results": [],
+                        "error": "UDS结果解析失败"}
                 return {"ok": False, "results": [],
                         "error": "UDS下发超时(无结果返回)"}
         try:
             import uds_config
-            return uds_config.send_entries(tx, entries or [], uds_can or {})
+            return uds_config.send_entries(tx, entries or [], uds_can or {},
+                                           security=security)
         except Exception as e:                    # noqa: BLE001
             return {"ok": False, "results": [], "error": str(e)}
 
@@ -488,3 +536,161 @@ class CanSession:
                 "dbit_sample": self.params.get("dbit_sample"),
                 "error": self.error,
             }
+
+    # ---- 面板/曲线: 运行态读写(复用当前连接) ----
+    def _holder_cmd_sync(self, payload: dict, q, parse=None,
+                         timeout: float = 5.0) -> dict:
+        """向持有子进程发一条命令并等分类队列结果(uds_send 之外的同步命令)。"""
+        with self.lock:
+            tx = self._tx
+            if tx is None or not self._tx_alive() or not hasattr(tx, "poll"):
+                return {"ok": False, "error": "CAN 未连接"}
+            q_ = self._holder_q
+            with self._holder_lock:
+                if tx.poll() is not None or q_ is None:
+                    return {"ok": False, "error": "CAN设备持有进程已退出"}
+                try:
+                    tx.stdin.write(
+                        (json.dumps(payload, ensure_ascii=False) + "\n")
+                        .encode("utf-8"))
+                    tx.stdin.flush()
+                except Exception as e:            # noqa: BLE001
+                    return {"ok": False, "error": f"发送命令失败: {e}"}
+                deadline = time.time() + max(0.2, float(timeout))
+                while time.time() < deadline:
+                    try:
+                        res = q.get(timeout=max(0.05, deadline - time.time()))
+                    except queue.Empty:
+                        break
+                    if res is None:
+                        return {"ok": False, "error": "CAN设备持有进程已退出"}
+                    if parse is None:
+                        return res
+                    try:
+                        return parse(res)
+                    except Exception as e:        # noqa: BLE001
+                        return {"ok": False, "error": f"结果解析失败: {e}"}
+                return {"ok": False, "error": "命令超时(无结果返回)"}
+
+    @staticmethod
+    def _msg_specs_for_holder(defs: dict) -> list:
+        """profile 的 MessageDef dict → 持有进程可序列化报文规格(JSON 版)"""
+        out = []
+        for name, m in (defs or {}).items():
+            out.append({
+                "name": name,
+                "msg_id": int(getattr(m, "msg_id", 0)),
+                "cycle_ms": int(getattr(m, "cycle_ms", 100) or 100),
+                "dlc": int(getattr(m, "dlc", 8) or 8),
+                "signals": {sn: {"start_bit": int(sd.start_bit),
+                                 "length": int(sd.length),
+                                 "scale": float(sd.scale or 1.0),
+                                 "offset": float(sd.offset or 0.0),
+                                 "init": sd.init}
+                            for sn, sd in (m.signals or {}).items()},
+            })
+        return out
+
+    def live_sync(self, defs: dict, enable=None) -> dict:
+        """同步报文定义/启用集合到当前连接(面板运行态首次使用; 幂等注册覆盖)。"""
+        specs = self._msg_specs_for_holder(defs)
+        with self.lock:
+            tx = self._tx
+            if tx is None or not self._tx_alive():
+                return {"ok": False, "error": "CAN 未连接"}
+            is_holder = hasattr(tx, "poll")
+        if is_holder:
+            return self._holder_cmd_sync(
+                {"cmd": "tx_sync", "msgs": specs,
+                 "enable": list(enable) if enable is not None else []},
+                self._holder_sync_q)
+        # 进程内 CANSender
+        try:
+            tx.register_all(defs.values())
+            # register_message 默认停发(避免面板运行态误发全量报文);
+            # 这里显式启用请求的报文, 不重置信号值
+            tx.enable_only(list(enable or []), reset=False)
+            return {"ok": True,
+                    "enabled": list(enable or [])}
+        except Exception as e:                    # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def live_write(self, msg_name: str, signal: str, value: float) -> dict:
+        """面板运行态写单信号(按报文周期发送)。"""
+        res = self.live_write_many([{"msg": msg_name, "signal": signal,
+                                     "value": value}])
+        if not res.get("ok"):
+            return res
+        return {"ok": True}
+
+    def live_write_many(self, items: list) -> dict:
+        """同时写多个信号(一个控件绑定多个DBC信号):
+        ZLG 持有进程走一条 tx_set_many 命令(同一时刻全部生效);
+        进程内 CANSender 逐个 external_tx(同一任务节拍内发出)。"""
+        with self.lock:
+            tx = self._tx
+            if tx is None or not self._tx_alive():
+                return {"ok": False, "error": "CAN 未连接: 请先在工作台连接CAN设备",
+                        "written": [], "failed": []}
+            is_holder = hasattr(tx, "poll")
+        clean = [{"msg": str(it.get("msg") or ""),
+                  "signal": str(it.get("signal") or ""),
+                  "value": it.get("value")}
+                 for it in (items or []) if isinstance(it, dict)]
+        if not clean:
+            return {"ok": False, "error": "没有要写入的信号",
+                    "written": [], "failed": []}
+        if is_holder:
+            return self._holder_cmd_sync(
+                {"cmd": "tx_set_many", "items": clean}, self._holder_sync_q)
+        written, failed = [], []
+        for it in clean:
+            try:
+                tx.external_tx(it["msg"], it["signal"], it["value"])
+                written.append(it)
+            except Exception as e:                # noqa: BLE001
+                failed.append({"msg": it["msg"], "signal": it["signal"],
+                               "error": str(e)})
+        return {"ok": not failed, "written": written, "failed": failed,
+                "error": (failed[0]["error"] if failed else "")}
+
+    def live_stop(self, msg_name: str = "") -> dict:
+        """面板运行态停发报文(空=全部停发)。"""
+        with self.lock:
+            tx = self._tx
+            if tx is None or not self._tx_alive():
+                return {"ok": True, "stopped": False}
+            is_holder = hasattr(tx, "poll")
+        if is_holder:
+            return self._holder_cmd_sync(
+                {"cmd": "tx_stop", "msg": msg_name or ""}, self._holder_sync_q)
+        try:
+            tx.external_stop(msg_name or "")
+            return {"ok": True}
+        except Exception as e:                    # noqa: BLE001
+            return {"ok": False, "error": str(e)}
+
+    def live_read(self, max_frames: int = 2000) -> dict:
+        """读回总线帧(面板/曲线订阅用) → {"ok":true,"frames":[[id,"hex",ts_us],...]}"""
+        with self.lock:
+            tx = self._tx
+            if tx is None or not self._tx_alive():
+                return {"ok": False, "error": "CAN 未连接", "frames": []}
+            is_holder = hasattr(tx, "poll")
+        if is_holder:
+            return self._holder_cmd_sync(
+                {"cmd": "rx_poll", "max": int(max_frames or 2000)},
+                self._holder_rx_q,
+                parse=lambda r: {"ok": bool(r.get("ok", True)),
+                                 "frames": r.get("frames") or [],
+                                 "error": r.get("error", "")},
+                timeout=3.0)
+        # 进程内 CANSender: 直接读回
+        try:
+            frames = tx.external_rx_poll()
+            if max_frames and len(frames) > max_frames:
+                frames = frames[:int(max_frames)]
+            out = [[int(f[0]), bytes(f[1]).hex(), int(f[2] or 0)] for f in frames]
+            return {"ok": True, "frames": out}
+        except Exception as e:                    # noqa: BLE001
+            return {"ok": False, "error": str(e), "frames": []}

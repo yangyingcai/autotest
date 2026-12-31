@@ -11,6 +11,11 @@ can:
   p2s_ms: 5100
   timeout_ms: 1000
   inter_delay_ms: 30
+security:
+  enabled: true
+  level: 1
+  dll_path: lib/XG_GenerateKeyEx.dll
+  variant: ''
 prelude:
 - sid: '10'
   request: '03'

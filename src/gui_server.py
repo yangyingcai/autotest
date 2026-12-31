@@ -70,7 +70,7 @@ class AppState:
         self.ign_sig = ""
         self.stop_event = threading.Event()       # 设置后服务优雅退出(Ctrl+C / --stop / /api/shutdown)
         self.runs.on_before_run = self._before_run
-        self.runs.on_run_idle = self.can.reconnect_after_run
+        self.runs.on_run_idle = self._on_run_idle
         self.can.on_connected = self.runs.clear_can_error
         try:
             import zlg_interface
@@ -82,15 +82,33 @@ class AppState:
         self.profile = None
         self.store = None
         self.last_precheck: dict = {}
+        # 面板设计运行态(图形面板运行模式)
+        from panel_runtime import PanelRuntime
+        self.panel_rt = PanelRuntime()
         self.load_project(self.pinned_project or None)
 
     def _before_run(self):
         """测试子进程启动前: 释放服务端持有的 CAN 连接 与 IGN 继电器串口"""
         try:
+            self.panel_rt.pause()                 # 测试占用设备: 暂停面板运行态
+        except Exception:                         # noqa: BLE001
+            pass
+        try:
             self.can.release_for_run()
         except Exception:                         # noqa: BLE001
             pass
         self.ign_release()
+
+    def _on_run_idle(self):
+        """测试结束且无排队: 恢复面板运行态 + 自动重连CAN(若之前已连接)"""
+        try:
+            self.panel_rt.resume()
+        except Exception:                         # noqa: BLE001
+            pass
+        try:
+            self.can.reconnect_after_run()
+        except Exception:                         # noqa: BLE001
+            pass
 
     def ign_release(self) -> None:
         """关闭服务端持有的 IGN 继电器串口"""
@@ -158,6 +176,11 @@ class AppState:
                 pp.set_active_project(self.data_root, project_id)
             except Exception as e:                # noqa: BLE001
                 return False, "NOT_FOUND", str(e)
+            # 切换项目: 先结束面板运行态(停发/释放租约), 避免旧项目面板继续写CAN
+            try:
+                self.panel_rt.stop(self)
+            except Exception:                     # noqa: BLE001
+                pass
             prof = self.load_project(project_id)
         self.runs.log.push(f"(已切换当前项目: {prof.name})")
         return True, "", ""
@@ -473,7 +496,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if path in ("/app.js", "/app.css"):
+        if path in ("/app.js", "/app.css", "/panel.js", "/panel.css"):
             data, ctype = _read_static(path.lstrip("/"))
             if data is None:
                 self.send_error(404)
@@ -484,6 +507,74 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            return
+        # ---- 面板设计: 读取类 API ----
+        if path == "/api/panel/list":
+            import panel_store as ps
+            self._json({"ok": True, "panels": ps.list_panels(prof)})
+            return
+        if path == "/api/panel/get":
+            import panel_store as ps
+            q = parse_qs(urlsplit(self.path).query)
+            pid = (q.get("id") or [""])[0]
+            try:
+                doc = ps.load_panel(prof, pid)
+            except FileNotFoundError:
+                self._err(404, "NOT_FOUND", f"面板不存在: {pid}")
+                return
+            except ValueError as e:
+                self._err(400, "BAD_PANEL", str(e))
+                return
+            self._json({"ok": True, "panel": doc})
+            return
+        if path == "/api/panel/catalog":
+            import signal_catalog as sc
+            cat = sc.catalog(prof)
+            q = parse_qs(urlsplit(self.path).query)
+            kw = (q.get("q") or [""])[0].strip().lower()
+            msgs = cat.get("messages", [])
+            if kw:
+                msgs = [m for m in msgs if kw in m["msg"].lower()
+                        or any(kw in s["name"].lower() for s in m["signals"])]
+            self._json({"ok": True, "messages": msgs,
+                        "signal_index": cat.get("signal_index", {}),
+                        "total": len(cat.get("messages", []))})
+            return
+        if path == "/api/panel/run/state":
+            q = parse_qs(urlsplit(self.path).query)
+            try:
+                since = int((q.get("since") or ["0"])[0])
+            except ValueError:
+                since = 0
+            try:
+                APP.panel_rt.poll_rx(APP, prof)
+            except Exception:                     # noqa: BLE001
+                pass
+            st = APP.panel_rt.state(APP, prof, since)
+            st["is_owner"] = APP.panel_rt.is_owner(self._client_id(), self._is_admin())
+            st["busy"] = APP.runs.busy()
+            self._json(st)
+            return
+        if path.startswith("/api/panel/asset/"):
+            import panel_store as ps
+            name = unquote(path[len("/api/panel/asset/"):])
+            p = ps.asset_path(prof, name)
+            if not p:
+                self.send_error(404)
+                return
+            with open(p, "rb") as f:
+                b = f.read()
+            ext = os.path.splitext(name)[1].lower()
+            ctype = {".png": "image/png", ".jpg": "image/jpeg",
+                     ".jpeg": "image/jpeg", ".gif": "image/gif",
+                     ".svg": "image/svg+xml", ".webp": "image/webp"}.get(
+                ext, "application/octet-stream")
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
             return
         if path == "/api/state":
             q = parse_qs(urlsplit(self.path).query)
@@ -595,6 +686,19 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- POST ----
     def do_POST(self):
+        """全局异常兜底: 任何 POST handler 抛异常都返回 JSON 错误(而不是断开连接
+        导致前端 fetch 报 'TypeError: Failed to fetch')"""
+        try:
+            self._do_POST_impl()
+        except Exception as e:                    # noqa: BLE001
+            log.exception("POST %s 处理异常: %s", self.path, e)
+            try:
+                self._json({"ok": False, "code": "SERVER_ERROR",
+                            "error": f"服务端异常: {e}"}, 500)
+            except Exception:                     # noqa: BLE001
+                pass
+
+    def _do_POST_impl(self):
         path = urlsplit(self.path).path
         prof, store = APP.current()
         cid = self._client_id()
@@ -611,6 +715,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path in ("/api/uds/survey", "/api/uds/import"):
                 self._handle_uds_upload(path, prof, store)
+                return
+            if path in ("/api/panel/asset", "/api/panel/import"):
+                self._handle_panel_upload(path, prof)
                 return
         except ValueError as e:
             self._err(400, "BAD_UPLOAD", str(e))
@@ -651,6 +758,12 @@ class Handler(BaseHTTPRequestHandler):
             if APP.runs.busy():
                 self._err(409, "BUSY", "测试运行中，请先停止测试后再断开CAN设备")
                 return
+            # 工作台断开CAN时: 面板运行态(写值/回读)一并停止(运行态依赖同一条连接)
+            try:
+                if APP.panel_rt.active and not APP.panel_rt.paused:
+                    APP.panel_rt.stop(APP)
+            except Exception:                     # noqa: BLE001
+                pass
             res = APP.can.disconnect()
             self._json(res)
         elif path == "/api/ign/probe":
@@ -780,12 +893,33 @@ class Handler(BaseHTTPRequestHandler):
                 self._err(409 if code == "BUSY" else 400, code, res)
             else:
                 self._json({"ok": True, "project": res.to_dict()})
+        elif path == "/api/panel/save":
+            self._handle_panel_save(body, prof)
+        elif path == "/api/panel/export":
+            self._handle_panel_export(body, prof)
+        elif path == "/api/panel/delete":
+            self._handle_panel_delete(body, prof)
+        elif path == "/api/panel/duplicate":
+            self._handle_panel_duplicate(body, prof)
+        elif path == "/api/panel/run/start":
+            self._handle_panel_run_start(body, prof)
+        elif path == "/api/panel/run/stop":
+            res = APP.panel_rt.stop(APP)
+            self._json(res)
+        elif path == "/api/panel/run/write":
+            self._handle_panel_run_write(body, prof)
+        elif path == "/api/panel/run/stop_tx":
+            msg = str(body.get("msg", "") or "")
+            res = APP.panel_rt.stop_sending(
+                APP, msg, owner_id=cid, admin=admin)
+            self._json(res, 200 if res.get("ok", True) else 409)
         else:
             self._err(404, "NOT_FOUND", "未知接口")
 
     # ---- handlers ----
     def _handle_run(self, path: str, body: dict, prof, store):
         mode = body.get("mode", "manual")
+        auto_confirm = bool(body.get("auto_confirm"))
         iface = body.get("iface", "zlg")
         ch = str(body.get("ch", "0"))
         dev_index = body.get("device_index", body.get("dev_index", ""))
@@ -849,6 +983,7 @@ class Handler(BaseHTTPRequestHandler):
             brs=o["brs"], abit_sample=o["abit_sample"],
             dbit_sample=o["dbit_sample"],
             case_filter=flt, cases_file=cases_file,
+            auto_confirm=auto_confirm,
             note=note, label=label)
         res = APP.runs.submit(req)
         res.setdefault("ok", res.get("status") in ("started", "queued"))
@@ -952,7 +1087,8 @@ class Handler(BaseHTTPRequestHandler):
                         "error": "没有启用的配置字(请先上传诊断调查表/导入.zuds并勾选)"})
             return
         entries = uds_config.build_entries_for_words(cfg, only_enabled=True)
-        res = APP.can.uds_send(entries, cfg.get("can") or {})
+        res = APP.can.uds_send(entries, cfg.get("can") or {},
+                               security=cfg.get("security"))
         if res.get("ok"):
             APP.runs.log.push(
                 f"(UDS配置字下发成功: {len(enabled)} 个配置字)")
@@ -1119,6 +1255,195 @@ class Handler(BaseHTTPRequestHandler):
             f"\n=== CAN矩阵导入完成: {stats['name']} → {stats['messages']}报文 / "
             f"{stats['signals']}信号 (已保存到项目 {prof.id}) ===")
         self._json({"ok": True, **stats})
+
+    # ---- 面板设计: 保存/删除/复制/资源上传/运行态 ----
+    def _handle_panel_save(self, body: dict, prof):
+        import panel_store as ps
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可修改面板")
+            return
+        try:
+            # 保存面板前: 若该面板正处于运行态且有别的客户端占用 → 拒绝
+            pid = str((body.get("panel") or {}).get("id") or "").strip()
+            if pid and APP.panel_rt.active and APP.panel_rt.panel_id == pid:
+                if not APP.panel_rt.is_owner(self._client_id(), self._is_admin()):
+                    self._err(409, "BENCH_LEASED",
+                              f"面板运行态由 {APP.panel_rt.owner_label} 占用")
+                    return
+            saved = ps.save_panel(prof, body.get("panel") or {})
+        except ValueError as e:
+            self._err(400, "BAD_PANEL", str(e))
+            return
+        except Exception as e:                    # noqa: BLE001
+            self._err(500, "ERROR", str(e))
+            return
+        self._json({"ok": True, "id": saved["id"], "panel": saved,
+                    "updated_at": saved.get("updated_at", "")})
+
+    def _handle_panel_delete(self, body: dict, prof):
+        import panel_store as ps
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可删除面板")
+            return
+        pid = str(body.get("id") or "").strip()
+        if pid and APP.panel_rt.active and APP.panel_rt.panel_id == pid:
+            if not APP.panel_rt.is_owner(self._client_id(), self._is_admin()):
+                self._err(409, "BENCH_LEASED", "面板运行态被占用, 不可删除")
+                return
+            APP.panel_rt.stop(APP)
+        try:
+            ok = ps.delete_panel(prof, pid)
+        except ValueError as e:
+            self._err(400, "BAD_PANEL", str(e))
+            return
+        self._json({"ok": ok})
+
+    def _handle_panel_duplicate(self, body: dict, prof):
+        import panel_store as ps
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可复制面板")
+            return
+        pid = str(body.get("id") or "").strip()
+        try:
+            doc = ps.duplicate_panel(prof, pid, str(body.get("name") or ""))
+        except FileNotFoundError:
+            self._err(404, "NOT_FOUND", f"面板不存在: {pid}")
+            return
+        except ValueError as e:
+            self._err(400, "BAD_PANEL", str(e))
+            return
+        self._json({"ok": True, "panel": doc})
+
+    def _handle_panel_upload(self, path: str, prof):
+        import panel_store as ps
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可上传面板资源")
+            return
+        if path == "/api/panel/asset":
+            fname, payload = self._read_upload()
+            try:
+                name = ps.save_asset(prof, fname, payload)
+            except ValueError as e:
+                self._err(400, "BAD_ASSET", str(e))
+                return
+            self._json({"ok": True, "name": name,
+                        "url": "/api/panel/asset/" + quote(name)})
+            return
+        # /api/panel/import: 打开工程文件(.zcp/.zpo/.json) → 作为新面板导入
+        fname, payload = self._read_upload()
+        low = fname.lower()
+        if not (low.endswith(".zcp") or low.endswith(".zpo") or low.endswith(".json")):
+            self._err(400, "BAD_UPLOAD", "仅支持 .zcp / .zpo / .json 工程文件")
+            return
+        try:
+            doc = ps.import_panel_text(prof, payload)
+        except ValueError as e:
+            self._err(400, "BAD_PANEL", str(e))
+            return
+        except Exception as e:                    # noqa: BLE001
+            self._err(500, "ERROR", str(e))
+            return
+        APP.runs.log.push(
+            f"(已打开面板工程: {fname} → 面板「{doc.get('name', '')}」)")
+        self._json({"ok": True, "panel": doc, "filename": fname})
+
+    def _handle_panel_export(self, body: dict, prof):
+        """另存为: 把当前面板按 .zcp/.zpo 格式写到指定路径(本机绝对路径或相对数据目录)。
+        {panel: 文档, path: 目标路径(文件或目录), format: 'zcp'|'zpo'}"""
+        import panel_store as ps
+        if APP.runs.busy():
+            self._err(409, "BUSY", "运行/排队中不可保存工程文件")
+            return
+        panel = body.get("panel")
+        if not isinstance(panel, dict):
+            self._err(400, "BAD_PANEL", "缺少 panel")
+            return
+        fmt = str(body.get("format") or "").strip().lower().lstrip(".")
+        raw_path = str(body.get("path") or "").strip().strip('"')
+        if not raw_path:
+            self._err(400, "BAD_PATH", "缺少保存路径")
+            return
+        if not fmt:
+            ext = os.path.splitext(raw_path)[1].lower().lstrip(".")
+            fmt = ext if ext in ("zcp", "zpo") else "zcp"
+        if fmt not in ("zcp", "zpo"):
+            self._err(400, "BAD_FORMAT", "仅支持 .zcp / .zpo 格式")
+            return
+        p = raw_path
+        if not os.path.isabs(p):
+            # 相对路径: 相对数据根目录
+            p = os.path.join(prof.data_root, p)
+        # 路径是目录 → 自动补文件名 <面板名>.<fmt>
+        if os.path.isdir(p) or raw_path.endswith(("/", "\\")):
+            nm = re.sub(r'[\\/:*?"<>|]+', "_", str(panel.get("name") or "panel"))
+            p = os.path.join(p, f"{nm}.{fmt}")
+        if not p.lower().endswith((".zcp", ".zpo")):
+            p = p + "." + fmt
+        try:
+            doc = ps.normalize_panel(prof, panel)
+            text = ps.export_panel_text(doc, fmt)
+            os.makedirs(os.path.dirname(os.path.abspath(p)), exist_ok=True)
+            rt.atomic_write_text(p, text)
+        except ValueError as e:
+            self._err(400, "BAD_PANEL", str(e))
+            return
+        except Exception as e:                    # noqa: BLE001
+            self._err(500, "ERROR", f"保存工程文件失败: {e}")
+            return
+        APP.runs.log.push(f"(面板工程已另存为: {p})")
+        self._json({"ok": True, "path": os.path.abspath(p), "format": fmt,
+                    "bytes": len(text.encode("utf-8"))})
+
+    def _handle_panel_run_start(self, body: dict, prof):
+        if APP.runs.busy():
+            self._err(409, "BUSY", "测试运行中，CAN设备正被测试进程占用, 请等待测试结束")
+            return
+        st = APP.can.status()
+        if not st.get("connected"):
+            self._err(409, "CAN_NOT_CONNECTED",
+                      "CAN 未连接: 请先在「工作台」点击『🔌 连接』打开CAN设备")
+            return
+        pid = str(body.get("panel_id") or "").strip()
+        if not pid:
+            self._err(400, "BAD_PANEL", "缺少panel_id")
+            return
+        res = APP.panel_rt.start(APP, prof, pid, self._client_id(),
+                                 self._client_label())
+        if not res.get("ok"):
+            code = res.get("code") or "ERROR"
+            self._err(409 if code in ("BENCH_LEASED",) else 400, code,
+                      res.get("error") or "启动失败")
+            return
+        self._json(res)
+
+    def _handle_panel_run_write(self, body: dict, prof):
+        """面板运行态写值:
+        单信号: {msg, signal, value} (兼容旧调用)
+        多信号(一个控件绑定多个DBC信号, 同时发送): {items:[{msg,signal,value},...]}"""
+        if APP.runs.busy():
+            self._err(409, "BUSY", "测试运行中，面板写值已暂停")
+            return
+        items = body.get("items")
+        if isinstance(items, list) and items:
+            res = APP.panel_rt.write_many(APP, prof, items,
+                                          owner_id=self._client_id(),
+                                          admin=self._is_admin())
+        else:
+            msg = str(body.get("msg") or "").strip()
+            sig = str(body.get("signal") or "").strip()
+            if not (msg and sig):
+                self._err(400, "BAD_BINDING", "缺少 msg/signal 或 items")
+                return
+            res = APP.panel_rt.write(APP, prof, msg, sig, body.get("value"),
+                                     owner_id=self._client_id(),
+                                     admin=self._is_admin())
+        if not res.get("ok"):
+            code = res.get("code") or "ERROR"
+            http = 409 if code in ("BENCH_LEASED", "PAUSED", "NOT_RUNNING") else 400
+            self._err(http, code, res.get("error") or "写值失败",
+                      written=res.get("written"), failed=res.get("failed"))
+            return
+        self._json(res)
 
 
 # ---------------------------------------------------------------- config
@@ -1492,6 +1817,10 @@ def _shutdown_all(srv, inst_lock) -> None:
     def _do():
         try:
             if APP is not None:
+                try:
+                    APP.panel_rt.stop(APP)    # 结束面板运行态(停发报文)
+                except Exception:             # noqa: BLE001
+                    pass
                 APP.runs.shutdown()          # 限时终止测试子进程
         except Exception:                     # noqa: BLE001
             pass

@@ -3,6 +3,7 @@
 <title>IC_AUTOTEST 自动化测试平台</title>
 <script>try{var _t=localStorage.getItem('ic_theme')||'dark';document.documentElement.setAttribute('data-theme',_t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}</script>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/panel.css"></link>
 </head><body>
 <div class="app">
  <aside class="sidebar">
@@ -12,6 +13,7 @@
   <a class="snav act" data-view="home" href="javascript:void(0)" onclick="showView('home')"><span class="ni">🏠</span><span>工作台</span></a>
   <a class="snav" data-view="res" href="javascript:void(0)" onclick="showView('res')"><span class="ni">📥</span><span>资源准备</span></a>
   <a class="snav" data-view="mod" href="javascript:void(0)" onclick="showView('mod')"><span class="ni">🧩</span><span>功能模块</span><b class="nb" id="nmod"></b></a>
+  <a class="snav" data-view="panel" href="javascript:void(0)" onclick="showView('panel')"><span class="ni">🎛</span><span>面板工程</span></a>
   <a class="snav" data-view="report" href="javascript:void(0)" onclick="showView('report')"><span class="ni">📊</span><span>报告中心</span></a>
   <a class="snav" href="javascript:void(0)" onclick="openLog()"><span class="ni">📜</span><span>运行日志</span></a>
   <div class="side-sect">扩展 <span class="tagp">预留</span></div>
@@ -123,6 +125,11 @@
        <select id="mode"><option value="manual">半自动(信号模拟+人工判定)</option>
         <option value="simulator">全自动-模拟闭环</option>
         <option value="ocr">全自动-OCR真机</option></select></div></div>
+      <div class="row" id="autoconfirm-row">
+       <label class="fld" style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1"
+              title="开启后不再弹出「是否符合」人工验证弹窗: 步骤级/用例级/配置字确认全部自动通过, 连续执行">
+        <input type="checkbox" id="auto_confirm" onchange="syncAutoConfirm()" style="width:auto">
+        <span>自动确认(取消“是否符合”人工验证弹窗)</span></label></div>
       <div class="row"><button class="btn-run" id="canconn" onclick="doConnect()">🔌 连接</button>
        <button class="btn-stop" id="candisc" onclick="doDisconnect()">⏻ 断开</button></div>
       <div id="canstate" class="canstate">○ CAN 未连接</div>
@@ -243,6 +250,83 @@
     <div class="funcnav" id="funcnav"><span class="lbl" id="funcnav-tip">功能模块: 加载中...</span></div>
    </section>
 
+   <!-- ============ 面板工程 ============ -->
+   <section class="view" id="view-panel">
+    <div class="pbar">
+     <div class="pbar-l">
+      <span class="st">🎛 面板工程</span>
+      <span class="sd">拖拽控件 · 绑定项目信号 · 运行模式实时读写CAN</span>
+      <select id="panel_sel" class="psel" onchange="PanelMgr.select(this.value)"></select>
+      <button class="btn-c s pbtn" onclick="PanelMgr.newProject()" title="新建面板工程(空白面板)">＋ 新建工程</button>
+      <button class="btn-c s pbtn" onclick="PanelMgr.openProject()" title="打开工程文件(.zcp/.zpo/.json)">📂 打开工程</button>
+      <button class="btn-c s pbtn" onclick="PanelMgr.saveAs()" title="另存为 .zcp / .zpo 到指定路径">💾 另存为…</button>
+      <button class="btn-c s pbtn" onclick="PanelMgr.rename()" title="重命名当前工程">✎ 重命名</button>
+      <button class="btn-c s pbtn" onclick="PanelMgr.duplicate()" title="复制当前工程">⧉ 复制</button>
+      <button class="btn-c n pbtn" onclick="PanelMgr.remove()" title="删除当前工程">🗑 删除</button>
+     </div>
+     <div class="pbar-r">
+      <span id="panel_can" class="pcan off" title="与工作台共用同一条 CAN 连接(连接/断开在任一处都生效)">○ CAN 未连接</span>
+      <button class="btn-c s pbtn" id="panel_canbtn" onclick="PanelRun.toggleCan()" title="按工作台的接口/通道/波特率配置连接或断开 CAN(与工作台共用同一连接)">🔌 连接CAN</button>
+      <button class="btn-c s pbtn" id="panel_undo" onclick="PanelEd.undo()" title="撤销 (Ctrl+Z)">↶ 撤销</button>
+      <button class="btn-c s pbtn" id="panel_redo" onclick="PanelEd.redo()" title="重做 (Ctrl+Y)">↷ 重做</button>
+      <button class="btn-c s pbtn" id="panel_save" onclick="PanelEd.save()" title="保存到当前工程 (Ctrl+S)">💾 保存</button>
+      <button class="btn-c y pbtn" id="panel_run" onclick="PanelRun.toggle()" title="切换 设计/运行 模式">▶ 运行</button>
+     </div>
+    </div>
+    <input type="file" id="panel_openfile" accept=".zcp,.zpo,.json" style="display:none" onchange="PanelMgr.onOpenFile(this)">
+    <div id="panel_status" class="pstatus"></div>
+
+    <div class="pdesign" id="panel_design">
+     <aside class="ptool">
+      <div class="ptool-h">工具箱</div>
+      <div id="panel_tools" class="ptool-list"></div>
+     </aside>
+
+     <div class="pstagewrap" id="panel_stagewrap">
+      <div class="pstage-toolbar" id="panel_toolbar">
+       <button class="tbtn" onclick="PanelEd.align('left')" title="左对齐">⇤</button>
+       <button class="tbtn" onclick="PanelEd.align('hcenter')" title="水平居中">↔</button>
+       <button class="tbtn" onclick="PanelEd.align('right')" title="右对齐">⇥</button>
+       <button class="tbtn" onclick="PanelEd.align('top')" title="顶对齐">⤒</button>
+       <button class="tbtn" onclick="PanelEd.align('vcenter')" title="垂直居中">↕</button>
+       <button class="tbtn" onclick="PanelEd.align('bottom')" title="底对齐">⤓</button>
+       <span class="tsep"></span>
+       <button class="tbtn" onclick="PanelEd.distribute('h')" title="水平等距">⇹</button>
+       <button class="tbtn" onclick="PanelEd.distribute('v')" title="垂直等距">⇳</button>
+       <span class="tsep"></span>
+       <button class="tbtn" onclick="PanelEd.copy()" title="复制 (Ctrl+C)">⧉</button>
+       <button class="tbtn" onclick="PanelEd.paste()" title="粘贴 (Ctrl+V)">📋</button>
+       <button class="tbtn" onclick="PanelEd.cut()" title="剪切 (Ctrl+X)">✂</button>
+       <button class="tbtn" onclick="PanelEd.del()" title="删除 (Delete)">🗑</button>
+       <span class="tsep"></span>
+       <button class="tbtn" onclick="PanelEd.toggleLock()" title="锁定/解锁选中控件">🔒</button>
+       <button class="tbtn" onclick="PanelEd.bringFront()" title="置顶">⬆</button>
+       <button class="tbtn" onclick="PanelEd.sendBack()" title="置底">⬇</button>
+       <span class="tsep"></span>
+       <button class="tbtn wide" id="panel_bindbtn" onclick="PanelEd.bindSelected()" title="为选中控件关联/追加 DBC 信号 (双击控件 或 右键菜单 也可)">🔗 关联信号</button>
+       <span class="tsep"></span>
+       <button class="tbtn" id="panel_gridbtn" onclick="PanelEd.toggleGrid()" title="显示/隐藏网格">▦</button>
+       <span class="tsep"></span>
+       <label class="tzoom">缩放 <input type="range" id="panel_zoom" min="40" max="200" value="100" oninput="PanelEd.setZoom(this.value)"> <span id="panel_zoomval">100%</span></label>
+      </div>
+      <div class="pstage-scroll" id="panel_stage_scroll">
+       <div class="pstage-outer" id="panel_stage_outer">
+        <div class="pstage" id="panel_stage"></div>
+       </div>
+      </div>
+      <div class="pstage-tip" id="panel_stage_tip">💡 拖入控件后：<b>双击控件</b> 或 <b>右键 → 关联信号</b>，或选中控件后点工具栏 <b>🔗 关联信号</b>，从 DBC 选择要绑定的信号（可多选，同时发送）</div>
+      <div class="ppages" id="panel_pages"></div>
+     </div>
+
+     <aside class="pprops">
+      <div class="ptool-h">属性</div>
+      <div id="panel_props" class="pprops-body"></div>
+      <div class="ptool-h" style="margin-top:8px">对象查看器</div>
+      <div id="panel_objects" class="pobj-body"></div>
+     </aside>
+    </div>
+   </section>
+
    <!-- ============ 报告中心 ============ -->
    <section class="view" id="view-report">
     <div class="sec-head"><span class="st">报告中心</span><span class="sd">当前项目的测试报告 · 点击左侧列表在线阅读</span><span class="sp"></span>
@@ -301,6 +385,46 @@
  <div id="mvbody"></div>
 </div>
 <svg id="connsvg" style="display:none;position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:250;pointer-events:none;overflow:visible"></svg>
+<!-- 面板信号选择器 -->
+<div id="signal_picker" class="spk">
+ <div class="spk-box">
+  <div class="spk-head"><b id="spk_title">选择信号</b><input id="spk_search" placeholder="搜索报文 / 信号名 / 信号ID...(可多选)" oninput="PanelPicker.onSearch()"><button class="btn-c s pbtn" onclick="PanelPicker.close()">关闭</button></div>
+  <div class="spk-body">
+   <div id="spk_list" class="spk-list"></div>
+  </div>
+  <div class="spk-preview" id="spk_preview">选择信号查看范围/单位/值表</div>
+  <div class="spk-foot">
+   <span class="spk-selinfo" id="spk_selinfo">已选 0 个信号</span>
+   <input id="spk_note" class="spk-note" placeholder="备注(中文/英文, 可选): 如 车外温度 / Ambient Temp" maxlength="60">
+   <button class="btn-c s pbtn" onclick="PanelPicker.close()">取消</button>
+   <button class="btn-c y pbtn" id="spk_apply" onclick="PanelPicker.applySelection()">✓ 关联所选信号</button>
+  </div>
+ </div>
+</div>
+<!-- 控件右键菜单(关联信号/复制/删除/层级等) -->
+<div id="panel_ctx" class="pctx"></div>
+<!-- 另存为工程文件对话框(路径 + 格式 .zcp/.zpo) -->
+<div id="panel_saveas" class="spk">
+ <div class="spk-box saveas-box">
+  <div class="spk-head"><b>💾 另存为工程文件</b><button class="btn-c s pbtn" onclick="PanelSaveAs.close()">关闭</button></div>
+  <div class="saveas-body">
+   <div class="saveas-row"><label>保存路径</label>
+    <input id="saveas_path" placeholder="例如 D:\面板工程\我的面板.zcp 或 C:\temp\（填目录自动用工程名）" oninput="PanelSaveAs.onPathInput()"></div>
+   <div class="saveas-row"><label>文件格式</label>
+    <div class="saveas-fmts">
+     <label class="saveas-fmt"><input type="radio" name="saveas_fmt" value="zcp" checked onchange="PanelSaveAs.setFmt('zcp')"><span>.zcp <small>面板工程</small></span></label>
+     <label class="saveas-fmt"><input type="radio" name="saveas_fmt" value="zpo" onchange="PanelSaveAs.setFmt('zpo')"><span>.zpo <small>面板工程</small></span></label>
+    </div>
+   </div>
+   <div class="saveas-hint" id="saveas_hint">将保存为: <b id="saveas_final">-</b></div>
+  </div>
+  <div class="spk-foot">
+   <span class="spk-selinfo" id="saveas_name"></span>
+   <button class="btn-c s pbtn" onclick="PanelSaveAs.close()">取消</button>
+   <button class="btn-c y pbtn" onclick="PanelSaveAs.submit()">✓ 保存工程文件</button>
+  </div>
+ </div>
+</div>
 <div id="logview">
  <div class="mv-head">
   <button class="btn-c" style="flex:none" onclick="closeLog()">← 返回</button>
@@ -313,4 +437,5 @@
   <th>时间</th><th>通过</th><th>模式</th><th>接口</th><th>结果xlsx</th></tr></thead><tbody></tbody></table></div>
 </div>
 <script src="/app.js"></script>
+<script src="/panel.js"></script>
 </body></html>

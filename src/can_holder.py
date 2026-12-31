@@ -16,11 +16,156 @@ IC自动化测试平台 - CAN设备连接持有进程(独立子进程)
             "OK"         设备已打开并启动成功, 进程驻留持有直至 stdin 关闭/终止
             "ERR: <原因>" 打开失败, 进程退出(退出码 2)
   父关闭 stdin(或终止进程) → 子进程 finally 中关闭CAN(记录关闭冷却时间戳)
+
+设备打开成功后, 子进程持续读取 stdin 的 JSON 行命令(每条命令回一行结果):
+  {"cmd":"uds_send","entries":[...],"can":{...},"security":{...}}
+      → "@@UDS_RESULT@@<json>"                          (UDS 配置字下发)
+  {"cmd":"tx_sync","msgs":[{name,msg_id,cycle_ms,dlc,signals:{..}},...],"enable":[..]}
+      → "@@SYNC_RESULT@@<json>"                         (面板/曲线: 覆盖注册报文, enable=启用的报文)
+  {"cmd":"tx_set","msg":..,"signal":..,"value":..}      → "@@SYNC_RESULT@@<json>"
+  {"cmd":"tx_set_many","items":[{msg,signal,value},..]} → "@@SYNC_RESULT@@<json>" (多信号同时写)
+  {"cmd":"tx_stop","msg":".."}                          → "@@SYNC_RESULT@@<json>"
+  {"cmd":"rx_poll","max":2000}                          → "@@RX_RESULT@@<json>"
+                                        (收帧: {"ok":true,"frames":[[id,"hex",ts_us],...]})
+  {"cmd":"ping"}                                        → "@@PONG@@"
 """
 from __future__ import annotations
 
 import json
 import sys
+import threading
+
+
+def _sync_result(ok: bool, **kw) -> str:
+    return "@@SYNC_RESULT@@" + json.dumps({"ok": bool(ok), **kw},
+                                          ensure_ascii=False)
+
+
+def _rx_result(frames) -> str:
+    # frames: [(arb_id, data(bytes), hw_ts_us), ...]
+    out = [[int(f[0]), bytes(f[1]).hex(), int(f[2] or 0)] for f in frames or []]
+    return "@@RX_RESULT@@" + json.dumps({"ok": True, "frames": out})
+
+
+def _build_msgs(specs) -> list:
+    """JSON 报文定义 → can_interface.MessageDef 列表(与 project_profile.load_message_defs 同构)"""
+    from can_interface import MessageDef, SignalDef
+    out = []
+    for d in specs or []:
+        if not isinstance(d, dict):
+            continue
+        name = str(d.get("name") or "")
+        if not name:
+            continue
+        sigs = {}
+        for sn, sd in (d.get("signals") or {}).items():
+            if not isinstance(sd, dict):
+                continue
+            sigs[sn] = SignalDef(start_bit=int(sd.get("start_bit", 0)),
+                                 length=int(sd.get("length", 1)),
+                                 scale=float(sd.get("scale", 1.0) or 1.0),
+                                 offset=float(sd.get("offset", 0.0) or 0.0),
+                                 init=sd.get("init", 0))
+        out.append(MessageDef(name=name, msg_id=int(d.get("msg_id") or 0),
+                              cycle_ms=int(d.get("cycle_ms") or 100),
+                              signals=sigs, dlc=int(d.get("dlc") or 8)))
+    return out
+
+
+def _run_holder_loop(tx, stdin, stdout) -> None:
+    """持有设备后持续处理父进程命令(直到 stdin 关闭/异常)。"""
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            cmd = json.loads(line)
+        except Exception:                         # noqa: BLE001
+            continue
+        if not isinstance(cmd, dict):
+            continue
+        name = cmd.get("cmd")
+        if name == "uds_send":
+            try:
+                import uds_config
+                res = uds_config.send_entries(
+                    tx, cmd.get("entries") or [], cmd.get("can") or {},
+                    security=cmd.get("security") or None)
+            except Exception as e:                # noqa: BLE001
+                res = {"ok": False, "error": str(e), "results": []}
+            stdout.write("@@UDS_RESULT@@" + json.dumps(res, ensure_ascii=False) + "\n")
+            stdout.flush()
+        elif name == "tx_sync":
+            try:
+                msgs = _build_msgs(cmd.get("msgs") or [])
+                tx.register_all(msgs)
+                # enable: 指定需要发送的报文(其余停发) — 不 reset 保留当前信号值
+                enable = cmd.get("enable")
+                if enable is not None:
+                    tx.enable_only(enable, reset=False)
+                else:
+                    tx.enable_only([], reset=False)
+                res = {"ok": True, "enabled": list(enable or [])}
+            except Exception as e:                # noqa: BLE001
+                res = {"ok": False, "error": str(e)}
+            stdout.write(_sync_result(**res) + "\n")
+            stdout.flush()
+        elif name == "tx_set":
+            try:
+                tx.external_tx(str(cmd.get("msg") or ""),
+                               str(cmd.get("signal") or ""),
+                               cmd.get("value"))
+                res = {"ok": True}
+            except Exception as e:                # noqa: BLE001
+                res = {"ok": False, "error": str(e)}
+            stdout.write(_sync_result(**res) + "\n")
+            stdout.flush()
+        elif name == "tx_set_many":
+            # 一个控件绑定多个 DBC 信号: 一条命令内同时写多个信号(同一时刻生效)
+            written, failed = [], []
+            for it in (cmd.get("items") or []):
+                if not isinstance(it, dict):
+                    continue
+                try:
+                    tx.external_tx(str(it.get("msg") or ""),
+                                   str(it.get("signal") or ""),
+                                   it.get("value"))
+                    written.append({"msg": str(it.get("msg") or ""),
+                                    "signal": str(it.get("signal") or ""),
+                                    "value": it.get("value")})
+                except Exception as e:            # noqa: BLE001
+                    failed.append({"msg": str(it.get("msg") or ""),
+                                   "signal": str(it.get("signal") or ""),
+                                   "error": str(e)})
+            res = {"ok": not failed, "written": written, "failed": failed,
+                   "error": (failed[0]["error"] if failed else "")}
+            stdout.write(_sync_result(**res) + "\n")
+            stdout.flush()
+        elif name == "tx_stop":
+            try:
+                tx.external_stop(str(cmd.get("msg") or ""))
+                res = {"ok": True}
+            except Exception as e:                # noqa: BLE001
+                res = {"ok": False, "error": str(e)}
+            stdout.write(_sync_result(**res) + "\n")
+            stdout.flush()
+        elif name == "rx_poll":
+            try:
+                frames = tx.external_rx_poll()
+                if cmd.get("max"):
+                    frames = frames[:int(cmd["max"])]
+            except Exception as e:                # noqa: BLE001
+                stdout.write("@@RX_RESULT@@" + json.dumps(
+                    {"ok": False, "error": str(e), "frames": []},
+                    ensure_ascii=False) + "\n")
+                stdout.flush()
+                continue
+            stdout.write(_rx_result(frames) + "\n")
+            stdout.flush()
+        elif name == "ping":
+            stdout.write("@@PONG@@\n")
+            stdout.flush()
+        # 其它未知命令: 忽略(保持向后兼容)
 
 
 def main() -> int:
@@ -44,27 +189,8 @@ def main() -> int:
         tx.open_bus()                              # 内部含冷却+退避重试
         print("OK", flush=True)
         # 持有设备直到父进程关闭 stdin(断开连接/测试运行接管/平台退出)
-        # 期间接受 JSON 行命令: {"cmd":"uds_send","entries":[...],"can":{...}}
-        # 执行 UDS(ISO-TP) 请求并把结果以 "@@UDS_RESULT@@<json>" 行返回
         try:
-            for line in sys.stdin:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    cmd = json.loads(line)
-                except Exception:                 # noqa: BLE001
-                    continue
-                if not isinstance(cmd, dict) or cmd.get("cmd") != "uds_send":
-                    continue
-                try:
-                    import uds_config
-                    res = uds_config.send_entries(
-                        tx, cmd.get("entries") or [], cmd.get("can") or {})
-                except Exception as e:            # noqa: BLE001
-                    res = {"ok": False, "error": str(e), "results": []}
-                print("@@UDS_RESULT@@" + json.dumps(res, ensure_ascii=False),
-                      flush=True)
+            _run_holder_loop(tx, sys.stdin, sys.stdout)
         except Exception:                         # noqa: BLE001
             pass
         return 0

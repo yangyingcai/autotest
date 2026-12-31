@@ -124,6 +124,7 @@ class RunRequest:
     cases_file: str = ""
     note: str = ""
     label: str = ""
+    auto_confirm: bool = False         # 自动确认: 取消"是否符合"人工验证弹窗
 
 
 # ---------------------------------------------------------------- manager
@@ -251,6 +252,8 @@ class RunManager:
             cmd += ["--manual", "--case-confirm"]
         elif req.mode == "ocr":
             cmd += ["--ui", "ocr"]
+        if getattr(req, "auto_confirm", False):
+            cmd += ["--auto-confirm"]
         return cmd
 
     def _spawn(self, req: RunRequest) -> subprocess.Popen:
@@ -692,6 +695,7 @@ class RunManager:
                 brs=last.brs, abit_sample=last.abit_sample,
                 dbit_sample=last.dbit_sample,
                 case_filter=last.case_filter, cases_file=last.cases_file,
+                auto_confirm=getattr(last, "auto_confirm", False),
                 note=f"重试上次运行: {last.label or last.mode}",
                 label=last.label or last.mode)
         return self.submit(req)

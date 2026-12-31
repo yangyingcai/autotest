@@ -76,6 +76,8 @@ class RuntimePaths:
     uploads_dbc_dir: str = ""       # 上传的DBC原文件: uploads/dbc/
     uploads_matrix_dir: str = ""    # 上传的CAN矩阵原文件: uploads/matrix/
     uploads_cases_dir: str = ""     # 上传的用例xlsx原文件: uploads/cases/
+    panels_dir: str = ""            # 面板设计(图形面板) JSON + assets/
+    curves_dir: str = ""            # 曲线分析记录文件
 
 
 def build_paths(data_root: str, project_id: str, storage_mode: str,
@@ -117,6 +119,8 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
             uploads_dbc_dir=os.path.join(uploads, "dbc"),
             uploads_matrix_dir=os.path.join(uploads, "matrix"),
             uploads_cases_dir=os.path.join(uploads, "cases"),
+            panels_dir=os.path.join(base_dir, "panels"),
+            curves_dir=os.path.join(base_dir, "curves"),
         )
     base_dir = os.path.abspath(base or os.path.join(data_root, "projects", project_id))
     cases_dir = os.path.join(base_dir, "cases")
@@ -144,6 +148,8 @@ def build_paths(data_root: str, project_id: str, storage_mode: str,
         uploads_dbc_dir=os.path.join(uploads, "dbc"),
         uploads_matrix_dir=os.path.join(uploads, "matrix"),
         uploads_cases_dir=os.path.join(uploads, "cases"),
+        panels_dir=os.path.join(base_dir, "panels"),
+        curves_dir=os.path.join(base_dir, "curves"),
     )
 
 

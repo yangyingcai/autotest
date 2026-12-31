@@ -207,6 +207,7 @@ const VIEW_META={
  home:{title:'工作台', sub:'项目概览 · 设备连接'},
  res:{title:'资源准备', sub:'上传信号基准与测试用例'},
  mod:{title:'功能模块', sub:'点击模块进入用例列表'},
+ panel:{title:'面板工程', sub:'图形面板 · 控件绑定信号 · 运行模式读写CAN'},
  report:{title:'报告中心', sub:'当前项目测试报告 · 在线阅读'}
 };
 function showView(v){
@@ -219,6 +220,7 @@ function showView(v){
  if(s) s.textContent=VIEW_META[v].sub;
  try{ history.replaceState(null,'', v==='home' ? (location.pathname+location.search) : ('#'+v)); }catch(e){}
  if(v==='report') loadReports();
+ if(typeof PanelMgr!=='undefined' && PanelMgr.onShow) PanelMgr.onShow(v);
 }
 window.addEventListener('hashchange',()=>showView(location.hash));
 
@@ -466,11 +468,27 @@ async function runCaseIds(ids, autoNext){
  }
  const cc=collectCanCfg();
  if(!validateCanUi(cc)) return;
+ const ac=document.getElementById('auto_confirm');
  const ok=await postRun('/api/run-cases',Object.assign({
   case_ids:ids, auto_next:!!autoNext,
+  auto_confirm:!!(ac&&ac.checked),
   mode:document.getElementById('mode').value}, cc));
  if(!ok) return;
  document.getElementById('log').innerHTML='';
+}
+/* 自动确认(取消"是否符合"人工验证弹窗): 勾选状态持久化 + 切换时隐藏待判定弹窗 */
+function syncAutoConfirm(){
+ const ac=document.getElementById('auto_confirm');
+ if(!ac) return;
+ try{ localStorage.setItem('ic_auto_confirm', ac.checked?'1':'0'); }catch(e){}
+ if(ac.checked){ const c=document.getElementById('confirm'); if(c) c.style.display='none'; }
+}
+function initAutoConfirm(){
+ const ac=document.getElementById('auto_confirm');
+ if(!ac) return;
+ let v='0';
+ try{ v=localStorage.getItem('ic_auto_confirm')||'0'; }catch(e){}
+ ac.checked=(v==='1');
 }
 async function poll(){
  if(document.hidden) return;
@@ -543,7 +561,9 @@ async function poll(){
   if(typeof j.log_next==='number') off=j.log_next;
   renderQueue(j.queue||[]);
   const c=document.getElementById('confirm');
-  const showConfirm=!!(j.confirm_prompt && IS_OWNER);
+  const ac=document.getElementById('auto_confirm');
+  const autoConfirm=!!(ac&&ac.checked);
+  const showConfirm=!!(j.confirm_prompt && IS_OWNER && !autoConfirm);
   c.style.display=showConfirm?'block':'none';
   if(showConfirm) document.getElementById('q').textContent=j.confirm_prompt;
   const isCase=j.confirm_kind==='case';
@@ -1127,11 +1147,16 @@ async function doUdsSend(){
  if(CUR_BUSY){ alert('测试运行中，CAN设备由测试进程占用，请先停止测试'); return; }
  _udsSetState('◌ 正在下发配置字…','warn');
  try{
-  const r=await api('/api/uds/save',{method:'POST',body:JSON.stringify({words:collectUdsWords()})});
+  let r=null,r2=null;
+  try{ r=await api('/api/uds/save',{method:'POST',body:JSON.stringify({words:collectUdsWords()})}); }
+  catch(e){ _udsSetState('✗ 保存选择请求失败: 无法连接服务('+e+') — 请确认平台服务在运行并刷新页面','bad'); return; }
+  if(!r.ok){ _udsSetState('✗ 保存选择失败: HTTP '+r.status,'bad'); return; }
   const j=await r.json();
   if(j.ok) UDS_CFG=j;
   if(!j.ok){ _udsSetState('✗ 保存选择失败: '+(j.error||''),'bad'); return; }
-  const r2=await api('/api/uds/send',{method:'POST',body:'{}'});
+  try{ r2=await api('/api/uds/send',{method:'POST',body:'{}'}); }
+  catch(e){ _udsSetState('✗ 下发请求失败: 无法连接服务('+e+') — 请确认平台服务在运行并刷新页面','bad'); return; }
+  if(!r2.ok){ _udsSetState('✗ 配置字下发失败: HTTP '+r2.status,'bad'); return; }
   const j2=await r2.json();
   if(j2.ok){
    _udsSetState('● 配置字下发成功 ('+(j2.results||[]).length+' 项)','ok');
@@ -1140,4 +1165,4 @@ async function doUdsSend(){
   }
  }catch(e){ _udsSetState('✗ 下发请求失败: '+e,'bad'); }
 }
-refreshIgnPorts();loadIgnCfg();loadUdsCfg();
+refreshIgnPorts();loadIgnCfg();loadUdsCfg();initAutoConfirm();

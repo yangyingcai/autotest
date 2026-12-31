@@ -334,8 +334,9 @@ class TestAskSendConfigWords(unittest.TestCase):
     def test_confirm_pauses_tx_and_sends_on_y(self):
         import main as M
         calls = {"pause": 0, "resume": 0, "sent": []}
-        def fake_send(can_tx, entries, can_cfg, log_fn=None):
+        def fake_send(can_tx, entries, can_cfg, log_fn=None, security=None):
             calls["sent"] = entries
+            calls["security"] = security
             return {"ok": True, "results": [{"ok": True} for _ in entries]}
         orig = u.send_entries
         u.send_entries = fake_send
@@ -396,6 +397,178 @@ class TestAskSendConfigWords(unittest.TestCase):
             self.assertFalse(ok2)
         finally:
             u.send_entries = orig
+
+
+class TestSecurityAccess(unittest.TestCase):
+    """0x27 Seed/Key 安全访问解锁 + 步骤级配置字解析 + 自动确认"""
+
+    def _cfg_with_drv(self):
+        return {
+            "enabled": True, "prelude": [{"sid": "10", "request": "03"}],
+            "can": {}, "security": {"enabled": True, "level": 1,
+                                    "dll_path": u.DEFAULT_SEEDKEY_DLL,
+                                    "variant": ""},
+            "words": [
+                {"did": 0xF015, "name": "TireMonTypeCfg", "size": 1,
+                 "options": [{"raw": 0, "label": "2个轮胎"},
+                             {"raw": 1, "label": "4个轮胎"},
+                             {"raw": 2, "label": "6个轮胎"},
+                             {"raw": 3, "label": "10个轮胎"}],
+                 "aliases": [], "selected": 3, "enabled": True},
+                {"did": 0xF02C, "name": "DrvTypCfg", "size": 2,
+                 "options": [{"raw": 0, "label": "4×2"},
+                             {"raw": 1, "label": "6×4"}],
+                 "aliases": [], "selected": 1, "enabled": True},
+            ]}
+
+    def test_step_requirements_parsing(self):
+        """步骤文本中的 'TireMonTypeCfg =02 && DrvTypCfg =0x0000' 正确解析(不串值)"""
+        cfg = self._cfg_with_drv()
+        r = u.match_step_requirements(
+            "1.配置TPMS胎压监测：TireMonTypeCfg =02 && DrvTypCfg =0x0000:4×2", cfg)
+        self.assertEqual([(x["name"], x["raw"]) for x in r],
+                         [("TireMonTypeCfg", 2), ("DrvTypCfg", 0)])
+        r = u.match_step_requirements(
+            "3.配置TPMS胎压监测：TireMonTypeCfg =03 && DrvTypCfg =0x0001:6×4", cfg)
+        self.assertEqual([(x["name"], x["raw"]) for x in r],
+                         [("TireMonTypeCfg", 3), ("DrvTypCfg", 1)])
+        self.assertEqual(u.match_step_requirements("1.仪表上电", cfg), [])
+
+    def test_security_unlock_and_2e(self):
+        """首个 0x2E 前自动 0x27 请求Seed→计算Key→发送Key, 再写配置字"""
+        can = _FakeCan(None)
+        _uds_responder.sink = can._zlg.rx
+        state = {"mf": None, "total": 0}
+
+        def resp(arb, data):
+            if arb != 0x18DA17FA or not data:
+                return
+            pci = data[0] & 0xF0
+            if pci == 0x10:
+                state["total"] = ((data[0] & 0x0F) << 8) | data[1]
+                state["mf"] = bytearray(data[2:8])
+                can._zlg.rx.append((0x18DAFA17,
+                                    bytes([0x30, 0x00, 0x00]) + b"\xAA" * 5))
+                return
+            if pci == 0x20:
+                state["mf"].extend(data[1:8])
+                if len(state["mf"]) < state["total"]:
+                    return
+                req = bytes(state["mf"][:state["total"]])
+                state["mf"] = None
+            elif pci == 0x00:
+                ln = data[0] & 0x0F
+                req = bytes(data[1:1 + ln])
+            else:
+                return
+            if req[0] == 0x27 and req[1] == 0x01:
+                r = bytes([0x67, 0x01]) + bytes.fromhex("1122334455667788")
+            elif req[0] == 0x27 and req[1] == 0x02:
+                r = bytes([0x67, 0x02])
+            elif req[0] == 0x2E:
+                r = bytes([0x6E, req[1], req[2]])
+            else:
+                r = bytes([0x7F, req[0], 0x11])
+            payload = bytes([len(r)]) + r
+            payload = payload + b"\xAA" * (8 - len(payload))
+            can._zlg.rx.append((0x18DAFA17, payload))
+
+        can._zlg._responder = resp
+        res = u.send_entries(
+            can, [{"sid": 0x2E, "data": bytes([0xF0, 0x15, 0x02]),
+                   "remark": "TireMonTypeCfg"}],
+            {"request_id": 0x18DA17FA, "response_id": 0x18DAFA17,
+             "timeout_ms": 2000},
+            security=self._cfg_with_drv()["security"])
+        self.assertTrue(res["ok"], res)
+        reqs = [r.get("request") for r in res["results"]]
+        self.assertTrue(any(r.startswith("27 02") for r in reqs), reqs)
+        self.assertTrue(any(r.startswith("2E F0 15 02") for r in reqs), reqs)
+
+    def test_security_missing_dll_reports_error(self):
+        can = _FakeCan(None)
+        _uds_responder.sink = can._zlg.rx
+        can._zlg._responder = _uds_responder(None)   # 0x27 01 → 正响应(seed=
+        # 构造: 0x27 01 响应需含 seed, 用自定义应答
+        def resp(arb, data):
+            if arb != 0x18DA17FA or not data or (data[0] & 0xF0) != 0x00:
+                return
+            ln = data[0] & 0x0F
+            req = data[1:1 + ln]
+            r = bytes([0x67, 0x01]) + bytes([1, 2, 3, 4, 5, 6, 7, 8]) \
+                if req[0] == 0x27 else bytes([0x6E, req[1], req[2]])
+            payload = bytes([len(r)]) + r
+            payload = payload + b"\xAA" * (8 - len(payload))
+            can._zlg.rx.append((0x18DAFA17, payload))
+        # 注意: _FakeZlg 的 responder 收到 send 时决定 rx 写入; 这里替换 rx 逻辑
+        class Zlg2(_FakeZlg):
+            def send(self, arb_id, data, extended=True):
+                self.sent.append((arb_id, bytes(data)))
+                resp(arb_id, bytes(data))
+                return True
+        can._zlg = Zlg2(None)
+        res = u.send_entries(
+            can, [{"sid": 0x2E, "data": bytes([0xF0, 0x15, 0x02])}],
+            {"request_id": 0x18DA17FA, "response_id": 0x18DAFA17,
+             "timeout_ms": 300},
+            security={"enabled": True, "level": 1,
+                      "dll_path": "lib/not_exist_seedkey.dll"})
+        self.assertFalse(res["ok"])
+        self.assertIn("Seed/Key", res["error"])
+
+
+class TestAutoConfirm(unittest.TestCase):
+    """runner 自动确认: 取消'是否符合'人工验证弹窗"""
+
+    def test_auto_confirm_skips_step_and_case_prompt(self):
+        from runner import PopupTestRunner, CaseResult
+        class FakeCan:
+            def enable_only(self, names, reset=True):
+                pass
+            def pause(self):
+                pass
+            def resume(self):
+                pass
+            registered = []
+        called = []
+        runner = PopupTestRunner(
+            FakeCan(), None, {"step_interval_ms": 0}, manual=True,
+            case_confirm=True,
+            case_confirm_cb=lambda *a: called.append("cb") or "pass",
+            auto_confirm=True)
+        runner._ask_yn = lambda: (_ for _ in ()).throw(
+            AssertionError("自动确认不应弹出人工确认"))
+        cr = CaseResult(case_id="X-1", name="n", case_type="N", level="P0")
+        steps = [{"op": "wait", "action": "1.人工验证点", "duration_ms": 1,
+                  "expect": "1.亮", "manual": True}]
+        runner.run_case(cr, steps)
+        self.assertEqual(called, [])              # 未调用用例级人工回调
+        self.assertTrue(cr.passed)
+        self.assertIn("自动确认", cr.steps[0].detail)
+        self.assertEqual(cr.steps[-1].detail,
+                         "自动确认: 跳过人工用例级判定弹窗(自动通过)")
+
+    def test_auto_confirm_off_still_prompts(self):
+        from runner import PopupTestRunner, CaseResult
+        class FakeCan:
+            def enable_only(self, names, reset=True):
+                pass
+            def pause(self):
+                pass
+            def resume(self):
+                pass
+            registered = []
+        asked = []
+        runner = PopupTestRunner(
+            FakeCan(), None, {"step_interval_ms": 0}, manual=True,
+            auto_confirm=False)
+        runner._ask_yn = lambda: asked.append("yn") or "y"
+        cr = CaseResult(case_id="X-2", name="n", case_type="N", level="P0")
+        runner.run_case(cr, [{"op": "wait", "action": "1.人工验证点",
+                              "duration_ms": 1, "expect": "1.亮",
+                              "manual": True}])
+        self.assertEqual(asked, ["yn"])
+        self.assertTrue(cr.passed)
 
 
 if __name__ == "__main__":

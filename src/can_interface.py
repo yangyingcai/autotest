@@ -118,6 +118,8 @@ class CANSender:
         bus.shutdown()
     """
 
+    EXTERNAL_RX_MAX = 2000                 # 面板/曲线单次读回最多帧数
+
     def __init__(self, cfg: dict):
         self._cfg = cfg                     # zlg段等硬件特定配置用
         can_cfg = cfg["can"]
@@ -148,6 +150,9 @@ class CANSender:
         self._tx_thread: Optional[threading.Thread] = None
         self.bus: Optional[can.BusABC] = None
         self._zlg = None                     # zlg模式: ZlgCanBus实例
+        self._rx_bus = None                  # virtual: 第二端点(读回本进程自发帧)
+        self._rx_lock = threading.Lock()
+        self._rx_read_lock = threading.Lock()
 
         self.tx_log: List[dict] = []                 # 用例级发送记录（时间戳/动作）
         self._trc_lines: List[str] = []              # TRC日志行
@@ -240,6 +245,12 @@ class CANSender:
                 self.bus.shutdown()
             except Exception:      # noqa: BLE001
                 pass
+        if self._rx_bus is not None:
+            try:
+                self._rx_bus.shutdown()
+            except Exception:      # noqa: BLE001
+                pass
+            self._rx_bus = None
         log.info("CAN总线已关闭")
 
     # ------------------------------------------------ message registry
@@ -248,7 +259,9 @@ class CANSender:
         with self._lock:
             self._messages[msg.name] = msg
             self._state[msg.name] = msg.build_state()
-            self._enabled[msg.name] = True
+            # 默认停发: 必须显式 start()/enable_only()/external_tx() 才发送。
+            # (面板/曲线运行态只启用被写过的报文; 测试执行器 main.py 会 enable_only)
+            self._enabled[msg.name] = False
             self._dirty[msg.name] = True
 
     def register_all(self, msgs: List[MessageDef]) -> None:
@@ -372,6 +385,66 @@ class CANSender:
             self._state[msg_name] = msg.build_state()
             self._dirty[msg_name] = True
         self._record("TX_CLEAR", msg_name, "信号恢复初值")
+
+    # ------------------------------------------------ 面板/曲线: 订阅式收发
+
+    def external_tx(self, msg_name: str, signal: str, value: float) -> None:
+        """面板设计运行时写单个信号: 启用该报文并启动发送引擎(幂等)。
+        与 tx_signal 的差别: 不触发 on_signal_change(避免被当成用例帧记录)。"""
+        need_open = False
+        with self._lock:
+            msg = self._require(msg_name)
+            if signal not in msg.signals:
+                raise KeyError(f"信号 {signal} 未定义在 {msg_name}")
+            self._enabled[msg_name] = True     # 仅启用被写过的报文(其余保持停发)
+            self._state[msg_name][signal] = value
+            self._dirty[msg_name] = True
+            need_open = self.bus is None and self._zlg is None
+        if need_open:
+            self.open_bus()
+        with self._lock:
+            if self._tx_thread is None or not self._tx_thread.is_alive():
+                self._tx_thread = threading.Thread(target=self._tx_loop,
+                                                   name="TxEngine", daemon=True)
+                self._tx_thread.start()
+        self._record("TX_EXT", msg_name, f"{signal}={value}")
+
+    def external_stop(self, msg_name: str = "") -> None:
+        """停止面板运行: 停发指定报文(空=全部停发但不删除注册)"""
+        with self._lock:
+            if msg_name:
+                if msg_name in self._enabled:
+                    self._enabled[msg_name] = False
+            else:
+                for name in self._enabled:
+                    self._enabled[name] = False
+        self._record("TX_EXT_STOP", msg_name or "*", "面板运行停发")
+
+    def external_rx_poll(self) -> List[Tuple[int, bytes, int]]:
+        """读回总线上的帧 [(arb_id, data, hw_ts_us), ...]; 无数据返回 []。
+        ZLG: ZCAN_GetReceiveNum + ZCAN_Receive; virtual: 第二端点 recv。"""
+        if self._zlg is not None:
+            return list(self._zlg.receive(timeout_ms=0))
+        if self._rx_bus is None:
+            if self.interface != "virtual":
+                return []
+            # 第二端点: 独立接收本进程和外部节点发出的帧(python-can virtual 会广播给所有同channel端点)
+            self._rx_bus = can.Bus(interface="virtual", channel=self.channel)
+        with self._rx_read_lock:
+            frames = []
+            deadline = time.perf_counter() + 0.05
+            while time.perf_counter() < deadline:
+                try:
+                    m = self._rx_bus.recv(timeout=0.01)
+                except Exception:              # noqa: BLE001
+                    break
+                if m is None:
+                    break
+                frames.append((m.arbitration_id, bytes(m.data),
+                               int(getattr(m, "timestamp", time.time()) * 1e6)))
+                if len(frames) >= self.EXTERNAL_RX_MAX:
+                    break
+            return frames
 
     # ------------------------------------------------ background engine
 

@@ -629,11 +629,25 @@ def _raw_msgdefs(profile: ProjectProfile) -> Dict[str, dict]:
         name = f"MSG_{fid:08X}"
         sigs = {}
         for sn, sd in (md.get("signals") or {}).items():
-            sigs[sn] = {"start_bit": int(sd.get("start_bit", 0)),
-                        "length": int(sd.get("length", 1)),
-                        "scale": float(sd.get("scale", 1.0) or 1.0),
-                        "offset": float(sd.get("offset", 0.0) or 0.0),
-                        "init": sd.get("init", 0)}
+            ent = {"start_bit": int(sd.get("start_bit", 0)),
+                   "length": int(sd.get("length", 1)),
+                   "scale": float(sd.get("scale", 1.0) or 1.0),
+                   "offset": float(sd.get("offset", 0.0) or 0.0),
+                   "init": sd.get("init", 0)}
+            # 展示元信息(矩阵 json 原样保留; xlsx 解析器产出时同样可用)
+            if sd.get("unit"):
+                ent["unit"] = str(sd["unit"])
+            if sd.get("min") is not None:
+                ent["min"] = sd["min"]
+            if sd.get("max") is not None:
+                ent["max"] = sd["max"]
+            if sd.get("choices"):
+                ent["choices"] = dict(sd["choices"])
+            if sd.get("is_signed"):
+                ent["is_signed"] = True
+            if sd.get("byte_order"):
+                ent["byte_order"] = str(sd["byte_order"])
+            sigs[sn] = ent
         _put(name, fid, md.get("cycle_ms"), md.get("dlc"), sigs)
     # DBC
     if dbc is not None:
@@ -641,10 +655,25 @@ def _raw_msgdefs(profile: ProjectProfile) -> Dict[str, dict]:
             name = f"MSG_{m.frame_id:08X}"
             sigs = {}
             for sn, sd in m.signals.items():
-                sigs[sn] = {"start_bit": sd.start_bit, "length": sd.length,
-                            "scale": float(sd.scale or 1.0),
-                            "offset": float(sd.offset or 0.0),
-                            "init": 0}
+                ent = {"start_bit": sd.start_bit, "length": sd.length,
+                       "scale": float(sd.scale or 1.0),
+                       "offset": float(sd.offset or 0.0),
+                       "init": 0}
+                # 面板/曲线用的展示元信息(单位/范围/值表/有符号/位序)
+                if getattr(sd, "unit", ""):
+                    ent["unit"] = sd.unit
+                if getattr(sd, "minimum", None) is not None:
+                    ent["min"] = sd.minimum
+                if getattr(sd, "maximum", None) is not None:
+                    ent["max"] = sd.maximum
+                if getattr(sd, "choices", None):
+                    ent["choices"] = dict(sd.choices)
+                if getattr(sd, "is_signed", False):
+                    ent["is_signed"] = True
+                bo = getattr(sd, "byte_order", "")
+                if bo and bo != "little_endian":
+                    ent["byte_order"] = bo
+                sigs[sn] = ent
             _put(name, m.frame_id, m.cycle_ms, m.dlc, sigs)
     _MSGDEF_CACHE[sig] = out
     return out
