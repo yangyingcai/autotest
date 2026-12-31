@@ -1944,13 +1944,15 @@ const PanelPicker = {
  _targetIds:null,
  _editIndex:null,          // 指定索引=替换该绑定; null=追加新绑定
  _sel:new Set(),           // 已勾选的信号 "msg|sig"
+ _selVals:{},              // 每个信号勾选的值: {"msg|sig": Set([..])} (仅对带 DBC 值表的信号)
+ _openVals:null,           // 当前展开值列表的信号 key
  async open(opts){
   const cs=PanelEd.selectedControls();
   if(!cs.length){ toast('请先选择一个控件','warn'); return; }
   await loadCatalog();
   this._targetIds=cs.map(c=>c.id);
   this._editIndex=(opts && opts.index!=null) ? opts.index : ((opts && opts.replace) ? 0 : null);
-  this._sel=new Set();
+  this._sel=new Set(); this._selVals={}; this._openVals=null;
   // 替换首个绑定(右键「替换首个信号」): 默认选中当前首个绑定
   if(opts && opts.replace){
    const pb=primaryBinding(cs[0]);
@@ -1977,7 +1979,7 @@ const PanelPicker = {
  },
  close(){
   document.getElementById('signal_picker').classList.remove('on');
-  this._editIndex=null; this._sel=new Set();
+  this._editIndex=null; this._sel=new Set(); this._selVals={}; this._openVals=null;
  },
  onSearch(){
   this._kw=(document.getElementById('spk_search').value||'').trim().toLowerCase();
@@ -2004,11 +2006,32 @@ const PanelPicker = {
    sigs.slice(0,80).forEach(s=>{
     const key=m.msg+'|'+s.name;
     const on=this._sel.has(key);
-    h+=`<div class="spk-sig${on?' on':''}" data-msg="${esc(m.msg)}" data-sig="${esc(s.name)}" data-key="${esc(key)}">
+    const hasCh=!!(s.choices && s.choices.length);
+    const selVals=this._selVals[key];
+    let valBtn='';
+    if(hasCh){
+     let txt=(s.min!=null)?(String(s.min)+'~'+String(s.max)):('共'+s.choices.length+'项');
+     if(selVals && selVals.size) txt='已选 '+selVals.size+' 值';
+     const open=(this._openVals===key);
+     valBtn=`<span class="spk-valbtn${selVals&&selVals.size?' has':''}${open?' open':''}" data-vkey="${esc(key)}" title="选择该信号的值(DBC 值表)">${esc(txt)} ▾</span>`;
+    }
+    h+=`<div class="spk-sigwrap">
+     <div class="spk-sig${on?' on':''}" data-msg="${esc(m.msg)}" data-sig="${esc(s.name)}" data-key="${esc(key)}">
       <span class="ck"></span>
       <span class="sn">${esc(s.name)}</span>
       <span class="su">${esc(s.unit||'')}</span>
-      <span class="sr">${(s.min!=null)?(esc(String(s.min))+'~'+esc(String(s.max))):''}</span></div>`;
+      ${hasCh?valBtn:`<span class="sr">${(s.min!=null)?(esc(String(s.min))+'~'+esc(String(s.max))):''}</span>`}
+     </div>`;
+    if(hasCh && this._openVals===key){
+     h+=`<div class="spk-vals" data-vkey="${esc(key)}">`+
+      s.choices.map(ch=>{
+       const v=Number(ch.value);
+       const chk=(selVals && selVals.has(v));
+       return `<label class="spk-valitem"><input type="checkbox" data-vkey="${esc(key)}" data-val="${v}" ${chk?'checked':''}><span class="vv">${v}</span><span class="vl">${esc(ch.label)}</span></label>`;
+      }).join('')+
+      `<div class="spk-valall"><button class="spk-vmini" data-vall="${esc(key)}">全选</button><button class="spk-vmini" data-vnone="${esc(key)}">清空</button></div></div>`;
+    }
+    h+=`</div>`;
    });
   });
   if(!h) h='<div class="pr-multi">无匹配信号</div>';
@@ -2017,8 +2040,39 @@ const PanelPicker = {
    ? ('替换第 '+(this._editIndex+1)+' 个绑定 — 点击信号选择, 点「✓」确认')
    : '点击信号勾选/取消(可多选多个信号), 点「✓ 关联所选信号」确认 — 同类控件运行时会同时发送全部绑定';
   list.querySelectorAll('.spk-sig').forEach(el=>{
-   el.onclick=()=>this.toggle(el.dataset.key);
+   el.onclick=(ev)=>{
+    // 点在"值"按钮上 → 展开/收起值列表(不切换信号选中)
+    const vb=ev.target.closest && ev.target.closest('.spk-valbtn');
+    if(vb){ ev.stopPropagation(); const k=vb.dataset.vkey; this._openVals=(this._openVals===k)?null:k; this.render(); return; }
+    this.toggle(el.dataset.key);
+   };
    el.onmouseenter=()=>this.preview(el.dataset.msg, el.dataset.sig);
+  });
+  // 值复选
+  list.querySelectorAll('.spk-valitem input[type=checkbox]').forEach(cb=>{
+   cb.onclick=(ev)=>ev.stopPropagation();
+   cb.onchange=()=>{
+    const k=cb.dataset.vkey, v=Number(cb.dataset.val);
+    if(!this._selVals[k]) this._selVals[k]=new Set();
+    if(cb.checked) this._selVals[k].add(v); else this._selVals[k].delete(v);
+    if(!this._selVals[k].size) delete this._selVals[k];
+    // 选值会自动勾选该信号(方便)
+    if(cb.checked) this._sel.add(k);
+    this.render();
+   };
+  });
+  list.querySelectorAll('.spk-vmini').forEach(b=>{
+   b.onclick=(ev)=>{
+    ev.stopPropagation();
+    if(b.dataset.vall){
+     const k=b.dataset.vall; const m=sigMeta(k.split('|')[0], k.split('|')[1]);
+     this._selVals[k]=new Set((m&&m.choices||[]).map(c=>Number(c.value)));
+     this._sel.add(k);
+    }else if(b.dataset.vnone){
+     const k=b.dataset.vnone; delete this._selVals[k];
+    }
+    this.render();
+   };
   });
   this.updateSelInfo();
  },
@@ -2066,6 +2120,7 @@ const PanelPicker = {
   const note=String(noteEl?noteEl.value:'').trim().slice(0,60);
   pushUndo();
   const editIdx=this._editIndex;
+  const selVals=this._selVals||{};
   ids.forEach(id=>{
    const c=findControl(id); if(!c) return;
    const bs=ctlBindings(c);
@@ -2091,8 +2146,49 @@ const PanelPicker = {
      }
     });
    }
+   // 值选择(值表): 把该信号勾选的值写入 props.valueMap(LED/图片)
+   if((c.type==='led' || c.type==='image') && picked.some(p=>selVals[p.msg+'|'+p.sig])){
+    this._applyPickedValues(c, picked, selVals);
+   }
   });
   markDirty(); renderStage(); PanelEd.scheduleSave(); this.close();
+ },
+ /* 把信号选择器里勾选的值写入控件 props.valueMap(按信号替换旧行) */
+ _applyPickedValues(c, picked, selVals){
+  const p=c.props=c.props||{};
+  const vm=Array.isArray(p.valueMap)?p.valueMap:[];
+  // 需要处理的信号集合
+  const sigs=picked.filter(sp=>selVals[sp.msg+'|'+sp.sig]);
+  if(!sigs.length) return;
+  const sigKeys=new Set(sigs.map(sp=>sp.msg+'|'+sp.sig));
+  // 移除这些信号旧的值表行(按行信号匹配: 未指定信号的行归主绑定)
+  const pb=primaryBinding(c);
+  const keep=vm.filter(e=>{
+   const b=vmRowBinding(e, c);
+   if(!b) return true;
+   return !sigKeys.has(b.msg+'|'+b.signal);
+  });
+  const added=[];
+  sigs.forEach(sp=>{
+   const m=sigMeta(sp.msg, sp.sig)||{};
+   const ch=(m.choices||[]).filter(x=>selVals[sp.msg+'|'+sp.sig].has(Number(x.value)));
+   const isPrimary=pb && pb.msg===sp.msg && pb.signal===sp.sig;
+   ch.forEach(x=>{
+    const v=Number(x.value);
+    if(c.type==='image'){
+     const e={value:v, label:x.label, src:''};
+     if(!isPrimary){ e.msg=sp.msg; e.signal=sp.sig; }
+     added.push(e);
+    }else{
+     const e={value:v, label:x.label, on:(v!==0), color:''};
+     if(!isPrimary){ e.msg=sp.msg; e.signal=sp.sig; }
+     added.push(e);
+    }
+   });
+  });
+  // 按值排序(同信号内)
+  added.sort((a,b)=>(Number(a.value)||0)-(Number(b.value)||0));
+  p.valueMap=keep.concat(added);
  },
  /* 按信号元信息初始化控件 props 范围/单位/值表(仅首个绑定或替换首个时) */
  _initPropsForSignal(c, m, first){

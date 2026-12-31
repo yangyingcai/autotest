@@ -337,6 +337,25 @@
 .spk-sig .sn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spk-sig .su{flex:none;font-size:10px;color:var(--text-muted)}
 .spk-sig .sr{flex:none;font-size:10px;color:var(--text-muted);font-family:Consolas,monospace}
+/* 信号行内的「值」按钮(带 DBC 值表): 点击展开值列表 */
+.spk-sig .spk-valbtn{flex:none;font-size:10px;color:var(--text-muted);font-family:Consolas,monospace;
+  padding:1px 6px;border:1px solid var(--border-input);border-radius:4px;background:var(--bg-input);
+  cursor:pointer;white-space:nowrap}
+.spk-sig .spk-valbtn:hover{color:var(--accent);border-color:var(--accent)}
+.spk-sig .spk-valbtn.has{color:var(--accent);border-color:var(--accent);font-weight:bold}
+.spk-sig .spk-valbtn.open{background:var(--side-act-bg)}
+.spk-sigwrap{display:flex;flex-direction:column}
+.spk-vals{margin:1px 0 4px 22px;padding:4px 6px;border:1px solid var(--glass-box-border);border-radius:6px;
+  background:var(--glass-box);display:flex;flex-direction:column;gap:1px}
+.spk-valitem{display:flex;align-items:center;gap:5px;font-size:11px;cursor:pointer;padding:1px 2px;border-radius:4px}
+.spk-valitem:hover{background:var(--bg-hover)}
+.spk-valitem input{width:auto;margin:0;padding:0;accent-color:var(--accent)}
+.spk-valitem .vv{flex:none;min-width:16px;color:var(--accent);font-family:Consolas,monospace;font-weight:bold}
+.spk-valitem .vl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-soft)}
+.spk-valall{display:flex;gap:6px;padding:2px 2px 0}
+.spk-vmini{height:20px;padding:0 8px;font-size:10.5px;font-weight:normal;border-radius:4px;
+  background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border)}
+.spk-vmini:hover{background:var(--btn-bg-hover)}
 .spk-preview{flex:none;border-top:1px solid var(--border);padding:6px 12px;font-size:11px;color:var(--text-muted);
   line-height:1.6;max-height:70px;overflow-y:auto;white-space:pre-wrap}
 .spk-preview b{color:var(--text)}
