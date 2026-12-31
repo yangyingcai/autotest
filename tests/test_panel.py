@@ -277,6 +277,15 @@ class TestPanelStore(unittest.TestCase):
         bad = ps.normalize_value_map([{"label": "无值"}, {"value": "abc"}, {"value": 1}])
         self.assertEqual(len(bad), 1)
         self.assertEqual(bad[0]["value"], 1.0)
+        # 值表行可选指定信号(msg/signal): 保留; 未指定不输出字段
+        vm2 = ps.normalize_value_map([
+            {"value": 1, "msg": "MSG_18F345D0", "signal": "CCU_VehFltLvl", "on": True},
+            {"value": 2, "on": True},
+        ])
+        self.assertEqual(vm2[0]["msg"], "MSG_18F345D0")
+        self.assertEqual(vm2[0]["signal"], "CCU_VehFltLvl")
+        self.assertNotIn("msg", vm2[1])
+        self.assertNotIn("signal", vm2[1])
 
     def test_binding_label_note(self):
         """信号备注(中文/英文)随绑定保存; 空备注不输出; 超长截断为 60 字"""

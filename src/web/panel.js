@@ -562,16 +562,58 @@ function valueMapHit(valueMap, v){
  }
  return null;
 }
-/* LED 状态: 由值表/开色/亮灭/闪烁算出 {on, color, blink} */
-function ledState(c, v){
+/* 值表行的"信号": 行里指定了 msg+signal 就用它, 否则用主绑定 */
+function vmRowBinding(e, c){
+ if(e && e.msg && e.signal) return {msg:String(e.msg), signal:String(e.signal)};
+ return primaryBinding(c);
+}
+/* 取某个信号的当前值: valuesMap 是 {"MSG|SIG": {v,...}}; 没有则返回 undefined */
+function _valOf(valuesMap, b){
+ if(!valuesMap || !b) return undefined;
+ const vv=valuesMap[b.msg+'|'+b.signal];
+ return (vv && vv.v!==undefined) ? vv.v : undefined;
+}
+/* LED 状态: 由值表/开色/亮灭/闪烁算出 {on, color, blink}
+   值表行可各自指定信号(msg/signal), 不指定则用主绑定; 按行序第一个命中的生效 */
+function ledState(c, liveVal, valuesMap){
  const p=(c&&c.props)||{};
  const m=p.valueMap||[];
  let on=false, col=p.onColor||'', blink=false;
  if(m.length){
-  const hit=valueMapHit(m, v);
+  let hit=null;
+  for(const e of m){
+   if(!e || typeof e!=='object') continue;
+   const b=vmRowBinding(e, c);
+   const v=(valuesMap!==undefined) ? _valOf(valuesMap, b)
+                                    : ((e.msg&&e.signal)?undefined:liveVal);
+   if(v===undefined) continue;
+   const n=Number(v);
+   const vs=_vmValues(e);
+   if(vs.some(x=>x===n || Math.abs(x-n)<1e-9)){ hit=e; break; }
+  }
   if(hit){ on=!!hit.on; col=hit.color||col; blink=!!hit.blink; }
- }else{ on=Number(v)!==0; }
+ }else{ on=Number(liveVal)!==0; }
  return {on:on, color:col, blink:blink};
+}
+/* 图片多状态: 按值表行(可各自指定信号)找命中的 src */
+function imageSrcFor(c, liveVal, valuesMap){
+ const p=(c&&c.props)||{};
+ let src=p.src||'';
+ const m=p.valueMap||[];
+ for(const e of m){
+  if(!e || typeof e!=='object') continue;
+  const b=vmRowBinding(e, c);
+  const v=(valuesMap!==undefined) ? _valOf(valuesMap, b)
+                                   : ((e.msg&&e.signal)?undefined:liveVal);
+  if(v===undefined) continue;
+  const n=Number(v);
+  const vs=_vmValues(e);
+  if(vs.some(x=>x===n || Math.abs(x-n)<1e-9)){
+   if(e.src) src=e.src;
+   break;
+  }
+ }
+ return src;
 }
 
 /* 生成控件内部 DOM(设计态/运行态共用; 运行态读 state.values) */
@@ -584,7 +626,7 @@ function btnText(c, p, fallback){
  if(name && name!==typeDefault && name!==fallback) return name;
  return String((p&&p.text)||fallback);
 }
-function controlInner(c, running, liveVal){
+function controlInner(c, running, liveVal, valuesMap){
  const p=c.props||{};
  const pb=primaryBinding(c);
  const meta=pb?sigMeta(pb.msg,pb.signal):null;
@@ -604,8 +646,8 @@ function controlInner(c, running, liveVal){
           (lab?`<span class="pu">${esc(lab)}</span>`:'');
   }
   case 'led':{
-   if(v===undefined) return '<span class="leddot"></span>';
-   const st=ledState(c, v);
+   if(v===undefined && valuesMap===undefined) return '<span class="leddot"></span>';
+   const st=ledState(c, v, valuesMap);
    return `<span class="leddot" style="${st.on&&st.color?('--ledc:'+st.color):''}"></span>`;
   }
   case 'gauge': return gaugeSvg(c, v);
@@ -616,12 +658,8 @@ function controlInner(c, running, liveVal){
           (p.showValue?`<span class="pv">${v!==undefined?fmtVal(v,1):''}</span>`:'');
   }
   case 'image':{
-   // 多状态图: 值表条目里有 src 时按当前值切换图片; 否则用默认 src
-   let src=p.src||'';
-   if(v!==undefined && p.valueMap && p.valueMap.length){
-    const hit=valueMapHit(p.valueMap, v);
-    if(hit && hit.src) src=hit.src;
-   }
+   // 多状态图: 值表行(可各自指定信号)命中时切换图片; 否则用默认 src
+   const src=imageSrcFor(c, v, valuesMap);
    if(src) return `<img src="${esc(src)}" style="object-fit:${esc(p.fit||'contain')}" alt="">`;
    return '<span class="imgph">🖼 图片</span>';
   }
@@ -709,7 +747,7 @@ function controlClass(c){
 }
 
 /* 在画布上创建一个控件 DOM */
-function buildControlEl(c, running, liveVal){
+function buildControlEl(c, running, liveVal, valuesMap){
  const d=document.createElement('div');
  d.className=controlClass(c);
  d.dataset.cid=c.id;
@@ -717,9 +755,9 @@ function buildControlEl(c, running, liveVal){
  d.style.width=c.w+'px'; d.style.height=c.h+'px';
  d.style.zIndex=c.z||0;
  if(c.type==='led'){
-  // 状态: 点亮(按值表多值匹配; 支持 blink 闪烁)
-  if(liveVal!==undefined && liveVal!==null){
-   const st=ledState(c, liveVal);
+  // 状态: 点亮(值表行可指定各自信号; 支持 blink 闪烁)
+  if((liveVal!==undefined && liveVal!==null) || (valuesMap!==undefined && c.props && c.props.valueMap && c.props.valueMap.length)){
+   const st=ledState(c, liveVal, valuesMap);
    if(st.on) d.classList.add('on');
    if(st.on && st.blink) d.classList.add('blink');
   }
@@ -786,11 +824,12 @@ function renderStage(){
  ctrls.slice().sort((a,b)=>(a.z||0)-(b.z||0)).forEach(c=>{
   let liveVal;
   const pb=primaryBinding(c);
-  if(running && STATE.runState && STATE.runState.values && pb){
-   const vv=STATE.runState.values[pb.msg+'|'+pb.signal];
+  const valuesMap=(running && STATE.runState && STATE.runState.values) ? STATE.runState.values : undefined;
+  if(running && valuesMap && pb){
+   const vv=valuesMap[pb.msg+'|'+pb.signal];
    if(vv && vv.v!==undefined) liveVal=vv.v;
   }
-  const el=buildControlEl(c, running, liveVal);
+  const el=buildControlEl(c, running, liveVal, valuesMap);
   stage.appendChild(el);
  });
  if(running){
@@ -1714,10 +1753,25 @@ const PanelProps = {
     <input data-bind="interval_ms" class="seq-in" value="${esc(String(p.interval_ms==null?'':p.interval_ms))}" placeholder="500" title="相邻两个值之间的间隔毫秒"></div>
   </div>`;
  },
- /* ---- 值表(valueMap)表格编辑器: LED(亮/颜色/闪烁) 与 图片(多状态图 src) ---- */
+ /* ---- 值表(valueMap)表格编辑器: LED(亮/颜色/闪烁) 与 图片(多状态图 src)
+    每行可选「信号」(该控件已绑定的信号; 留空=默认/主绑定信号) ---- */
+ _vmSigOptions(c){
+  const bs=ctlBindings(c);
+  return bs.map((b,i)=>({msg:b.msg, signal:b.signal, label:(i===0?'主绑定 · ':'')+b.signal+(b.label?(' ('+b.label+')'):'')}));
+ },
  valueMapEditorHtml(c, p, kind){
   const vm=Array.isArray(p.valueMap)?p.valueMap:[];
   const isLed=kind==='led';
+  const opts=this._vmSigOptions(c);
+  const optHtml=(cur)=>{
+   const curMsg=(cur&&cur.msg)||'', curSig=(cur&&cur.signal)||'';
+   let h=`<option value="" ${(!curMsg&&!curSig)?'selected':''}>默认(主绑定)</option>`;
+   opts.forEach(o=>{
+    const v=o.msg+'|'+o.signal;
+    h+=`<option value="${esc(v)}" ${(curMsg===o.msg&&curSig===o.signal)?'selected':''}>${esc(o.label)}</option>`;
+   });
+   return h;
+  };
   let rows=vm.map((e,i)=>{
    const vs=_vmValues(e).join(',');
    const lab=String(e.label==null?'':e.label);
@@ -1725,6 +1779,7 @@ const PanelProps = {
    const on=!!e.on, blink=!!e.blink;
    const src=String(e.src==null?'':e.src);
    return `<tr class="vm-row" data-i="${i}">
+    <td class="vm-sigcell"><select class="vm-in vm-sig" title="该行匹配的信号(默认=主绑定信号)" onchange="PanelProps.vmEdit(${i},'signal',this.value)">${optHtml(e)}</select></td>
     <td><input class="vm-in vm-val" value="${esc(vs)}" placeholder="4 或 2,3 或 2-4" title="值: 可写单值 4 / 多值 2,3 / 范围 2-4" onchange="PanelProps.vmEdit(${i},'value',this.value)"></td>
     <td><input class="vm-in vm-lab" value="${esc(lab)}" placeholder="标签" onchange="PanelProps.vmEdit(${i},'label',this.value)"></td>
     ${isLed?`<td class="vm-c"><input type="checkbox" ${on?'checked':''} onchange="PanelProps.vmEdit(${i},'on',this.checked)"></td>
@@ -1735,14 +1790,19 @@ const PanelProps = {
    </tr>`;
   }).join('');
   const head=isLed
-   ?`<tr><th>值</th><th>标签</th><th>亮</th><th>颜色</th><th>闪</th><th></th></tr>`
-   :`<tr><th>值</th><th>标签</th><th>图片地址</th><th></th></tr>`;
+   ?`<tr><th>信号</th><th>值</th><th>标签</th><th>亮</th><th>颜色</th><th>闪</th><th></th></tr>`
+   :`<tr><th>信号</th><th>值</th><th>标签</th><th>图片地址</th><th></th></tr>`;
   let h=`<div class="vm-ed">
    <div class="vm-hd"><span>值表 (${vm.length} 行)</span>
-    <button class="pr-btn vm-imp" onclick="PanelProps.vmImportDbc()" title="用关联信号的 DBC 值表(VAL_) 自动生成值表行">从 DBC 值表导入</button></div>
-   <table class="vm-tbl"><thead>${head}</thead><tbody>${rows||`<tr><td colspan="${isLed?6:4}" class="vm-empty">暂无值表行</td></tr>`}</tbody></table>
+    <span class="vm-impwrap">
+     <select class="vm-in vm-impsig" id="vm_impsig" title="从哪个信号的 DBC 值表导入">
+      ${opts.map((o,i)=>`<option value="${esc(o.msg+'|'+o.signal)}" ${i===0?'selected':''}>${esc(o.label)}</option>`).join('')}
+     </select>
+     <button class="pr-btn vm-imp" onclick="PanelProps.vmImportDbc()" title="用所选信号的 DBC 值表(VAL_) 自动生成值表行">从 DBC 值表导入</button>
+    </span></div>
+   <table class="vm-tbl"><thead>${head}</thead><tbody>${rows||`<tr><td colspan="${isLed?7:5}" class="vm-empty">暂无值表行</td></tr>`}</tbody></table>
    <div class="vm-add"><button class="pr-btn" onclick="PanelProps.vmAdd()">＋ 添加一行</button>
-    <span class="vm-tip">值可写 <b>4</b> / 多值 <b>2,3</b> / 范围 <b>2-4</b></span></div>
+    <span class="vm-tip">信号留空=默认(主绑定) · 值可写 <b>4</b>/<b>2,3</b>/<b>2-4</b></span></div>
   </div>`;
   return h;
  },
@@ -1763,7 +1823,14 @@ const PanelProps = {
   const c=cs[0]; const vm=this._vm(c); if(!vm[i]) return;
   pushUndo();
   const e=vm[i];
-  if(field==='value'){
+  if(field==='signal'){
+   // 值: "MSG|SIG" → 存 msg/signal; 空 → 删除(默认主绑定)
+   const s=String(val||'');
+   if(s){
+    const k=s.indexOf('|');
+    if(k>0){ e.msg=s.slice(0,k); e.signal=s.slice(k+1); }
+   }else{ delete e.msg; delete e.signal; }
+  } else if(field==='value'){
    // 值: 支持 "2,3" / "2-4" → 统一为数值数组; 单值存 value
    const vs=_vmValues({value:String(val||'')});
    // 清理旧字段
@@ -1775,29 +1842,44 @@ const PanelProps = {
   else { e[field]=String(val==null?'':val); }
   markDirty(); renderStage(); PanelEd.scheduleSave();
  },
- /* 用关联信号(主绑定)的 DBC 值表(VAL_) 生成值表行(已有行保留, 只补缺) */
+ /* 用「所选信号」(下拉 #vm_impsig, 默认主绑定) 的 DBC 值表(VAL_) 生成值表行(已有行保留, 只补缺) */
  async vmImportDbc(){
   const cs=PanelEd.selectedControls(); if(!cs.length) return;
   const c=cs[0]; const pb=primaryBinding(c);
   if(!pb){ toast('请先给控件关联信号(双击控件)', 'warn'); return; }
   await loadCatalog();
-  const m=sigMeta(pb.msg, pb.signal);
+  // 导入信号: 下拉选择(若为空用主绑定)
+  let impMsg=pb.msg, impSig=pb.signal;
+  const sel=document.getElementById('vm_impsig');
+  if(sel && sel.value){
+   const k=sel.value.indexOf('|');
+   if(k>0){ impMsg=sel.value.slice(0,k); impSig=sel.value.slice(k+1); }
+  }
+  const m=sigMeta(impMsg, impSig);
   const ch=(m && m.choices) || [];
-  if(!ch.length){ toast('该信号在 DBC 中没有值表(VAL_)', 'warn'); return; }
+  if(!ch.length){ toast('信号 '+impSig+' 在 DBC 中没有值表(VAL_)', 'warn'); return; }
   pushUndo();
   const vm=this._vm(c);
+  // 仅对"同信号"的行去重(该行信号=导入信号 或 未指定信号)
   const have=new Set();
-  vm.forEach(e=>_vmValues(e).forEach(x=>have.add(x)));
+  vm.forEach(e=>{
+   const isSame=(!e.msg && !e.signal) || (e.msg===impMsg && e.signal===impSig);
+   if(isSame) _vmValues(e).forEach(x=>have.add(x));
+  });
+  const rowSig=(impMsg===pb.msg && impSig===pb.signal)?null:{msg:impMsg, signal:impSig};
   let added=0;
   ch.forEach(x=>{
    if(have.has(Number(x.value))) return;
-   if(c.type==='image') vm.push({value:Number(x.value), label:x.label, src:''});
-   else vm.push({value:Number(x.value), label:x.label, on:Number(x.value)!==0, color:'', blink:false});
+   const base=c.type==='image'
+     ? {value:Number(x.value), label:x.label, src:''}
+     : {value:Number(x.value), label:x.label, on:Number(x.value)!==0, color:'', blink:false};
+   if(rowSig){ base.msg=rowSig.msg; base.signal=rowSig.signal; }
+   vm.push(base);
    added++;
   });
   vm.sort((a,b)=>{ const av=_vmValues(a)[0], bv=_vmValues(b)[0]; return (av==null?0:av)-(bv==null?0:bv); });
   markDirty(); renderStage(); PanelEd.scheduleSave();
-  toast('已从 DBC 值表导入 '+added+' 行', 'ok');
+  toast('已从 '+impSig+' 的 DBC 值表导入 '+added+' 行', 'ok');
  },
  typePropsHtml(c, p, meta){
   const T=c.type;
@@ -2213,13 +2295,14 @@ const PanelRun = {
    const el=stage.querySelector('.pctl[data-cid="'+c.id+'"]');
    if(!el) return;
    const pb=primaryBinding(c);
+   const valuesMap=st.values||undefined;
    const vv=st.values?st.values[pb.msg+'|'+pb.signal]:null;
    const liveVal=vv?vv.v:undefined;
    // LED: 只切 class(不重建 innerHTML, 否则会吞掉正在进行的点击)
    if(c.type==='led'){
     let on=false, blink=false, col='';
-    if(liveVal!==undefined){
-     const st=ledState(c, liveVal);
+    if(liveVal!==undefined || (valuesMap && c.props && c.props.valueMap && c.props.valueMap.length)){
+     const st=ledState(c, liveVal, valuesMap);
      on=st.on; blink=st.on && st.blink; col=st.color||'';
     }
     el.classList.toggle('on', on);
@@ -2227,6 +2310,21 @@ const PanelRun = {
     const dot=el.querySelector('.leddot');
     if(dot) dot.style.setProperty('--ledc', col || '');
     el._lastVal=liveVal;
+    return;
+   }
+   // 图片: 值表行可指定不同信号 → 用"组合签名"判断是否需要重建
+   if(c.type==='image'){
+    let sig='';
+    const vm=c.props&&c.props.valueMap||[];
+    if(valuesMap && vm.length){
+     vm.forEach(e=>{ const b=vmRowBinding(e,c); const x=_valOf(valuesMap,b); sig+=(b?b.msg+'|'+b.signal:'')+'='+x+';'; });
+    }else sig=String(liveVal);
+    if(el._lastVal===sig && el._sigSet) return;
+    if(STATE._pressing) return;
+    const inner=controlInner(c, run, liveVal, valuesMap);
+    const nm=el.querySelector('.pctl-name');
+    el.innerHTML=(nm?nm.outerHTML:'')+inner;
+    el._lastVal=sig; el._sigSet=true;
     return;
    }
    // 开关: 只切 class + 改文字, 不重建 innerHTML
@@ -2277,6 +2375,8 @@ const PanelRun = {
     return;
    }
    applyWrittenValues(j.written || items);
+   // 操作记录: 记录本次发送的信号与值(控件名 + 每条 msg.signal = value)
+   try{ PanelLog.add(c, j.written || items); }catch(e){}
   }catch(e){ toast('写值失败: '+e, 'bad'); }
  },
  /* 序列触发: 按顺序逐个写入值(间隔 interval_ms), 用于"两个值都触发"的场景 */
@@ -2302,6 +2402,61 @@ function applyWrittenValues(written){
 }
 
 /* ================================================================
+   操作记录 (PanelLog): 运行态操作控件时发出的信号与值
+   ================================================================ */
+const PanelLog = {
+ MAX:100,
+ _items:[],           // [{t, ctl, msg, signal, value}]
+ add(c, items){
+  const now=new Date();
+  const t=[now.getHours(),now.getMinutes(),now.getSeconds()].map(x=>String(x).padStart(2,'0')).join(':')
+    +'.'+String(now.getMilliseconds()).padStart(3,'0').slice(0,1);
+  const ctl=(c && (c.name || (CTRL_META[c.type]||{}).name || c.type))||'';
+  (items||[]).forEach(w=>{
+   if(!w || !w.msg || !w.signal) return;
+   this._items.push({t:t, ctl:ctl, msg:w.msg, signal:w.signal, value:w.value});
+  });
+  if(this._items.length>this.MAX) this._items=this._items.slice(-this.MAX);
+  this.render();
+ },
+ clear(){
+  this._items=[]; this.render();
+ },
+ toggle(){
+  const el=document.getElementById('panel_log');
+  if(!el) return;
+  const col=el.classList.toggle('collapsed');
+  const btn=document.getElementById('plog_toggle');
+  if(btn) btn.textContent=col?'展开':'收起';
+ },
+ render(){
+  const body=document.getElementById('plog_body');
+  const cnt=document.getElementById('plog_cnt');
+  if(!body) return;
+  if(cnt) cnt.textContent=this._items.length?('('+this._items.length+')'):'';
+  if(!this._items.length){
+   body.innerHTML='<div class="plog-empty">运行模式下操作控件（按钮/开关/滑动条…）时，这里显示发出的信号与值</div>';
+   return;
+  }
+  // 最新的在最上面
+  const rows=this._items.slice().reverse().map(it=>{
+   const label=valueLabel(sigMeta(it.msg,it.signal), it.value);
+   return `<div class="plog-row">
+     <span class="plog-t">${esc(it.t)}</span>
+     <span class="plog-ctl" title="${esc(it.ctl)}">${esc(it.ctl)}</span>
+     <span class="plog-sig" title="${esc(it.msg+'.'+it.signal)}">${esc(it.signal)}</span>
+     <span class="plog-eq">=</span>
+     <span class="plog-val">${esc(fmtVal(it.value,3))}</span>
+     ${label?`<span class="plog-lab">${esc(label)}</span>`:''}
+    </div>`;
+  }).join('');
+  body.innerHTML=rows;
+  // 新记录滚动到顶部(最新在上)
+  body.scrollTop=0;
+ }
+};
+
+/* ================================================================
    初始化
    ================================================================ */
 window.addEventListener('DOMContentLoaded', ()=>{
@@ -2324,6 +2479,7 @@ window.PanelProps=PanelProps;
 window.PanelPicker=PanelPicker;
 window.PanelRun=PanelRun;
 window.PanelSaveAs=PanelSaveAs;
+window.PanelLog=PanelLog;
 
 // app.js 在 panel.js 之前执行: 首次 showView(location.hash) 时 PanelMgr 还未定义,
 // 这里补一次初始化(直接以 #panel 打开时加载面板/工具箱)

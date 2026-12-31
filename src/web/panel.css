@@ -211,6 +211,27 @@
   color:var(--text-soft);cursor:pointer}
 .ppages .pgadd:hover{background:var(--tile-hover);border-color:var(--tile-hover-border)}
 
+/* 操作记录: 运行态操作控件时发出的信号与值 */
+.plog{flex:none;display:flex;flex-direction:column;border-top:1px solid var(--glass-box-border);background:var(--glass-box)}
+.plog.collapsed .plog-body{display:none}
+.plog-hd{display:flex;align-items:center;gap:6px;padding:3px 8px;font-size:11px;color:var(--text-muted);flex:none}
+.plog-title{color:var(--accent);font-weight:bold;white-space:nowrap}
+.plog-cnt{font-size:10.5px;color:var(--text-muted)}
+.plog-sp{flex:1}
+.plog-btn{height:20px;padding:0 7px;font-size:10.5px;font-weight:normal;border-radius:5px;
+  background:var(--btn-bg);color:var(--btn-text);border:1px solid var(--btn-border)}
+.plog-btn:hover{background:var(--btn-bg-hover)}
+.plog-body{flex:none;max-height:104px;overflow-y:auto;padding:0 8px 4px;display:flex;flex-direction:column;gap:1px;
+  font-family:Consolas,monospace;font-size:11px}
+.plog-empty{color:var(--text-muted);font-size:10.5px;padding:6px 2px;font-family:inherit;line-height:1.5}
+.plog-row{display:flex;align-items:center;gap:5px;padding:1px 0;white-space:nowrap;overflow:hidden}
+.plog-t{color:var(--text-muted);flex:none;font-size:10px}
+.plog-ctl{flex:none;max-width:120px;overflow:hidden;text-overflow:ellipsis;color:var(--accent);font-family:inherit}
+.plog-sig{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.plog-eq{flex:none;color:var(--text-muted)}
+.plog-val{flex:none;color:var(--ok);font-weight:bold}
+.plog-lab{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted);font-size:10px}
+
 /* 属性面板 */
 .pprops-body{flex:none;max-height:52%;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px}
 .pr-row{display:flex;align-items:center;gap:6px;font-size:11.5px}
@@ -240,11 +261,15 @@
 .vm-ed{margin-top:4px;border:1px solid var(--glass-box-border);border-radius:7px;padding:5px 6px 6px;background:var(--glass-box)}
 .vm-hd{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--accent);margin-bottom:4px}
 .vm-hd .vm-imp{height:22px;font-size:10.5px}
+.vm-hd .vm-impwrap{display:flex;align-items:center;gap:4px;min-width:0}
+.vm-hd .vm-impsig{width:118px !important;height:22px !important;font-size:10px !important;padding:0 2px !important;flex:none}
 .vm-tbl{width:100%;border-collapse:collapse;table-layout:fixed}
 .vm-tbl th{font-size:10px;color:var(--text-muted);font-weight:normal;text-align:left;padding:0 2px 2px}
 .vm-tbl td{padding:1px 2px;vertical-align:middle}
 .vm-tbl .vm-c{width:20px;text-align:center}
 .vm-tbl .vm-c input[type=checkbox]{width:auto;margin:0;padding:0;accent-color:var(--accent)}
+.vm-tbl .vm-sigcell{width:78px}
+.vm-in.vm-sig{font-size:10px !important;padding:0 1px !important}
 .vm-in{width:100%;min-width:0;height:22px !important;padding:0 4px !important;font-size:10.5px !important;
   background:var(--bg-input);color:var(--text);border:1px solid var(--border-input);border-radius:4px;box-sizing:border-box}
 .vm-in.vm-val{font-family:Consolas,monospace}

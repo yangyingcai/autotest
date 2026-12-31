@@ -316,6 +316,17 @@
       </div>
       <div class="pstage-tip" id="panel_stage_tip">💡 拖入控件后：<b>双击控件</b> 或 <b>右键 → 关联信号</b>，或选中控件后点工具栏 <b>🔗 关联信号</b>，从 DBC 选择要绑定的信号（可多选，同时发送）</div>
       <div class="ppages" id="panel_pages"></div>
+      <!-- 操作记录: 运行态操作控件时发出的信号与值 -->
+      <div class="plog" id="panel_log">
+       <div class="plog-hd">
+        <span class="plog-title">📤 操作记录</span>
+        <span class="plog-cnt" id="plog_cnt"></span>
+        <span class="plog-sp"></span>
+        <button class="plog-btn" onclick="PanelLog.toggle()" id="plog_toggle" title="展开/收起操作记录">收起</button>
+        <button class="plog-btn" onclick="PanelLog.clear()" title="清空操作记录">清空</button>
+       </div>
+       <div class="plog-body" id="plog_body"><div class="plog-empty">运行模式下操作控件（按钮/开关/滑动条…）时，这里显示发出的信号与值</div></div>
+      </div>
      </div>
 
      <aside class="pprops">

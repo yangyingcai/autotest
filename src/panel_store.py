@@ -248,8 +248,9 @@ def _vm_num_list(x) -> List[float]:
 
 
 def normalize_value_map(vm) -> List[dict]:
-    """规范化值表(valueMap): 保留 value/values/label/on/color/blink/src 字段。
-    多值: value 单值 + 可选 values:[...]; 支持字符串 "2,3" / "2-4"。"""
+    """规范化值表(valueMap): 保留 value/values/label/on/color/blink/src/msg/signal 字段。
+    多值: value 单值 + 可选 values:[...]; 支持字符串 "2,3" / "2-4"。
+    msg/signal: 该行匹配的信号(可选, 空=主绑定信号)。"""
     if not isinstance(vm, list):
         return []
     out: List[dict] = []
@@ -262,6 +263,9 @@ def normalize_value_map(vm) -> List[dict]:
         ent = {"value": vs[0]}
         if len(vs) > 1:
             ent["values"] = vs[1:]
+        if e.get("msg") and e.get("signal"):
+            ent["msg"] = _str(e.get("msg"), "", 64)
+            ent["signal"] = _str(e.get("signal"), "", 128)
         if e.get("label") is not None:
             ent["label"] = _str(e.get("label"), "", 60)
         if "on" in e:
