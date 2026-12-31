@@ -1710,8 +1710,13 @@ const PanelPicker = {
   this._kw='';
   const title=document.getElementById('spk_title');
   if(title){
+   title.textContent=(this._editIndex!=null)?('选择信号 — 替换第 '+(this._editIndex+1)+' 个绑定'):'选择信号 — 关联到控件(可多选)';
+  }
+  const srcEl=document.getElementById('spk_src');
+  if(srcEl){
    const src=CATALOG.source==='dbc' ? ((CATALOG.project_name?CATALOG.project_name+' · ':'')+'DBC: '+(CATALOG.dbc_name||'active.dbc')) : (CATALOG.source==='raw'?'矩阵/内置':'');
-   title.textContent=((this._editIndex!=null)?('选择信号 — 替换第 '+(this._editIndex+1)+' 个绑定'):'选择信号 — 关联到控件(可多选)')+(src?('  ['+src+']'):'');
+   srcEl.textContent=src?('['+src+']'):'';
+   srcEl.title=src;
   }
   this.render();
  },

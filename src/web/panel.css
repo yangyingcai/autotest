@@ -261,8 +261,11 @@
 .spk-box{width:min(820px,94vw);height:min(620px,90vh);display:flex;flex-direction:column;box-sizing:border-box;
   background:var(--bg-panel);border:1px solid var(--accent);border-radius:11px;box-shadow:0 12px 40px var(--shadow);overflow:hidden}
 .spk-head{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)}
-.spk-head b{font-size:13px;color:var(--accent);white-space:nowrap}
-.spk-head input{flex:1;height:28px;padding:3px 8px;font-size:12px}
+.spk-head b{font-size:13px;color:var(--accent);white-space:nowrap;flex:none}
+/* 来源信息(项目 · DBC 文件名): 小字+省略, 不挤占搜索框 */
+.spk-head .spk-src{flex:0 1 auto;min-width:0;max-width:32%;font-size:11px;color:var(--text-muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.spk-head input{flex:1 1 180px;min-width:140px;height:28px;padding:3px 8px;font-size:12px}
 .spk-head .pbtn{flex:none;width:auto}
 .spk-body{flex:1;min-height:0;display:flex;gap:8px;padding:8px 10px;overflow:hidden}
 .spk-list{flex:1;min-width:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
