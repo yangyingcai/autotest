@@ -93,12 +93,56 @@ def copy_tree(src: str, dst: str) -> None:
         shutil.copytree(src, dst, dirs_exist_ok=True)
 
 
+# 便携目录里属于"用户数据"的子目录(重新打包时要保留, 不能被 rmtree 删掉):
+#   projects/  —— 面板工程(projects/<id>/panels/)、报告(reports/)、上传(ups/)、
+#                项目档案(project.yaml / matrix.json / dbc/ 等)
+#   runtime/   —— 运行期临时文件/锁
+#   uploads/   —— 旧版上传目录(兼容)
+#   config/    —— can_config.yaml(含用户改过的 IGN 配置)等
+USER_DATA_DIRS = ("projects", "runtime", "uploads", "config")
+
+
+def backup_user_data(out_dir: str, backup_dir: str) -> list:
+    """打包前把旧便携目录里的用户数据移到 backup_dir(返回备份了的目录名列表)"""
+    saved = []
+    if not os.path.isdir(out_dir):
+        return saved
+    for name in USER_DATA_DIRS:
+        src = os.path.join(out_dir, name)
+        if os.path.isdir(src):
+            dst = os.path.join(backup_dir, name)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(src, dst)
+            saved.append(name)
+    return saved
+
+
+def restore_user_data(backup_dir: str, out_dir: str) -> None:
+    """打包后把备份的用户数据合并回新便携目录(用户数据优先, 保留打包新增的默认项)"""
+    for name in USER_DATA_DIRS:
+        src = os.path.join(backup_dir, name)
+        if not os.path.isdir(src):
+            continue
+        dst = os.path.join(out_dir, name)
+        # 目录级合并: 用户文件覆盖默认文件, 保留默认新增的文件
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+
+
 def main() -> int:
     if not shutil.which("pyinstaller") and subprocess.run(
             [sys.executable, "-m", "PyInstaller", "--version"],
             capture_output=True).returncode != 0:
         print("请先安装 PyInstaller: python -m pip install pyinstaller")
         return 1
+    # 打包前: 备份旧便携目录里的用户数据(projects/runtime/uploads/config),
+    # 避免 rmtree(OUT) 把用户做的面板工程/报告/上传/IGN 配置删掉。
+    # 备份放 DIST 下(不在 BUILD/OUT 内), 不受 rmtree(BUILD/OUT) 影响
+    backup_dir = os.path.join(DIST, "_userdata_backup_tmp")
+    if os.path.isdir(backup_dir):
+        shutil.rmtree(backup_dir, ignore_errors=True)
+    saved = backup_user_data(OUT, backup_dir)
+    if saved:
+        print("已备份便携版用户数据:", ", ".join(saved))
     # 先清理旧产物(原 OUT 目录)
     for d in (BUILD, OUT):
         if os.path.isdir(d):
@@ -204,6 +248,16 @@ def main() -> int:
             "6. 首次运行若被 Windows SmartScreen 拦截：点\"更多信息\"→\"仍要运行\"。\n"
             "7. 浏览器建议使用 Edge / Chrome（需支持 ES6）。\n"
         )
+
+    # 打包后: 把备份的用户数据合并回新便携目录(面板工程/报告/上传/IGN配置等)
+    if os.path.isdir(backup_dir):
+        try:
+            restore_user_data(backup_dir, OUT)
+            print("已恢复便携版用户数据:", ", ".join(
+                n for n in USER_DATA_DIRS
+                if os.path.isdir(os.path.join(backup_dir, n))))
+        finally:
+            shutil.rmtree(backup_dir, ignore_errors=True)
 
     # 清理 PyInstaller 中间目录
     if os.path.isdir(app_dir) and os.path.abspath(app_dir) != os.path.abspath(OUT):
